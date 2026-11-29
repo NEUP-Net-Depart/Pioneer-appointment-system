@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#102a43" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>先锋硬件部 · 工作人员工作台</title>
+  <link rel="icon" vite-ignore href="/assets/organization-logo.jpg" type="image/jpeg" />
+  <link vite-ignore rel="manifest" href="/staff/pwa/manifest.webmanifest" />
+  <link vite-ignore rel="apple-touch-icon" sizes="180x180" href="/staff/pwa/apple-touch-icon.png" />
+  <link rel="stylesheet" vite-ignore href="/shared/styles.css" />
+  <script vite-ignore src="/telemetry-config.js"></script>
+</head>
+<body class="staff-mode field-mode">
+  <div id="staff-react-root"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script vite-ignore src="/assets/vendor/load-image.all.min.js"></script>
+  <script type="module" src="../staff-react/main.tsx"></script>
+</body>
+</html>

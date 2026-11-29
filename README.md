@@ -2,7 +2,7 @@
 
 面向南湖、浑南校区的免费维修预约系统，提供学生预约与查询、工作人员现场维修、排班、考勤和成员授权管理。
 
-学生端使用原生 HTML/CSS/JavaScript，工作人员端使用 React、TypeScript 与 Vite。入口为学生端 `/`、工作人员端 `/staff/` 和同源 `/api/*`。
+学生端与工作人员端使用 React 19 和 TypeScript。根目录的 Vite 多页面构建一次产出学生端 `/` 和工作人员端 `/staff/`，两端调用同源 `/api/*`。
 
 ## Cloudflare 架构
 
@@ -29,7 +29,7 @@ Production 与 Preview 独立保存数据、附件与密钥；Preview 分支共�
 
 ## 本地运行
 
-需要 Node.js 22.18+：
+使用 Node.js 22.x（至少 22.18.0）或 24.11.0 及以上版本。
 
 ```bash
 npm ci
@@ -62,6 +62,6 @@ npm run dev
 - [设备序列号与保修查询](docs/architecture/warranty-lookup.md)：联想自动查询、Acer／华为人工验证、手机 OCR 与各品牌消费者自查渠道。
 - [身份与组织映射](docs/architecture/identity-mapping.md)、[授权与字段范围](docs/architecture/authorization.md)、[签到策略](docs/architecture/attendance-policies.md)。
 
-API 以 [路由](src/routes/)、[平台契约](docs/contracts/staff-platform.json) 和 [模块清单](src/modules/registry.js) 为准；迁移 SQL 的不可变性由 [校验清单](database/migration-checksums.json) 校验；模块依赖由架构检查验证。
+API 以 [路由](src/routes/)、[平台契约](docs/contracts/staff-platform.json) 和 [模块清单](src/modules/registry.ts) 为准；迁移 SQL 的不可变性由 [校验清单](database/migration-checksums.json) 校验；模块依赖由架构检查验证。
 
 PostHog 全站分析/回放、Cloudflare 后端指标、错误排查及免费额度配置见[可观测性运行手册](docs/observability/README.md)。
