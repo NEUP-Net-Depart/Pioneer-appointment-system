@@ -334,7 +334,7 @@ export function MemberEditor({
               onRefresh={() => reload()}
             />
           </div>
-          <StaffIdentity identities={detail?.member.identities} />
+          {detail && <StaffIdentity identities={detail.member.identities} />}
           <WorkspaceSections
             label="成员详情"
             value={section}

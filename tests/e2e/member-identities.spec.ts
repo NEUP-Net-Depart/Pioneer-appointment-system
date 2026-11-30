@@ -228,4 +228,12 @@ test('a new ordinary member applies without qualification configuration and a de
   await applicant.getByRole('button', { name: '刷新审核结果', exact: true }).click();
   await expect(applicant.locator('#activation-status')).toContainText('审核已通过');
   await loginStaff(applicant, '20269907', 'MemberTest!2026');
+
+  await people.getByRole('button', { name: '账号列表', exact: true }).click();
+  const account = people
+    .getByRole('region', { name: '工作人员账号列表' })
+    .getByRole('article')
+    .filter({ hasText: '20269907' });
+  await expect(account).toContainText('普通账号');
+  await expect(account.getByText('无有效身份', { exact: true })).toBeVisible();
 });

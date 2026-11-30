@@ -2,6 +2,7 @@ import type { Query } from '@tanstack/react-query';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { NEU_COLLEGES } from '../../../shared/neu-colleges.ts';
+import type { IdentityLabel } from '../../../shared/staff-types.ts';
 import { ChoiceMenu } from '../ChoiceMenu';
 import { StaffIdentity } from '../StaffIdentity';
 import { useUnsavedChanges } from '../useUnsavedChanges.ts';
@@ -22,7 +23,7 @@ export function PersonalProfile({
   identities
 }: {
   initialName: string;
-  identities: { code: string; label: string }[];
+  identities: IdentityLabel[];
 }) {
   const client = useQueryClient();
   const queryKey = ['/api/me/profile'];

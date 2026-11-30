@@ -1,4 +1,5 @@
 import type { D1Result } from '@cloudflare/workers-types';
+import type { StaffRole } from '../../shared/staff-types.ts';
 
 interface Summary {
   total: number;
@@ -15,7 +16,8 @@ interface TechnicianCount {
   account: string;
   assigned_to_name: string | null;
   student_id: string | null;
-  primary_membership: string | null;
+  role: StaffRole | null;
+  identity_memberships: string;
   special_identities: string | null;
   started: number;
   completed: number;
@@ -42,11 +44,13 @@ export function statsRepository(db: Database) {
         `SELECT fault_type AS label,COUNT(*) AS total FROM appointments WHERE ${where} AND ${finished} GROUP BY fault_type ORDER BY total DESC,fault_type`,
         `SELECT campus AS label,COUNT(*) AS total FROM appointments WHERE ${where} GROUP BY campus ORDER BY total DESC,campus`
       ];
-      const workload = db.prepare(`SELECT w.*,trim(s.name) AS assigned_to_name,m.student_id,
-          (SELECT json_object('positionCode',mm.position_code,'departmentName',d.name)
-           FROM member_department_memberships mm JOIN departments d ON d.id=mm.department_id
-           WHERE mm.member_id=s.member_id AND mm.is_primary=1 AND d.enabled=1
-             AND mm.effective_from<=? AND (mm.effective_to IS NULL OR mm.effective_to>?)) AS primary_membership,
+      const workload = db.prepare(`SELECT w.*,trim(s.name) AS assigned_to_name,m.student_id,s.role,
+          (SELECT json_group_array(json_object('assignmentType',assignment_type,'isPrimary',is_primary,'positionCode',position_code,'departmentName',department_name))
+           FROM (SELECT mm.assignment_type,mm.is_primary,mm.position_code,d.name AS department_name
+             FROM member_department_memberships mm JOIN departments d ON d.id=mm.department_id
+             WHERE mm.member_id=s.member_id AND d.enabled=1
+               AND mm.effective_from<=? AND (mm.effective_to IS NULL OR mm.effective_to>?)
+             ORDER BY mm.is_primary DESC,mm.assignment_type,mm.id)) AS identity_memberships,
           ${specialIdentitiesSql('s.member_id')} AS special_identities
         FROM (
           SELECT assigned_to AS account,COUNT(*) AS started,COUNT(CASE WHEN ${finished} THEN 1 END) AS completed

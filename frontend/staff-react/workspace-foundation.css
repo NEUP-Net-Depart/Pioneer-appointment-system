@@ -67,6 +67,11 @@ fieldset.staffing-editor {
   gap: 4px 6px;
   margin-block: 5px;
 }
+.staff-identity-empty {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 20px;
+}
 .staff-identity {
   display: inline-flex;
   font-size: 12px;

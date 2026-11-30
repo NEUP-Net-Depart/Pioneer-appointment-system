@@ -11,7 +11,7 @@ export function PersonalScene({
   return (
     <div className="field-work-grid personal-workspace">
       <section className="field-card personal-schedule">
-        <PersonalProfile initialName={initial.actor.name} identities={data.identities ?? []} />
+        <PersonalProfile initialName={initial.actor.name} identities={data.identities} />
         {workspaceLinks.some((entry) => entry.id === 'duties') && (
           <>
             <h3>今日安排</h3>

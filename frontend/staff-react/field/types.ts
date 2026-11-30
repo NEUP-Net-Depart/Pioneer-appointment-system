@@ -61,12 +61,6 @@ export interface Appointment extends AppointmentSummaryDto {
   warranty?: string;
   assignedToName?: string;
   assignedMemberId?: string;
-  assigneeIdentities?: IdentityLabel[];
-  assigneeIdentitySnapshot?: {
-    memberId: string;
-    name: string;
-    identities: { code: string; label: string }[];
-  } | null;
   startedAt?: string;
   repairNote?: string;
   name?: string;
@@ -120,7 +114,7 @@ export interface Home {
     contactScope: 'none' | 'own' | 'today' | 'authorized';
   };
   directAttendance?: { allowed: boolean; reason: string };
-  identities?: { code: string; label: string }[];
+  identities: IdentityLabel[];
   permissions: PermissionDecisions;
   navigation: { id: string }[];
   businessDate: string;

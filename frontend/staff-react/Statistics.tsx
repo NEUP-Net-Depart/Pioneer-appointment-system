@@ -10,7 +10,8 @@ import { RefreshButton } from './WorkspaceToolbar.tsx';
 import { dateKey } from '../../shared/time.ts';
 import { positionLabels } from '../../shared/staff-organization.ts';
 import { HelpHint } from './HelpHint';
-import { StaffIdentity, type Identity } from './StaffIdentity';
+import type { IdentityLabel } from '../../shared/staff-types.ts';
+import { StaffIdentity } from './StaffIdentity';
 
 type Summary = {
   availableCampuses: string[];
@@ -29,7 +30,7 @@ type Summary = {
     {
       assignedToName?: string;
       studentId: string;
-      identity: Identity | null;
+      identity: IdentityLabel | null;
       started: number;
       completed: number;
     }
@@ -100,7 +101,7 @@ export function Statistics() {
       );
       return (
         matchesSearch &&
-        (!appointmentCodes || appointmentCodes.includes(counts.identity?.code || ''))
+        (!appointmentCodes || (counts.identity && appointmentCodes.includes(counts.identity.code)))
       );
     })
     .sort((a, b) => b[1].completed - a[1].completed);
@@ -262,7 +263,7 @@ export function Statistics() {
                         <small data-motion-value="text">{counts.studentId || account}</small>
                       )}
                     </div>
-                    {counts.identity && <StaffIdentity identities={[counts.identity]} />}
+                    <StaffIdentity identities={counts.identity ? [counts.identity] : []} />
                   </div>
                   <span>
                     开始 <b>{counts.started}</b>

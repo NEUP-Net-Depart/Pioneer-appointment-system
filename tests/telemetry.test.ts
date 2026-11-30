@@ -365,7 +365,7 @@ test('PostHog deduplicates exceptions, excludes deliberate cancellations and res
         call[0] === 'capture' && call[1] === 'flow.result' && present(call[2]).result === 'cancelled'
     )
   );
-  client.identify({ memberId: 'one', role: 'staff' });
+  client.identify({ memberId: 'one', role: 'technician' });
   client.reset();
   client.identify({ memberId: 'two', role: 'admin' });
   assert.deepEqual(

@@ -323,6 +323,7 @@ test('QR and direct confirmations remind only eligible members about next week a
   assert.equal(missing.memberName, worker.name);
   const checkedIn = await staff.checkIn(worker, { token: credential.token, method: 'qr', requestId: requestId() });
   assert.equal(checkedIn.businessDate, weekStart, 'missing availability never blocks check-in');
+  assert.deepEqual(checkedIn.identitySnapshot.identities, [{ code: 'member', label: '硬件部部员' }]);
   const values = [{ weekday: 1, campusId, startAt: '19:00', endAt: '21:00' }];
   await staff.saveAvailability(worker, { weekStart: '', revision: -1, windows: values, requestId: requestId() });
   assert.equal((await staff.previewAttendance(worker, { token: credential.token })).availabilityReminder.needsAvailability, false);

@@ -169,7 +169,9 @@ function AccountList({ user }: { user: StaffProfileDto }) {
           <article data-motion-item="" className="field-card account-row" key={item.account}>
             <div className="account-identity">
               <strong data-motion-value="text">{item.name}</strong>
-              <span data-motion-value="text">{item.account}</span>
+              <span data-motion-value="text">
+                {item.account} · {roleLabels[item.role]}
+              </span>
             </div>
             <div>
               <span className="account-label">任职与身份</span>
@@ -318,7 +320,7 @@ export function AccountEditor({
   const content = (
     <>
       <p data-motion-value="text" className="field-muted">
-        {item.account} · 保存后撤销此账号已有会话。
+        {item.account} · {roleLabels[item.role]} · 保存后撤销此账号已有会话。
       </p>
       <form
         data-track="staff.accounts.form.7"
