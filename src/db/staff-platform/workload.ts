@@ -5,7 +5,8 @@ export function workloadRepository({ db }: { db: Database }) {
   async function memberRepairWorkload(
     memberIds: readonly string[],
     monthStart: string,
-    asOf: string
+    asOf: string,
+    { campus, monthEnd }: { campus?: string; monthEnd?: string } = {}
   ) {
     if (!memberIds.length) return [];
     return rows(
@@ -23,6 +24,7 @@ export function workloadRepository({ db }: { db: Database }) {
             AND json_extract(source_ref,'$.type')='appointment'
             AND json_extract(source_ref,'$.id') IS NOT NULL
             AND julianday(occurred_at)<=julianday(?)
+            ${campus ? "AND EXISTS (SELECT 1 FROM appointments a WHERE a.id=json_extract(source_ref,'$.id') AND a.campus=?)" : ''}
         ), known AS (
           SELECT member_id,appointment_id,handled_at FROM handled
           UNION ALL
@@ -30,6 +32,7 @@ export function workloadRepository({ db }: { db: Database }) {
           FROM staff_accounts s JOIN appointments a ON a.assigned_to=s.account
           WHERE s.member_id IN (SELECT member_id FROM requested)
             AND a.started_at IS NOT NULL AND julianday(a.started_at)<=julianday(?)
+            ${campus ? 'AND a.campus=?' : ''}
             AND NOT EXISTS (
               SELECT 1 FROM handled h WHERE h.member_id=s.member_id AND h.appointment_id=a.id
             )
@@ -39,12 +42,20 @@ export function workloadRepository({ db }: { db: Database }) {
         )
         SELECT requested.member_id AS memberId,
           COUNT(first_handled.appointment_id) AS total,
-          COALESCE(SUM(first_handled.handled_at>=julianday(?)),0) AS monthly
+          COALESCE(SUM(first_handled.handled_at>=julianday(?)${monthEnd ? ' AND first_handled.handled_at<julianday(?)' : ''}),0) AS monthly
         FROM requested LEFT JOIN first_handled USING(member_id)
         GROUP BY requested.member_id
       `
         )
-        .bind(JSON.stringify(memberIds), asOf, asOf, monthStart)
+        .bind(
+          JSON.stringify(memberIds),
+          asOf,
+          ...(campus ? [campus] : []),
+          asOf,
+          ...(campus ? [campus] : []),
+          monthStart,
+          ...(monthEnd ? [monthEnd] : [])
+        )
         .all<{ memberId: string; total: number; monthly: number }>()
     );
   }

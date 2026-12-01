@@ -203,6 +203,7 @@ export interface AttendanceDayDto {
 }
 
 export interface AttendancePerson {
+  canReadHistory: boolean;
   memberId: string;
   name: string;
   status: AttendanceStatus;

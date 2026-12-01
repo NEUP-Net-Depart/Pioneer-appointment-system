@@ -4,13 +4,14 @@ import type {
   VolunteerReportRow
 } from '../../shared/attendance-types.ts';
 import type { StaffProfileDto } from '../../shared/staff-types.ts';
+import type { AttendanceHistoryTarget } from './AttendanceHistory.tsx';
 
 interface ReportsProps {
   user: StaffProfileDto;
   canExport?: boolean;
   embedded?: boolean;
   campuses?: { id: string; name: string }[];
-  onOpenDay?: (day: { campusId: string; businessDate: string; memberId: string }) => void;
+  onOpenPerson?: (target: AttendanceHistoryTarget) => void;
 }
 import { failureFrom } from '../../shared/api-types.ts';
 import { track } from '../../shared/telemetry-client.ts';
@@ -65,7 +66,7 @@ export function AttendanceReports({
   canExport = true,
   embedded = false,
   campuses = [],
-  onOpenDay
+  onOpenPerson
 }: ReportsProps) {
   const active = useContext(ActivityContext);
   const [month, setMonth] = useState(monthNow);
@@ -337,7 +338,7 @@ export function AttendanceReports({
               <AttendanceHistory
                 key={`${month}:${campusId}`}
                 report={matrix}
-                onOpenDay={onOpenDay}
+                onOpenPerson={onOpenPerson}
                 downloading={downloading}
                 onExport={(rows) => {
                   if (matrix) void exportFile({ ...matrix, rows });

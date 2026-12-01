@@ -252,6 +252,10 @@ export function dutyDomain({ repository, contextFor, evaluate }: StaffDomainDepe
     );
     const decorate = (person: AttendancePerson) => ({
       ...person,
+      canReadHistory: ['attendance.correct', 'attendance.export'].some(
+        (permission) =>
+          evaluate(context, permission, { campusId: campus, memberId: person.memberId }).allowed
+      ),
       maintenanceAffairs: posts.some(
         (post) => post.memberId === person.memberId && post.assignmentType === 'maintenance_affairs'
       ),

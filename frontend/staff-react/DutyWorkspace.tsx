@@ -1,16 +1,18 @@
 import type { ReactNode } from 'react';
 import type { StaffProfileDto } from '../../shared/staff-types.ts';
 import type { DutyFocus } from './management-types.ts';
+import type { AttendanceHistoryTarget, OpenAttendanceDay } from './AttendanceHistory.tsx';
 
 const campusIds: Partial<Record<string, string>> = { 南湖: 'campus-nanhu', 浑南: 'campus-hunnan' };
 import { failureFrom } from '../../shared/api-types.ts';
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { WorkspaceHeader } from './WorkspaceHeader';
 import { ActivityContext } from './field/ui';
 import { Schedule } from './Schedule.tsx';
 import { DutyPlanner } from './DutyPlanner.tsx';
 import { AttendanceManagement } from './AttendanceManagement.tsx';
 import { AttendanceReports } from './AttendanceReports.tsx';
+import { AttendancePersonHistory } from './AttendancePersonHistory.tsx';
 import { CampusScope } from './CampusScope.tsx';
 import { WorkspaceSections } from './WorkspaceSections';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
@@ -18,6 +20,12 @@ import { pendingEditors } from './useUnsavedChanges.ts';
 import { staffPermission } from '../../shared/staff-access.ts';
 import { dutyCampusName } from '../../shared/duty.ts';
 import './schedule.css';
+
+interface PersonView {
+  target: AttendanceHistoryTarget;
+  allTime: boolean;
+  origin: { tab: 'today'; day: string } | { tab: 'history' };
+}
 
 export function DutyWorkspace({
   user,
@@ -41,6 +49,9 @@ export function DutyWorkspace({
     ) ?? '';
   const [scopes, setScopes] = useState({ today: preferred, plan: preferred });
   const [historyFocus, setHistoryFocus] = useState<DutyFocus | null>(null);
+  const [person, setPerson] = useState<PersonView | null>(null);
+  const [returnPerson, setReturnPerson] = useState<PersonView | null>(null);
+  const originScroll = useRef(0);
   const campusFor = (task: keyof typeof scopes) =>
     campuses.includes(scopes[task]) ? scopes[task] : preferred;
   const [tab, setTab] = useState(staffing ? 'today' : plan ? 'plan' : 'mine'),
@@ -84,10 +95,41 @@ export function DutyWorkspace({
   }
   useEffect(() => {
     if (!active || !focus || !staffing || !campuses.includes(focus.campusId)) return;
+    setReturnPerson(null);
     setHistoryFocus(null);
     setScopes((current) => ({ ...current, today: focus.campusId }));
     setTab('today');
   }, [active, focus, staffing]);
+  function openPerson(target: AttendanceHistoryTarget, day?: string) {
+    setPerson({ target, allTime: false, origin: day ? { tab: 'today', day } : { tab: 'history' } });
+  }
+  const openDay: OpenAttendanceDay = (target) => {
+    if (!person || dayDirty || !campuses.includes(target.campusId)) return;
+    originScroll.current = window.scrollY;
+    setReturnPerson(person);
+    setPerson(null);
+    setScopes((current) => ({ ...current, today: target.campusId }));
+    setHistoryFocus({ ...target, id: crypto.randomUUID(), kind: 'history' });
+    setTab('today');
+  };
+  function returnToPerson() {
+    if (!returnPerson || dayDirty) return;
+    if (returnPerson.origin.tab === 'today') {
+      setScopes((current) => ({ ...current, today: returnPerson.target.campusId }));
+      setHistoryFocus({
+        campusId: returnPerson.target.campusId,
+        businessDate: returnPerson.origin.day,
+        id: crypto.randomUUID(),
+        kind: 'history-return'
+      });
+    }
+    setTab(returnPerson.origin.tab);
+    setPerson(returnPerson);
+    setReturnPerson(null);
+    requestAnimationFrame(() =>
+      window.scrollTo({ top: originScroll.current, behavior: 'instant' })
+    );
+  }
   const scope = (task: keyof typeof scopes, disabled?: boolean) => (
     <CampusScope
       data-track="staff.dutyworkspace.select.1"
@@ -122,18 +164,33 @@ export function DutyWorkspace({
         items={tabs.map(([id, label]) => ({ id, label }))}
         value={tab}
         onChange={(id) => {
-          if (id !== tab) navigateFromPlan(() => setTab(id));
+          if (id !== tab)
+            navigateFromPlan(() => {
+              setReturnPerson(null);
+              setTab(id);
+            });
         }}
       />
       {staffing &&
         panel(
           'today',
           <>
+            {returnPerson && (
+              <button
+                className="attendance-return"
+                data-track="staff.history.return-person"
+                disabled={dayDirty}
+                onClick={returnToPerson}
+              >
+                返回{returnPerson.target.name}的个人考勤
+              </button>
+            )}
             <AttendanceManagement
               focus={historyFocus || focus}
               campusId={campusFor('today')}
               onDirtyChange={setDayDirty}
               campusControl={scope('today', dayDirty)}
+              onOpenPerson={openPerson}
             />
           </>
         )}
@@ -157,20 +214,23 @@ export function DutyWorkspace({
             <AttendanceReports
               user={user}
               canExport={canExport}
-              onOpenDay={
-                staffing
-                  ? (target) => {
-                      setScopes((current) => ({ ...current, today: target.campusId }));
-                      setHistoryFocus({ ...target, id: crypto.randomUUID(), kind: 'history' });
-                      setTab('today');
-                    }
-                  : undefined
-              }
+              onOpenPerson={openPerson}
               embedded
               campuses={campuses.map((id: string) => ({ id, name: dutyCampusName(id) || id }))}
             />
           </>
         )}
+      {person && active && (
+        <AttendancePersonHistory
+          target={person.target}
+          allTime={person.allTime}
+          onPeriodChange={(month, allTime) =>
+            setPerson({ ...person, target: { ...person.target, month }, allTime })
+          }
+          onOpenDay={staffing && !dayDirty ? openDay : undefined}
+          onClose={() => setPerson(null)}
+        />
+      )}
       {pendingNavigation && (
         <UnsavedChangesDialog
           busy={navigationBusy}

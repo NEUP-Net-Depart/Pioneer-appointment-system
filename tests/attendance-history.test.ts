@@ -97,3 +97,79 @@ test('department order puts hardware first, groups remaining departments and pla
   ]) });
   assert.deepEqual(report.rows.map(row => row.memberId), ['hardware', 'office', 'office2', 'unknown']);
 });
+
+test('monthly attendance distinguishes completed duty, leave, absence and exchange membership', async (t) => {
+  const db = database();
+  t.after(() => db.sqlite.close());
+  seedStaff(db, '20261001');
+  const actor = staffActor({ account: '20261001', memberId: 'member-20261001' });
+  const service = staffServices(db, '00'.repeat(32));
+  const repository = staffPlatformRepository(db);
+  const campusId = 'campus-nanhu';
+  const staffIds = ['late-join', 'finished', 'leave', 'absent', 'exchange'];
+  const publishedWeeks = ['2020-03-02', '2020-03-09', '2020-03-30'];
+  const shift = (memberId: string, businessDate: string) => ({
+    ...assignment(memberId, { businessDate }), id: `${memberId}-${businessDate}`,
+    weekId: 'week', active: true, revision: 0, studentId: '', memberStatus: 'active' as const
+  });
+  const shifts = [
+    shift('finished', '2020-03-02'), shift('finished', '2020-04-01'),
+    shift('absent', '2020-03-03'), shift('absent', '2020-04-01'),
+    shift('leave', '2020-03-09')
+  ];
+  type AttendanceData = Awaited<ReturnType<typeof repository.weeklyAttendanceData>>;
+  const record: AttendanceData['records'][number] = {
+    ...assignment('finished', { businessDate: '2020-03-02' }), id: 'checkin', eventId: 'duty',
+    dedupeKey: 'duty', type: 'duty', method: 'qr', sourceRef: {}, studentId: '', nonScheduled: false,
+    revision: 0, identitySnapshot: {}, primaryDepartmentNameSnapshot: null,
+    primaryDepartmentIdSnapshot: 'dept-hardware', occurredAt: '2020-03-02T11:00:00Z',
+    recordedAt: '2020-03-02T11:00:00Z', checkinSource: { kind: 'qr' }
+  };
+  repository.weeklyAttendanceData = async () => ({ records: [record], members: staffIds.map((memberId) => ({
+    memberId, name: memberId, homeCampusId: campusId, studentId: null, major: null, college: null, campuses: []
+  })) });
+  repository.dutyDay = async (first, _, last = first) => ({
+    assignments: shifts.filter((item) => item.businessDate >= first && item.businessDate <= last)
+  });
+  repository.publishedRepairWeeks = async () => publishedWeeks.map((weekStart) => ({ campusId, weekStart }));
+  repository.serviceDays = async () => [9, 10, 11, 12].map((day) => ({
+    campusId, businessDate: `2020-03-${String(day).padStart(2, '0')}`, paused: 1,
+    reason: '', revision: 0
+  }));
+  repository.rosterMemberFacts = async () => staffIds.map((memberId) => ({
+    memberId, name: memberId, studentId: null, role: null, active: true, campuses: ['南湖'],
+    departmentNames: ['硬件部'], assignments: shifts.filter((item) => item.memberId === memberId),
+    memberships: [{
+      departmentId: 'dept-hardware', departmentCode: 'hardware', departmentName: '硬件部',
+      positionCode: 'member', assignmentType: memberId === 'exchange' ? 'exchange' : 'primary',
+      isPrimary: memberId !== 'exchange', enabled: true, effectiveFrom: memberId === 'late-join' ? '2020-03-31' : '2020-01-01',
+      effectiveTo: null
+    }] as Awaited<ReturnType<typeof repository.rosterMemberFacts>>[number]['memberships']
+  }));
+  repository.memberRepairWorkload = async (members, first, _, options) => {
+    assert.equal(first, '2020-03-01T00:00:00+08:00');
+    assert.deepEqual(options, { campus: '南湖', monthEnd: '2020-04-01T00:00:00+08:00' });
+    return members.map((memberId) => ({ memberId, monthly: 0, total: 0 }));
+  };
+  const domain = attendanceReportingDomain({
+    repository,
+    contextFor: async () => {
+      const context = await service.contextFor(actor);
+      return { ...context, permissions: { ...context.permissions, 'attendance.export': true } };
+    },
+    evaluate: (context, action, target) => ({ ...service.evaluate(context, action, target), allowed: target.campusId === campusId })
+  });
+  const report = await domain.attendanceMatrix(actor, { month: '2020-03' });
+  const byId = new Map(report.rows.map((row) => [row.memberId, row]));
+  assert.equal(present(byId.get('finished')).fullAttendance, true);
+  assert.equal(present(byId.get('finished')).workedDays, 1);
+  assert.deepEqual(present(byId.get('leave')).leaveWeeks, ['2020-03-02', '2020-03-30']);
+  assert.equal(present(byId.get('absent')).summary.absent, 1);
+  assert.deepEqual(present(byId.get('absent')).leaveWeeks, []);
+  assert.deepEqual(present(byId.get('late-join')).leaveWeeks, []);
+  assert.equal(present(byId.get('late-join')).fullAttendance, false);
+  assert.equal(present(byId.get('exchange')).exchange, true);
+  assert.equal(present(byId.get('exchange')).hardware, false);
+  assert.deepEqual(present(byId.get('exchange')).leaveWeeks, []);
+  assert.deepEqual(present(byId.get('exchange')).workload, { monthly: 0, total: 0 });
+});

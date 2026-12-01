@@ -22,6 +22,12 @@ export interface AttendanceMatrixRow {
   department: string;
   departmentCode: string;
   canManage: boolean;
+  hardware: boolean;
+  exchange: boolean;
+  fullAttendance: boolean;
+  leaveWeeks: string[];
+  workedDays: number;
+  workload?: { monthly: number; total: number };
   days: string[];
   summary: Record<'expected' | 'arrived' | 'absent' | 'support' | 'upcoming', number>;
   entries: {

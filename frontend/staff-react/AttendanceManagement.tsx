@@ -1,4 +1,5 @@
 import type { DutyType } from '../../shared/staff-types.ts';
+import type { AttendanceHistoryTarget } from './AttendanceHistory.tsx';
 import type {
   AttendanceDayDto,
   AttendancePerson,
@@ -57,8 +58,12 @@ export function AttendanceManagement({
   campusId,
   onDirtyChange,
   campusControl = null,
-  focus
-}: Omit<CampusDutyProps, 'onNavigate'> & { focus?: DutyFocus | null }) {
+  focus,
+  onOpenPerson
+}: Omit<CampusDutyProps, 'onNavigate'> & {
+  focus?: DutyFocus | null;
+  onOpenPerson(target: AttendanceHistoryTarget, day: string): void;
+}) {
   const client = useQueryClient();
   const active = useContext(ActivityContext),
     lock = useRef(false);
@@ -114,6 +119,10 @@ export function AttendanceManagement({
       return;
     }
     if (!data || data.campusId !== campusId || data.businessDate !== day) return;
+    if (focus.kind === 'history-return') {
+      focused.current = focus.id;
+      return;
+    }
     const target =
       (focus.memberId
         ? [...(listRef.current?.querySelectorAll<HTMLElement>('[data-member-id]') || [])].find(
@@ -122,7 +131,10 @@ export function AttendanceManagement({
         : listRef.current?.querySelector(`[data-staffing="${focus.kind}"]`)) || listRef.current;
     target?.scrollIntoView({
       block: 'center',
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+      behavior:
+        focus.kind === 'history' || matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? 'instant'
+          : 'smooth'
     });
     focused.current = focus.id;
   }, [active, focus, campusId, day, data]);
@@ -241,7 +253,29 @@ export function AttendanceManagement({
       >
         <div className="duty-person-identity">
           <div className="duty-person-name">
-            <strong>{person.name}</strong>
+            {person.canReadHistory ? (
+              <button
+                className="duty-person-history"
+                data-track="staff.history.from-day"
+                aria-label={`查看${person.name}的个人考勤`}
+                type="button"
+                onClick={() =>
+                  onOpenPerson(
+                    {
+                      campusId,
+                      memberId: person.memberId,
+                      name: person.name,
+                      month: day.slice(0, 7)
+                    },
+                    day
+                  )
+                }
+              >
+                {person.name}
+              </button>
+            ) : (
+              <strong>{person.name}</strong>
+            )}
             <span>{person.department}</span>
           </div>
           <div className="duty-person-meta">

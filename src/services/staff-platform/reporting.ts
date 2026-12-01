@@ -1,10 +1,15 @@
-import type { AttendanceMatrix, VolunteerReport } from '../../../shared/attendance-types.ts';
+import type {
+  AttendanceMatrix,
+  AttendanceMatrixRow,
+  VolunteerReport
+} from '../../../shared/attendance-types.ts';
 import type { StaffContext } from './context.ts';
 import { dutyCampusNames as campusNames, dutyCampusName } from '../../../shared/duty.ts';
 
 interface ReportQuery {
   month?: string;
   campusId?: string;
+  memberId?: string;
 }
 
 interface ReportSubject {
@@ -15,9 +20,11 @@ interface ReportSubject {
 import type { StaffAccountDto } from '../../../shared/staff-types.ts';
 import type { StaffDomainDependencies } from './context.ts';
 import { fail } from '../../lib/http.ts';
-import { addDays, dateKey, weekRange } from '../../platform/time.ts';
+import { addDays, dateKey, nowIso, weekRange } from '../../platform/time.ts';
 import { calculateVolunteerReport } from '../../modules/attendance/volunteer-report.ts';
 import { attendanceHistory } from '../../modules/attendance/history.ts';
+import { compareAttendanceDepartments } from '../../../shared/attendance-status.ts';
+import { dutyCandidateTypes } from '../../../shared/duty.ts';
 
 function monthScope(month: string | undefined) {
   if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) fail(400, '月份不正确');
@@ -32,6 +39,20 @@ function monthScope(month: string | undefined) {
     if (week >= first) weeks.push(week);
   }
   return { month, first, last, weeks };
+}
+
+function emptyHistoryRow(
+  person: Pick<
+    AttendanceMatrixRow,
+    'memberId' | 'campusId' | 'name' | 'studentId' | 'department' | 'departmentCode'
+  >
+) {
+  return {
+    ...person,
+    days: [],
+    entries: [],
+    summary: { expected: 0, arrived: 0, absent: 0, support: 0, upcoming: 0 }
+  };
 }
 
 export function attendanceReportingDomain({
@@ -209,43 +230,84 @@ export function attendanceReportingDomain({
     actor: StaffAccountDto,
     query: ReportQuery
   ): Promise<AttendanceMatrix> {
-    const { month, first, last } = monthScope(query.month);
-    if (query.campusId && !dutyCampusName(query.campusId)) fail(400, '校区不正确');
+    const memberId = query.memberId;
+    const campusId = query.campusId;
+    if ((campusId || memberId) && !dutyCampusName(campusId)) fail(400, '校区不正确');
     const context = await contextFor(actor);
-    if (!context.permissions['attendance.export']) fail(403, '没有导出考勤的权限');
-    const campuses = Object.keys(campusNames).filter((id) =>
-      canExport(context, id, undefined, undefined, query.campusId)
-    );
-    const [data, schedules, paused] = await Promise.all([
-      repository.weeklyAttendanceData(first, last),
-      Promise.all(campuses.map((id) => repository.dutyDay(first, id, last))),
-      repository.serviceDays(first, last)
-    ]);
-    const allowed = (item: ReportSubject) =>
-      canExport(
-        context,
-        item.campusId,
-        item.memberId,
-        item.primaryDepartmentIdSnapshot,
-        query.campusId
-      );
+    const today = dateKey();
+    const allTime = Boolean(memberId && query.month === 'all');
     const canManage = (item: ReportSubject) =>
       evaluate(context, 'attendance.correct', {
         campusId: item.campusId,
         memberId: item.memberId,
         departmentId: item.primaryDepartmentIdSnapshot
       }).allowed;
+    const canRead = (id: string | null, subject?: string, departmentId?: string | null) =>
+      canExport(context, id, subject, departmentId, campusId) ||
+      Boolean(
+        memberId &&
+          id === campusId &&
+          canManage({
+            campusId: id,
+            memberId: subject ?? memberId,
+            primaryDepartmentIdSnapshot: departmentId
+          })
+      );
+    if (!context.permissions['attendance.export'] && !memberId) fail(403, '没有导出考勤的权限');
+    if (memberId && !canRead(campusId ?? null, memberId)) fail(403, '没有查看该人员考勤的权限');
+    const { month, first, last } =
+      allTime && memberId && campusId
+        ? {
+            month: 'all',
+            first: (await repository.attendanceHistoryStart(memberId, campusId)) || today,
+            last: today
+          }
+        : monthScope(query.month);
+    const campuses = Object.keys(campusNames).filter((id) => canRead(id, memberId));
+    const firstWeek = allTime ? weekRange(first).start : first;
+    const rangeEnd = addDays(weekRange(last).start, 6);
+    const [data, schedules, paused, publishedWeeks] = await Promise.all([
+      repository.weeklyAttendanceData(first, last, memberId),
+      Promise.all(campuses.map((id) => repository.dutyDay(first, id, last, memberId))),
+      repository.serviceDays(first, rangeEnd),
+      repository.publishedRepairWeeks(firstWeek, last, campuses)
+    ]);
+    const allowed = (item: ReportSubject) =>
+      (!memberId || item.memberId === memberId) &&
+      canRead(item.campusId, item.memberId, item.primaryDepartmentIdSnapshot);
     const visibleRecords = data.records.filter(allowed);
     const visibleAssignments = schedules
       .flatMap((schedule) => schedule.assignments)
-      .filter(allowed);
-    const posts = await repository.membershipsForMembers(
-      [...new Set([...visibleRecords, ...visibleAssignments].map((item) => item.memberId))],
-      last < dateKey() ? last : dateKey()
+      .filter((item) => allowed(item) && item.businessDate <= last);
+    const members = data.members.filter(
+      (member) =>
+        !!member.homeCampusId &&
+        campuses.includes(member.homeCampusId) &&
+        (!memberId || member.memberId === memberId)
     );
+    const factIds = [
+      ...new Set([
+        ...members.map((member) => member.memberId),
+        ...visibleRecords.map((record) => record.memberId),
+        ...visibleAssignments.map((assignment) => assignment.memberId)
+      ])
+    ];
+    const facts = await repository.rosterMemberFacts(factIds, firstWeek, rangeEnd);
+    const byMember = new Map(facts.map((fact) => [fact.memberId, fact]));
+    const postsInRange = (id: string) =>
+      (byMember.get(id)?.memberships || []).filter(
+        (post) =>
+          post.enabled !== false &&
+          (!post.effectiveFrom || post.effectiveFrom <= last) &&
+          (!post.effectiveTo || post.effectiveTo > first)
+      );
     const departments = new Map(
-      posts.filter((post) => post.isPrimary).map((post) => [post.memberId, post])
+      factIds.flatMap((id) => {
+        const primary = postsInRange(id).findLast((post) => post.isPrimary);
+        return primary ? [[id, primary] as const] : [];
+      })
     );
+    const now = nowIso();
     const history = attendanceHistory({
       departments,
       records: visibleRecords.map((record) => ({
@@ -267,15 +329,151 @@ export function attendanceReportingDomain({
       })),
       assignments: visibleAssignments,
       paused,
-      now: new Date().toISOString()
+      now
     });
+    const rowsByKey = new Map(history.rows.map((row) => [`${row.campusId}:${row.memberId}`, row]));
+    if (memberId && campusId && !rowsByKey.has(`${campusId}:${memberId}`)) {
+      const selected = await repository.memberRow(memberId);
+      if (selected) {
+        rowsByKey.set(
+          `${campusId}:${memberId}`,
+          emptyHistoryRow({
+            memberId,
+            campusId,
+            name: selected.name,
+            studentId: selected.student_id || '',
+            department: departments.get(memberId)?.departmentName || '',
+            departmentCode: departments.get(memberId)?.departmentCode || ''
+          })
+        );
+      }
+    }
+    for (const member of members) {
+      const { memberId: id, homeCampusId } = member;
+      const posts = postsInRange(id);
+      const key = `${homeCampusId}:${id}`;
+      if (
+        rowsByKey.has(key) ||
+        !posts.some(
+          (post) =>
+            post.departmentCode === 'hardware' &&
+            (post.isPrimary || post.assignmentType === 'exchange') &&
+            canRead(homeCampusId, id, departments.get(id)?.departmentId)
+        )
+      )
+        continue;
+      rowsByKey.set(
+        key,
+        emptyHistoryRow({
+          memberId: id,
+          name: member.name,
+          campusId: homeCampusId,
+          studentId: member.studentId || '',
+          department: departments.get(id)?.departmentName || '',
+          departmentCode: departments.get(id)?.departmentCode || ''
+        })
+      );
+    }
+    const starts = new Map<string, string[]>();
+    const pausedDays = new Set(
+      paused.filter((item) => item.paused).map((item) => `${item.campusId}:${item.businessDate}`)
+    );
+    for (const week of publishedWeeks) {
+      if (
+        addDays(week.weekStart, 6) >= today ||
+        [0, 1, 2, 3].every((offset) =>
+          pausedDays.has(`${week.campusId}:${addDays(week.weekStart, offset)}`)
+        )
+      )
+        continue;
+      const values = starts.get(week.campusId) || [];
+      values.push(week.weekStart);
+      starts.set(week.campusId, values);
+    }
+    const scopeMembers = new Map(members.map((member) => [member.memberId, member.homeCampusId]));
+    const rows = [...rowsByKey.values()]
+      .map((row) => {
+        const facts = byMember.get(row.memberId);
+        const posts = postsInRange(row.memberId);
+        const leaveWeeks =
+          row.campusId && row.campusId === scopeMembers.get(row.memberId) && facts
+            ? (starts.get(row.campusId) || []).filter(
+                (week) =>
+                  !facts.assignments.some(
+                    (shift) =>
+                      shift.campusId === row.campusId &&
+                      shift.businessDate >= week &&
+                      shift.businessDate <= addDays(week, 6)
+                  ) &&
+                  Array.from({ length: 7 }, (_, offset) => addDays(week, offset)).every(
+                    (day) =>
+                      dutyCandidateTypes(facts.memberships, day).includes('repair') &&
+                      canRead(
+                        row.campusId,
+                        row.memberId,
+                        facts.memberships.find(
+                          (post) =>
+                            post.isPrimary &&
+                            post.departmentCode === 'hardware' &&
+                            (!post.effectiveFrom || post.effectiveFrom <= day) &&
+                            (!post.effectiveTo || post.effectiveTo > day)
+                        )?.departmentId
+                      )
+                  )
+              )
+            : [];
+        const workedDays = row.entries.filter(
+          (entry) => entry.status === 'arrived' && entry.assignments.length
+        ).length;
+        const completedDuty = row.entries.some(
+          (entry) =>
+            entry.status === 'arrived' &&
+            entry.assignments.length &&
+            entry.assignments.every(
+              (shift) =>
+                Date.parse(`${entry.businessDate}T${shift.endAt}:00+08:00`) <= Date.parse(now)
+            )
+        );
+        return {
+          ...row,
+          campus: dutyCampusName(row.campusId),
+          canManage: canManage({
+            ...row,
+            primaryDepartmentIdSnapshot: departments.get(row.memberId)?.departmentId
+          }),
+          hardware: posts.some((post) => post.isPrimary && post.departmentCode === 'hardware'),
+          exchange: posts.some((post) => post.assignmentType === 'exchange'),
+          workedDays,
+          leaveWeeks: leaveWeeks.sort(),
+          fullAttendance: completedDuty && !row.summary.absent && !leaveWeeks.length
+        };
+      })
+      .sort(
+        (left, right) =>
+          compareAttendanceDepartments(left, right) ||
+          left.name.localeCompare(right.name, 'zh-CN') ||
+          (left.campusId ?? '').localeCompare(right.campusId ?? '')
+      );
+    const workloads = new Map<string, { monthly: number; total: number }>();
+    await Promise.all(
+      campuses.map(async (id) => {
+        const campus = dutyCampusName(id);
+        const ids = rows.filter((row) => row.campusId === id).map((row) => row.memberId);
+        if (!campus || !ids.length) return;
+        const items = await repository.memberRepairWorkload(ids, `${first}T00:00:00+08:00`, now, {
+          campus,
+          monthEnd: `${addDays(last, 1)}T00:00:00+08:00`
+        });
+        for (const { memberId, monthly, total } of items)
+          workloads.set(`${id}:${memberId}`, { monthly, total });
+      })
+    );
     return {
       month,
       dates: history.dates,
-      rows: history.rows.map((row) => ({
+      rows: rows.map((row) => ({
         ...row,
-        campus: dutyCampusName(row.campusId),
-        canManage: canManage(row)
+        workload: workloads.get(`${row.campusId}:${row.memberId}`)
       }))
     };
   }
