@@ -74,10 +74,12 @@ export function AttendanceManagement({
   const [form, setForm] = useState<AttendanceForm | null>(null),
     [token, setToken] = useState<{ token: string; expiresAt: string } | null>(null);
   const [sourcePerson, setSourcePerson] = useState<AttendancePerson | null>(null);
+  const today = dateKey();
+  const live = day === today && !form && !busy;
   const result = useQuery<AttendanceDayDto>({
     queryKey: ['/api/attendance/day', { campusId, businessDate: day }],
     enabled: active,
-    refetchInterval: form || busy ? false : 30000
+    refetchInterval: live ? 30000 : false
   });
   const data = result.data;
   const listRef = useRef<HTMLElement>(null);
@@ -101,12 +103,12 @@ export function AttendanceManagement({
   const officePeople = dutyPeople('office');
   const repairPeople = dutyPeople('repair');
   const supportPeople = people.filter((person) => !person.assignments?.length);
-  const month = dateKey().slice(0, 7);
+  const month = today.slice(0, 7);
   const workload = useQuery<AttendanceWorkloadDto>({
     queryKey: ['/api/attendance/workload', { campusId, businessDate: day }, memberIds, month],
     enabled: active && !!data && memberIds.length > 0,
     staleTime: 60000,
-    refetchInterval: form || busy ? false : 60000
+    refetchInterval: live ? 60000 : false
   });
   const workloadByMember = new Map(
     (workload.data?.items || []).map((item) => [item.memberId, item])
@@ -128,7 +130,7 @@ export function AttendanceManagement({
         ? [...(listRef.current?.querySelectorAll<HTMLElement>('[data-member-id]') || [])].find(
             (element) => element.dataset.memberId === focus.memberId
           )
-        : listRef.current?.querySelector(`[data-staffing="${focus.kind}"]`)) || listRef.current;
+        : listRef.current?.querySelector<HTMLElement>(`[data-staffing="${focus.kind}"]`)) || listRef.current;
     target?.scrollIntoView({
       block: 'center',
       behavior:
@@ -136,6 +138,10 @@ export function AttendanceManagement({
           ? 'instant'
           : 'smooth'
     });
+    if (focus.kind === 'history') {
+      const personLink = target?.querySelector<HTMLButtonElement>('.duty-person-history');
+      (target === listRef.current ? target : personLink)?.focus({ preventScroll: true });
+    }
     focused.current = focus.id;
   }, [active, focus, campusId, day, data]);
   const failure = error || result.error?.message;

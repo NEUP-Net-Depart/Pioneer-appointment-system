@@ -1,6 +1,7 @@
 import type {
   AttendanceMatrix,
   AttendanceMatrixRow,
+  AttendanceLifetime,
   VolunteerReport
 } from '../../../shared/attendance-types.ts';
 import type { StaffContext } from './context.ts';
@@ -17,7 +18,7 @@ interface ReportSubject {
   memberId: string;
   primaryDepartmentIdSnapshot?: string | null;
 }
-import type { StaffAccountDto } from '../../../shared/staff-types.ts';
+import type { Membership, StaffAccountDto } from '../../../shared/staff-types.ts';
 import type { StaffDomainDependencies } from './context.ts';
 import { fail } from '../../lib/http.ts';
 import { addDays, dateKey, nowIso, weekRange } from '../../platform/time.ts';
@@ -25,6 +26,26 @@ import { calculateVolunteerReport } from '../../modules/attendance/volunteer-rep
 import { attendanceHistory } from '../../modules/attendance/history.ts';
 import { compareAttendanceDepartments } from '../../../shared/attendance-status.ts';
 import { dutyCandidateTypes } from '../../../shared/duty.ts';
+
+function eligibleAllWeek(
+  posts: readonly Membership[],
+  week: string,
+  readable: (departmentId?: string) => boolean
+) {
+  return Array.from({ length: 7 }, (_, offset) => addDays(week, offset)).every(
+    (day) =>
+      dutyCandidateTypes(posts, day).includes('repair') &&
+      readable(
+        posts.find(
+          (post) =>
+            post.isPrimary &&
+            post.departmentCode === 'hardware' &&
+            (!post.effectiveFrom || post.effectiveFrom <= day) &&
+            (!post.effectiveTo || post.effectiveTo > day)
+        )?.departmentId ?? undefined
+      )
+  );
+}
 
 function monthScope(month: string | undefined) {
   if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) fail(400, '月份不正确');
@@ -235,7 +256,6 @@ export function attendanceReportingDomain({
     if ((campusId || memberId) && !dutyCampusName(campusId)) fail(400, '校区不正确');
     const context = await contextFor(actor);
     const today = dateKey();
-    const allTime = Boolean(memberId && query.month === 'all');
     const canManage = (item: ReportSubject) =>
       evaluate(context, 'attendance.correct', {
         campusId: item.campusId,
@@ -255,22 +275,20 @@ export function attendanceReportingDomain({
       );
     if (!context.permissions['attendance.export'] && !memberId) fail(403, '没有导出考勤的权限');
     if (memberId && !canRead(campusId ?? null, memberId)) fail(403, '没有查看该人员考勤的权限');
-    const { month, first, last } =
-      allTime && memberId && campusId
-        ? {
-            month: 'all',
-            first: (await repository.attendanceHistoryStart(memberId, campusId)) || today,
-            last: today
-          }
-        : monthScope(query.month);
+    const { month, first, last } = monthScope(query.month);
     const campuses = Object.keys(campusNames).filter((id) => canRead(id, memberId));
-    const firstWeek = allTime ? weekRange(first).start : first;
+    const firstWeek = first;
+    const lastFinishedWeek = addDays(today, -7);
     const rangeEnd = addDays(weekRange(last).start, 6);
     const [data, schedules, paused, publishedWeeks] = await Promise.all([
-      repository.weeklyAttendanceData(first, last, memberId),
+      repository.weeklyAttendanceData(first, last, memberId, campusId),
       Promise.all(campuses.map((id) => repository.dutyDay(first, id, last, memberId))),
       repository.serviceDays(first, rangeEnd),
-      repository.publishedRepairWeeks(firstWeek, last, campuses)
+      repository.publishedRepairWeeks(
+        firstWeek,
+        last < lastFinishedWeek ? last : lastFinishedWeek,
+        campuses
+      )
     ]);
     const allowed = (item: ReportSubject) =>
       (!memberId || item.memberId === memberId) &&
@@ -375,17 +393,7 @@ export function attendanceReportingDomain({
       );
     }
     const starts = new Map<string, string[]>();
-    const pausedDays = new Set(
-      paused.filter((item) => item.paused).map((item) => `${item.campusId}:${item.businessDate}`)
-    );
     for (const week of publishedWeeks) {
-      if (
-        addDays(week.weekStart, 6) >= today ||
-        [0, 1, 2, 3].every((offset) =>
-          pausedDays.has(`${week.campusId}:${addDays(week.weekStart, offset)}`)
-        )
-      )
-        continue;
       const values = starts.get(week.campusId) || [];
       values.push(week.weekStart);
       starts.set(week.campusId, values);
@@ -405,20 +413,8 @@ export function attendanceReportingDomain({
                       shift.businessDate >= week &&
                       shift.businessDate <= addDays(week, 6)
                   ) &&
-                  Array.from({ length: 7 }, (_, offset) => addDays(week, offset)).every(
-                    (day) =>
-                      dutyCandidateTypes(facts.memberships, day).includes('repair') &&
-                      canRead(
-                        row.campusId,
-                        row.memberId,
-                        facts.memberships.find(
-                          (post) =>
-                            post.isPrimary &&
-                            post.departmentCode === 'hardware' &&
-                            (!post.effectiveFrom || post.effectiveFrom <= day) &&
-                            (!post.effectiveTo || post.effectiveTo > day)
-                        )?.departmentId
-                      )
+                  eligibleAllWeek(facts.memberships, week, (departmentId) =>
+                    canRead(row.campusId, row.memberId, departmentId)
                   )
               )
             : [];
@@ -477,11 +473,78 @@ export function attendanceReportingDomain({
       }))
     };
   }
+  async function attendanceLifetime(
+    actor: StaffAccountDto,
+    query: ReportQuery
+  ): Promise<AttendanceLifetime> {
+    const { campusId, memberId } = query;
+    const campus = dutyCampusName(campusId);
+    if (!memberId || !campusId || !campus) fail(400, '请选择人员和校区');
+    const context = await contextFor(actor);
+    const readable = (departmentId?: string) =>
+      canExport(context, campusId, memberId, departmentId, campusId) ||
+      evaluate(context, 'attendance.correct', { campusId, memberId, departmentId }).allowed;
+    if (!readable()) fail(403, '没有查看该人员考勤的权限');
+    const now = nowIso();
+    const today = dateKey(new Date(now));
+    const [attendance, orderMonths, leaveWeeks] = await Promise.all([
+      repository
+        .attendanceRecordDepartments(memberId, campusId, today)
+        .then((departments) =>
+          repository.attendanceMonths(
+            memberId,
+            campusId,
+            today,
+            now,
+            departments.map(({ departmentId }) => departmentId).filter(readable)
+          )
+        ),
+      repository.memberRepairMonths(memberId, now, campus),
+      repository.listMemberships(memberId).then(async (posts) => {
+        const hardware = posts.filter(
+          (post) =>
+            post.enabled &&
+            post.isPrimary &&
+            post.departmentCode === 'hardware' &&
+            post.positionCode === 'member'
+        );
+        if (!hardware.length) return [];
+        const first = hardware.map((post) => post.effectiveFrom).sort()[0];
+        const weeks = await repository.publishedRepairWeeks(
+          first,
+          addDays(today, -7),
+          [campusId],
+          memberId
+        );
+        return weeks.filter(({ weekStart }) => eligibleAllWeek(posts, weekStart, readable));
+      })
+    ]);
+    const months = new Map(attendance.map((item) => [item.month, { ...item, leaveWeeks: 0 }]));
+    for (const { weekStart } of leaveWeeks) {
+      const month = weekStart.slice(0, 7);
+      const item = months.get(month) ?? {
+        month,
+        expected: 0,
+        arrived: 0,
+        absent: 0,
+        support: 0,
+        leaveWeeks: 0
+      };
+      item.leaveWeeks++;
+      months.set(month, item);
+    }
+    return {
+      months: [...months.values()].sort((left, right) => right.month.localeCompare(left.month)),
+      orderMonths,
+      totalOrders: orderMonths.reduce((total, item) => total + item.orders, 0)
+    };
+  }
   return {
     reportSettings,
     saveReportSettings,
     volunteerReport,
     volunteerSummary,
-    attendanceMatrix
+    attendanceMatrix,
+    attendanceLifetime
   };
 }

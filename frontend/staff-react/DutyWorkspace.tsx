@@ -101,6 +101,17 @@ export function DutyWorkspace({
     setTab('today');
   }, [active, focus, staffing]);
   function openPerson(target: AttendanceHistoryTarget, day?: string) {
+    if (
+      day &&
+      returnPerson &&
+      historyFocus?.businessDate === day &&
+      target.campusId === returnPerson.target.campusId &&
+      target.memberId === returnPerson.target.memberId
+    ) {
+      returnToPerson();
+      return;
+    }
+    setReturnPerson(null);
     setPerson({ target, allTime: false, origin: day ? { tab: 'today', day } : { tab: 'history' } });
   }
   const openDay: OpenAttendanceDay = (target) => {
@@ -174,25 +185,13 @@ export function DutyWorkspace({
       {staffing &&
         panel(
           'today',
-          <>
-            {returnPerson && (
-              <button
-                className="attendance-return"
-                data-track="staff.history.return-person"
-                disabled={dayDirty}
-                onClick={returnToPerson}
-              >
-                返回{returnPerson.target.name}的个人考勤
-              </button>
-            )}
-            <AttendanceManagement
-              focus={historyFocus || focus}
-              campusId={campusFor('today')}
-              onDirtyChange={setDayDirty}
-              campusControl={scope('today', dayDirty)}
-              onOpenPerson={openPerson}
-            />
-          </>
+          <AttendanceManagement
+            focus={historyFocus || focus}
+            campusId={campusFor('today')}
+            onDirtyChange={setDayDirty}
+            campusControl={scope('today', dayDirty)}
+            onOpenPerson={openPerson}
+          />
         )}
       {plan &&
         panel(
@@ -224,6 +223,7 @@ export function DutyWorkspace({
         <AttendancePersonHistory
           target={person.target}
           allTime={person.allTime}
+          originDay={person.origin.tab === 'today' ? person.origin.day : undefined}
           onPeriodChange={(month, allTime) =>
             setPerson({ ...person, target: { ...person.target, month }, allTime })
           }

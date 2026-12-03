@@ -31,7 +31,7 @@ test('attendance history connects the monthly list and the selected duty day', {
   await history.getByRole('searchbox').fill('周宁');
   await history.getByRole('button', { name: '查看周宁的个人考勤' }).click();
   const person = page.getByRole('dialog', { name: '周宁 · 个人考勤' });
-  await expect(person.getByText('累计接单', { exact: true })).toBeVisible();
+  await expect(person.getByText('本月接单', { exact: true })).toBeVisible();
   if ((page.viewportSize()?.width ?? 0) <= 700) {
     const bounds = await person.boundingBox();
     expect(bounds?.width).toBe(page.viewportSize()?.width);
@@ -39,15 +39,31 @@ test('attendance history connects the monthly list and the selected duty day', {
   await person.getByRole('button', { name: '查看当日考勤', exact: true }).click();
   const daily = page.getByRole('region', { name: '今日值班', exact: true });
   await expect(daily.getByLabel('值班日期')).toHaveValue(previousWeek);
-  await daily.getByRole('button', { name: '返回周宁的个人考勤', exact: true }).click();
+  const personLink = daily.getByRole('button', { name: '查看周宁的个人考勤', exact: true });
+  await expect(personLink).toBeFocused();
+  await personLink.click();
   await person.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(history.getByRole('searchbox')).toHaveValue('周宁');
   await expect(history.getByRole('button', { name: '有缺勤', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   const reopenedDay = await dutyPage(page, '今日值班');
   await reopenedDay.getByRole('button', { name: '查看周宁的个人考勤' }).click();
-  await person.getByRole('button', { name: '累计考勤', exact: true }).click();
-  await expect(person.getByText(previousWeek, { exact: true })).toBeVisible();
+  const range = person.getByRole('group', { name: '考勤统计范围' });
+  const monthly = range.getByRole('button', { name: '按月查看', exact: true });
+  const cumulative = range.getByRole('button', { name: '累计考勤', exact: true });
+  const monthInput = person.getByRole('textbox', { name: '个人考勤月份', exact: true });
+  const earlierMonth = addDays(`${previousWeek.slice(0, 7)}-01`, -1).slice(0, 7);
+  await expect(monthly).toHaveAttribute('aria-pressed', 'true');
+  await monthInput.fill(earlierMonth);
+  await cumulative.click();
+  await expect(cumulative).toHaveAttribute('aria-pressed', 'true');
+  await expect(person.getByText('累计接单', { exact: true })).toBeVisible();
+  await expect(monthInput).toBeHidden();
+  await expect(person.getByRole('button', { name: `查看${previousWeek.slice(0, 7)}考勤` })).toBeVisible();
+  await expect(person.getByRole('button', { name: '查看当日考勤' })).toHaveCount(0);
+  await monthly.click();
+  await expect(monthly).toHaveAttribute('aria-pressed', 'true');
+  await expect(monthInput).toHaveValue(earlierMonth);
 });
 
 test(

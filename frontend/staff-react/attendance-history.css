@@ -1,4 +1,5 @@
 .attendance-history-browser {
+  container: attendance-history / inline-size;
   min-height: 280px;
   padding: 24px;
 }
@@ -29,41 +30,43 @@
   justify-content: center;
   gap: 8px;
 }
+.history-filter-bar {
+  display: grid;
+  align-items: center;
+  gap: 8px 16px;
+  margin-block: 16px 8px;
+}
+.history-filter-bar > .history-filters {
+  --filter-padding: 6px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(100%, 36rem);
+}
+#staff-react-root .history-filter-bar > .history-filters > button {
+  min-width: 0;
+  white-space: normal;
+}
 .history-result-count {
-  margin-left: auto;
+  justify-self: end;
   color: var(--muted);
   white-space: nowrap;
   font-size: 13px;
 }
-.history-filters {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  padding: 16px 0;
+@container attendance-history (min-width: 30rem) {
+  .history-filter-bar > .history-filters {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
-.field-app .history-filters button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 0;
-  min-height: 44px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  box-shadow: none;
-}
-.field-app .history-filters button[aria-pressed='true'] {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 7px;
-  font-weight: 650;
+@container attendance-history (min-width: 36rem) {
+  .history-filter-bar {
+    grid-template-columns: minmax(0, 36rem) max-content;
+    justify-content: space-between;
+  }
 }
 .history-columns,
 .field-app .history-person-toggle {
   display: grid;
-  grid-template-columns: minmax(155px, 1fr) repeat(5, minmax(52px, 76px));
+  grid-template-columns: minmax(130px, 1fr) repeat(5, minmax(52px, 76px));
   align-items: center;
   gap: 12px;
 }
@@ -77,23 +80,22 @@
 .history-columns > :first-child {
   text-align: left;
 }
+.history-person {
+  padding-block: 4px;
+}
 .field-app .history-person-toggle {
-  width: 100%;
-  padding: 18px 0;
+  width: calc(100% + 16px);
+  max-width: none;
+  margin-inline: -8px;
+  padding: 14px 8px;
   border: 0;
   background: transparent;
-  border-radius: 0;
+  border-radius: 8px;
   box-shadow: none;
   text-align: left;
 }
-.history-person-toggle strong {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  text-decoration-color: var(--line);
-}
-.field-app .history-person-toggle:hover strong,
-.field-app .history-person-toggle:focus-visible strong {
-  text-decoration-color: currentColor;
+.field-app .history-person-toggle:hover {
+  background: var(--workspace-subtle);
 }
 .history-person + .history-person {
   border-top: 1px solid var(--line);
@@ -106,6 +108,16 @@
 .history-identity > span {
   color: var(--muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.field-app :is(.history-identity > strong, .duty-person-name) {
+  font-size: 15px;
+}
+.field-app :is(.history-identity > strong, .duty-person-name > strong, .duty-person-history) {
+  color: var(--ink);
+  font-family: inherit;
+  font-weight: 600;
+  line-height: inherit;
   overflow-wrap: anywhere;
 }
 .history-number {
@@ -175,22 +187,63 @@
   min-height: 44px;
   border: 0;
   background: transparent;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  font: inherit;
-  font-weight: 700;
 }
-.field-app .attendance-return {
-  margin-bottom: 12px;
+.duty-person:has(.duty-person-history) {
+  position: relative;
+  isolation: isolate;
+}
+.duty-person-history::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.duty-person:has(.duty-person-history:is(:hover, :active, :focus-visible))::before {
+  content: '';
+  position: absolute;
+  inset: 4px -8px;
+  z-index: -1;
+  border-radius: 8px;
+  pointer-events: none;
+  background: var(--workspace-subtle);
+}
+#staff-react-root .duty-person-history:active {
+  transform: none;
+}
+#staff-react-root .duty-person-history:focus-visible {
+  outline: none;
+}
+.duty-person-history:focus-visible::after {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.duty-person :is(.duty-checkin-detail, .schedule-actions button) {
+  position: relative;
+  z-index: 2;
 }
 .person-history-controls {
+  display: grid;
+  gap: 8px;
+}
+.person-history-period {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 8px;
 }
-.person-history-controls > strong {
-  margin-inline-end: auto;
+.person-history-period .workspace-segmented-control > button {
+  flex: 1;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.person-history-period .workspace-segmented-control > button[aria-pressed='true'] {
+  font-weight: 650;
+}
+.person-history-period > .workspace-date-field {
+  width: min(100%, 8rem);
 }
 .person-history-totals {
   display: grid;
@@ -200,11 +253,28 @@
   padding: 16px 0;
   border-block: 1px solid var(--line);
 }
-.person-history-totals dt {
+.field-app .person-history-totals button {
+  display: grid;
+  justify-items: start;
+  padding: 8px 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+  text-align: left;
+}
+.field-app .person-history-totals button:is(:hover, [aria-pressed='true']) {
+  background: var(--workspace-subtle);
+}
+.person-history-totals button[aria-pressed='true'] span {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.person-history-totals button span {
   color: var(--muted);
   font-size: 14px;
 }
-.person-history-totals dd {
+.person-history-totals button strong {
   margin: 2px 0 0;
   font-size: 24px;
   font-weight: 650;
@@ -216,6 +286,23 @@
 }
 .person-history-leave p {
   margin: 8px 0 0;
+}
+.person-history-panel .history-month-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+.history-month-row span {
+  color: var(--muted);
 }
 @media (max-width: 1000px) {
   .field-app .attendance-reports[data-view='matrix'] .report-controls {
@@ -247,35 +334,26 @@
   .history-search {
     width: 100%;
   }
-  .history-filters {
-    gap: 4px 16px;
-  }
-  .history-filters button {
-    font-size: 12px;
-  }
-  .history-result-count {
-    width: 100%;
-    font-size: 12px;
-    min-height: 20px;
-  }
   .history-columns {
     display: none;
   }
   .field-app .history-person-toggle {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px 18px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px 4px;
     position: relative;
   }
   .history-identity {
-    width: 100%;
-    padding-right: 20px;
+    grid-column: 1 / -1;
   }
   .history-number {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
+    display: grid;
+    justify-items: start;
+    gap: 2px;
     font-size: 15px;
+  }
+  .history-number[data-secondary] {
+    display: none;
   }
   .history-number > span:first-child {
     display: block;
@@ -296,10 +374,17 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
   .history-entry {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
   }
+  .history-entry > div:first-child {
+    flex-wrap: wrap;
+  }
+  .history-entry-facts {
+    grid-column: 1 / -1;
+  }
   .history-entry > button {
-    justify-self: start;
+    grid-area: 1 / 2;
+    white-space: nowrap;
   }
 }

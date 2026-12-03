@@ -28,11 +28,11 @@ const filters = [
 type HistoryFilter = (typeof filters)[number][0];
 
 const historyMetrics = [
-  ['排班', (row: AttendanceMatrixRow) => row.summary.expected],
   ['签到', (row: AttendanceMatrixRow) => row.summary.arrived],
   ['缺勤', (row: AttendanceMatrixRow) => row.summary.absent],
   ['临时支援', (row: AttendanceMatrixRow) => row.summary.support],
-  ['月接单', (row: AttendanceMatrixRow) => row.workload?.monthly]
+  ['月接单', (row: AttendanceMatrixRow) => row.workload?.monthly],
+  ['累计接单', (row: AttendanceMatrixRow) => row.workload?.total]
 ] as const;
 
 function matches(row: AttendanceMatrixRow, filter: HistoryFilter) {
@@ -87,17 +87,24 @@ export function AttendanceHistory({
           {downloading ? '正在生成…' : '导出当前结果'}
         </button>
       </div>
-      <div className="history-filters" role="group" aria-label="考勤人员筛选">
-        {filters.map(([key, label]) => (
-          <button
-            data-track="staff.history.filter"
-            key={key}
-            aria-pressed={filter === key}
-            onClick={() => setFilter(key)}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="history-filter-bar">
+        <div
+          className="history-filters workspace-filter-strip"
+          role="group"
+          aria-label="考勤人员筛选"
+        >
+          {filters.map(([key, label]) => (
+            <button
+              type="button"
+              data-track="staff.history.filter"
+              key={key}
+              aria-pressed={filter === key}
+              onClick={() => setFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <span className="history-result-count" role="status">
           {report ? `${visible.length} 条记录` : ''}
         </span>
@@ -134,7 +141,11 @@ export function AttendanceHistory({
               </span>
             </span>
             {columns.map(([label, read]) => (
-              <span className="history-number" key={label}>
+              <span
+                className="history-number"
+                key={label}
+                data-secondary={label === '临时支援' || label === '请假周数' || undefined}
+              >
                 <span>{label}</span>
                 <DataValue label={label}>{read(row) ?? '—'}</DataValue>
               </span>

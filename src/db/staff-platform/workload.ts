@@ -1,18 +1,8 @@
 import type { Database } from '../../platform/environment.ts';
 import { rows } from './shared.ts';
 
-export function workloadRepository({ db }: { db: Database }) {
-  async function memberRepairWorkload(
-    memberIds: readonly string[],
-    monthStart: string,
-    asOf: string,
-    { campus, monthEnd }: { campus?: string; monthEnd?: string } = {}
-  ) {
-    if (!memberIds.length) return [];
-    return rows(
-      await db
-        .prepare(
-          `
+function firstHandledSql(campus?: string) {
+  return `
         WITH requested AS (SELECT value AS member_id FROM json_each(?)),
         handled AS MATERIALIZED (
           SELECT actor_member_id AS member_id,
@@ -29,7 +19,7 @@ export function workloadRepository({ db }: { db: Database }) {
           SELECT member_id,appointment_id,handled_at FROM handled
           UNION ALL
           SELECT s.member_id,a.id,a.started_at
-          FROM staff_accounts s JOIN appointments a ON a.assigned_to=s.account
+          FROM staff_accounts s JOIN appointments a INDEXED BY idx_appointments_assigned ON a.assigned_to=s.account
           WHERE s.member_id IN (SELECT member_id FROM requested)
             AND a.started_at IS NOT NULL AND julianday(a.started_at)<=julianday(?)
             ${campus ? 'AND a.campus=?' : ''}
@@ -39,7 +29,37 @@ export function workloadRepository({ db }: { db: Database }) {
         ), first_handled AS (
           SELECT member_id,appointment_id,MIN(julianday(handled_at)) AS handled_at
           FROM known GROUP BY member_id,appointment_id
+        )`;
+}
+
+export function workloadRepository({ db }: { db: Database }) {
+  function handlingArgs(memberIds: readonly string[], asOf: string, campus?: string) {
+    const scope = campus ? [campus] : [];
+    return [JSON.stringify(memberIds), asOf, ...scope, asOf, ...scope];
+  }
+  async function memberRepairMonths(memberId: string, asOf: string, campus: string) {
+    return rows(
+      await db
+        .prepare(
+          `${firstHandledSql(campus)}
+      SELECT strftime('%Y-%m',handled_at,'+8 hours') AS month,COUNT(*) AS orders
+      FROM first_handled GROUP BY month ORDER BY month DESC`
         )
+        .bind(...handlingArgs([memberId], asOf, campus))
+        .all<{ month: string; orders: number }>()
+    );
+  }
+  async function memberRepairWorkload(
+    memberIds: readonly string[],
+    monthStart: string,
+    asOf: string,
+    { campus, monthEnd }: { campus?: string; monthEnd?: string } = {}
+  ) {
+    if (!memberIds.length) return [];
+    return rows(
+      await db
+        .prepare(
+          `${firstHandledSql(campus)}
         SELECT requested.member_id AS memberId,
           COUNT(first_handled.appointment_id) AS total,
           COALESCE(SUM(first_handled.handled_at>=julianday(?)${monthEnd ? ' AND first_handled.handled_at<julianday(?)' : ''}),0) AS monthly
@@ -47,17 +67,9 @@ export function workloadRepository({ db }: { db: Database }) {
         GROUP BY requested.member_id
       `
         )
-        .bind(
-          JSON.stringify(memberIds),
-          asOf,
-          ...(campus ? [campus] : []),
-          asOf,
-          ...(campus ? [campus] : []),
-          monthStart,
-          ...(monthEnd ? [monthEnd] : [])
-        )
+        .bind(...handlingArgs(memberIds, asOf, campus), monthStart, ...(monthEnd ? [monthEnd] : []))
         .all<{ memberId: string; total: number; monthly: number }>()
     );
   }
-  return { memberRepairWorkload };
+  return { memberRepairWorkload, memberRepairMonths };
 }

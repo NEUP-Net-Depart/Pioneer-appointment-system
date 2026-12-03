@@ -89,6 +89,36 @@ test('absence follows the last shift end and disappears after correction without
   assert.equal(corrected.summary.arrived, 1);
 });
 
+test('lifetime months count distinct duty days within the readable campus and departments', async (t) => {
+  const db = database();
+  t.after(() => db.sqlite.close());
+  seedStaff(db, '20262101');
+  const memberId = 'member-20262101';
+  const campus = 'campus-nanhu';
+  const today = '2026-11-12';
+  db.sqlite.exec(`INSERT INTO roster_weeks(id,week_start,campus_id,duty_type,updated_at) VALUES
+    ('repair','2026-11-09','campus-nanhu','repair','2026-11-08'),('office','2026-11-09','campus-nanhu','office','2026-11-08');`);
+  const shift = db.sqlite.prepare(`INSERT INTO duty_assignments(id,week_id,member_id,business_date,campus_id,duty_type,start_at,end_at,created_at,updated_at) VALUES(?,?,?,?,?,?,'18:00',?,?,?)`);
+  for (const [day, type, end] of [['2026-11-10','repair','20:00'], ['2026-11-11','repair','20:00'], [today,'repair','20:00'], [today,'office','22:00']]) {
+    shift.run(`${day}-${type}`, type, memberId, day, campus, type, end, day, day);
+  }
+  const checkin = (id: string, day: string, location: string, department: string) => {
+    db.sqlite.prepare(`INSERT INTO attendance_events(id,type,policy_code,policy_version,campus_id,business_date,starts_at,ends_at,created_at) VALUES(?,'duty','duty','1',?,?,'18:00','22:00',?)`).run(id, location, day, day);
+    db.sqlite.prepare(`INSERT INTO attendance_records(id,member_id,event_id,dedupe_key,occurred_at,recorded_at,method,primary_department_id_snapshot) VALUES(?,?,?,?,?,?,'qr',?)`).run(id, memberId, id, id, day, day, department);
+  };
+  checkin('support', '2026-10-28', campus, 'dept-hardware');
+  checkin('duplicate', '2026-10-28', campus, 'dept-hardware');
+  checkin('hidden-department', '2026-11-10', campus, 'dept-office');
+  checkin('other-campus', '2026-10-29', 'campus-hunnan', 'dept-hardware');
+  checkin('paused', '2026-11-11', campus, 'dept-hardware');
+  db.sqlite.prepare(`INSERT INTO service_day_overrides(business_date,campus_id,paused,updated_at) VALUES('2026-11-11',?,1,?)`).run(campus, today);
+  const months = await staffPlatformRepository(db).attendanceMonths(memberId, campus, today, `${today}T13:00:00Z`, ['dept-hardware']);
+  assert.deepEqual(months.map(row => ({...row})), [
+    { month: '2026-11', expected: 2, arrived: 0, absent: 1, support: 0 },
+    { month: '2026-10', expected: 0, arrived: 1, absent: 0, support: 1 }
+  ]);
+});
+
 test('department order puts hardware first, groups remaining departments and places unknown departments last', () => {
   const report = attendanceHistory({ assignments: ['office', 'hardware', 'unknown', 'office2'].map(id => assignment(id)), records: [], paused: [], now: '2026-11-14T08:00:00Z', departments: new Map([
     ['office', { departmentName: '办公室', departmentCode: 'office' }],
@@ -96,6 +126,28 @@ test('department order puts hardware first, groups remaining departments and pla
     ['hardware', { departmentName: '硬件部', departmentCode: 'hardware' }]
   ]) });
   assert.deepEqual(report.rows.map(row => row.memberId), ['hardware', 'office', 'office2', 'unknown']);
+});
+
+test('a leave-only month appears in lifetime history with the same weeks as the monthly report', async (t) => {
+  const db = database();
+  t.after(() => db.sqlite.close());
+  seedStaff(db, '20262101');
+  const memberId = 'member-20262101', campusId = 'campus-nanhu';
+  const actor = staffActor({ account: '20262101', memberId });
+  db.sqlite.prepare(`INSERT INTO member_department_memberships(id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,effective_to,created_at)
+    VALUES('post',?,'dept-hardware','member','primary',1,'2020-03-03','2020-04-06','2020-03-03')`).run(memberId);
+  for (const week of ['2020-03-02','2020-03-09','2020-03-16','2020-03-23','2020-03-30','2020-04-06']) {
+    db.sqlite.prepare(`INSERT INTO roster_weeks(id,week_start,campus_id,duty_type,published_at,updated_at) VALUES(?,?,?,'repair',?,?)`)
+      .run(week,week,campusId,week === '2020-03-16' ? null : week,week);
+  }
+  for (const day of ['09','10','11','12']) db.sqlite.prepare(`INSERT INTO service_day_overrides(business_date,campus_id,paused,updated_at) VALUES(?,?,1,'2020-03-01')`).run(`2020-03-${day}`,campusId);
+  const repository = staffPlatformRepository(db);
+  const service = staffServices(db, '00'.repeat(32));
+  const domain = attendanceReportingDomain({ repository, contextFor: service.contextFor, evaluate: (context, action, target) => ({...service.evaluate(context, action, target), allowed: target.campusId === campusId}) });
+  const month = await domain.attendanceMatrix(actor, { campusId, memberId, month: '2020-03' });
+  const lifetime = await domain.attendanceLifetime(actor, { campusId, memberId });
+  assert.deepEqual(month.rows[0].leaveWeeks, ['2020-03-23','2020-03-30']);
+  assert.deepEqual(lifetime.months, [{ month: '2020-03', expected: 0, arrived: 0, absent: 0, support: 0, leaveWeeks: 2 }]);
 });
 
 test('monthly attendance distinguishes completed duty, leave, absence and exchange membership', async (t) => {
@@ -131,7 +183,8 @@ test('monthly attendance distinguishes completed duty, leave, absence and exchan
   repository.dutyDay = async (first, _, last = first) => ({
     assignments: shifts.filter((item) => item.businessDate >= first && item.businessDate <= last)
   });
-  repository.publishedRepairWeeks = async () => publishedWeeks.map((weekStart) => ({ campusId, weekStart }));
+  for (const week of publishedWeeks) db.sqlite.prepare(`INSERT INTO roster_weeks(id,week_start,campus_id,duty_type,published_at,updated_at) VALUES(?,?,?,'repair',?,?)`).run(week,week,campusId,week,week);
+  for (const day of ['09','10','11','12']) db.sqlite.prepare(`INSERT INTO service_day_overrides(business_date,campus_id,paused,updated_at) VALUES(?,?,1,'2020-03-01')`).run(`2020-03-${day}`,campusId);
   repository.serviceDays = async () => [9, 10, 11, 12].map((day) => ({
     campusId, businessDate: `2020-03-${String(day).padStart(2, '0')}`, paused: 1,
     reason: '', revision: 0

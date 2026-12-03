@@ -45,6 +45,20 @@ export interface AttendanceMatrix {
   rows: AttendanceMatrixRow[];
 }
 
+export interface AttendanceMonthCounts {
+  month: string;
+  arrived: number;
+  expected: number;
+  absent: number;
+  support: number;
+}
+
+export interface AttendanceLifetime {
+  orderMonths: { month: string; orders: number }[];
+  months: (AttendanceMonthCounts & { leaveWeeks: number })[];
+  totalOrders: number;
+}
+
 export interface VolunteerReportRow {
   memberId: string;
   campusId: string | null;

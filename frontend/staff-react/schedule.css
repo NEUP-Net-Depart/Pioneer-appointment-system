@@ -941,11 +941,6 @@
   align-items: baseline;
   gap: 6px 12px;
 }
-.duty-person-name strong {
-  font-size: 15px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
 .duty-person-name > span,
 .duty-person-meta {
   color: var(--muted);
