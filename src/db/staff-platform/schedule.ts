@@ -84,8 +84,9 @@ interface CoverInvitationRow extends CoverRow {
   paused: number;
 }
 
-interface RosterMemberRow extends Pick<MemberRow, 'id' | 'name' | 'student_id' | 'status'> {
-  enabled: number;
+interface RosterMemberRow
+  extends Pick<MemberRow, 'id' | 'name' | 'student_id' | 'status' | 'home_campus_id'> {
+  enabled: number | null;
   role: StaffRole | null;
 }
 
@@ -95,6 +96,7 @@ interface RosterMemberFact {
   studentId: string | null;
   role: StaffRole | null;
   active: boolean;
+  unactivatedHomeCampusId: string | null;
   campuses: string[];
   assignments: StaffDutyAssignment[];
   departmentNames: string[];
@@ -522,7 +524,7 @@ export function scheduleRepository({
       const [members, access, shifts, posts] = await db.batch([
         db
           .prepare(
-            `SELECT m.id,m.name,m.student_id,m.status,MAX(CASE WHEN sa.status='enabled' THEN 1 ELSE 0 END) AS enabled,
+            `SELECT m.id,m.name,m.student_id,m.status,m.home_campus_id,MAX(sa.status='enabled') AS enabled,
           (SELECT role FROM staff_accounts WHERE member_id=m.id AND status='enabled' ORDER BY account LIMIT 1) AS role
           FROM members m LEFT JOIN staff_accounts sa ON sa.member_id=m.id WHERE m.id IN (${placeholders}) GROUP BY m.id`
           )
@@ -553,6 +555,8 @@ export function scheduleRepository({
           studentId: row.student_id,
           role: row.role,
           active: row.status === 'active' && !!row.enabled,
+          unactivatedHomeCampusId:
+            row.status === 'active' && row.enabled === null ? row.home_campus_id : null,
           campuses: [],
           assignments: [],
           departmentNames: [],

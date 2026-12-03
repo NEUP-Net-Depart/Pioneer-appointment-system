@@ -634,11 +634,12 @@ export function attendanceDomain({
       (!query.departmentId || query.departmentId === target.departmentId) &&
       (!query.campusId || query.campusId === target.campusId) &&
       evaluate(context, 'attendance.export', target).allowed;
+    const facts = await repository.rosterMemberFacts(
+      [...homeCampuses.keys()],
+      start,
+      addDays(end, 3)
+    );
     for (let week = start; week <= end; week = addDays(week, 7)) {
-      const facts =
-        query.leadersOnce === '1'
-          ? await repository.rosterMemberFacts([...homeCampuses.keys()], week)
-          : [];
       rows.push(
         ...weeklyAttendanceRows({
           week,
@@ -649,8 +650,7 @@ export function attendanceDomain({
           paused,
           homeCampuses,
           canExport,
-          firstOnly: query.firstOnly === '1',
-          leadersOnce: query.leadersOnce === '1'
+          firstOnly: query.firstOnly === '1'
         })
       );
     }
@@ -672,7 +672,7 @@ export function attendanceDomain({
       rows,
       definition: {
         firstOnly: query.firstOnly === '1',
-        leadersOnce: query.leadersOnce === '1',
+        leadersOnce: true,
         unit: 'member_week',
         timezone: 'Asia/Shanghai'
       },

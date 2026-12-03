@@ -11,6 +11,7 @@ export interface AttendanceFact {
   memberships?: readonly Membership[];
   role?: StaffRole | null;
   active?: boolean;
+  unactivatedHomeCampusId?: string | null;
   assignments?: readonly Pick<DutyShift, 'businessDate' | 'campusId'>[];
 }
 
@@ -32,7 +33,8 @@ export function volunteerCampus(homeCampus: string | null | undefined, fallback:
 }
 
 export function volunteerLeaderOn(fact: AttendanceFact, businessDate: string, campus: string) {
-  if (fact.active === false || !fact.campuses?.some(value => normalizeCampusId(value) === campus)) return null;
+  const activeAtCampus = fact.active !== false && fact.campuses?.some(value => normalizeCampusId(value) === campus);
+  if (!activeAtCampus && fact.unactivatedHomeCampusId !== campus) return null;
   const context = attendanceFactContext(fact, businessDate);
   if (!isLeader(context)) return null;
   return context.memberships.find(post => post.isPrimary && post.enabled !== false) ?? null;

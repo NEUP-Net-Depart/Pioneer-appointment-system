@@ -13,6 +13,7 @@ interface HistoryFact {
 type HistoryRecord = HistoryFact & { servicePaused?: boolean };
 type HistoryAssignment = HistoryFact & Pick<DutyShift, 'dutyType' | 'startAt' | 'endAt'>;
 interface HistoryInput<R extends HistoryRecord, A extends HistoryAssignment> {
+  members?: readonly Omit<HistoryFact, 'businessDate'>[];
   records: readonly R[];
   assignments: readonly A[];
   paused: readonly ServicePause[];
@@ -22,14 +23,14 @@ interface HistoryInput<R extends HistoryRecord, A extends HistoryAssignment> {
 
 import { attendanceStatus, compareAttendanceDepartments } from '../../../shared/attendance-status.ts';
 
-export function attendanceHistory<R extends HistoryRecord, A extends HistoryAssignment>({ records, assignments, paused, now, departments = new Map() }: HistoryInput<R, A>) {
+export function attendanceHistory<R extends HistoryRecord, A extends HistoryAssignment>({ records, assignments, members = [], paused, now, departments = new Map() }: HistoryInput<R, A>) {
   type Entry = { businessDate: string; assignments: A[]; record: R | null };
   const groups = new Map<string, {
     memberId: string; campusId: string | null; name: string; studentId: string;
     department: string; departmentCode: string; entries: Map<string, Entry>;
   }>();
   const pauses = new Set(paused.filter(item => item.paused).map(item => `${item.campusId}:${item.businessDate}`));
-  const ensure = (item: HistoryFact) => {
+  const personFor = (item: Omit<HistoryFact, 'businessDate'>) => {
     const key = `${item.campusId}:${item.memberId}`;
     let person = groups.get(key);
     if (!person) {
@@ -42,6 +43,10 @@ export function attendanceHistory<R extends HistoryRecord, A extends HistoryAssi
       };
       groups.set(key, person);
     }
+    return person;
+  };
+  const ensure = (item: HistoryFact) => {
+    const person = personFor(item);
     let entry = person.entries.get(item.businessDate);
     if (!entry) {
       entry = { businessDate: item.businessDate, assignments: [], record: null };
@@ -49,6 +54,7 @@ export function attendanceHistory<R extends HistoryRecord, A extends HistoryAssi
     }
     return entry;
   };
+  for (const member of members) personFor(member);
   for (const record of records) ensure(record).record = record;
   for (const assignment of assignments) ensure(assignment).assignments.push(assignment);
   const rows = [...groups.values()].map(person => {

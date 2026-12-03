@@ -76,7 +76,6 @@ export function attendanceReportingDomain({
       !Number.isFinite(input.hoursPerCount) ||
       input.hoursPerCount <= 0 ||
       input.hoursPerCount > 24 ||
-      typeof input.mergeLeaders !== 'boolean' ||
       typeof input.revision !== 'number' ||
       !Number.isInteger(input.revision) ||
       input.revision < 0
@@ -86,7 +85,7 @@ export function attendanceReportingDomain({
       {
         countMode: input.countMode,
         hoursPerCount: input.hoursPerCount,
-        mergeLeaders: input.mergeLeaders,
+        mergeLeaders: true,
         revision: input.revision
       },
       {
@@ -217,7 +216,7 @@ export function attendanceReportingDomain({
       canExport(context, id, undefined, undefined, query.campusId)
     );
     const [data, schedules, paused] = await Promise.all([
-      repository.weeklyAttendanceData(first, last),
+      repository.weeklyAttendanceData(first, last, null, campuses),
       Promise.all(campuses.map((id) => repository.dutyDay(first, id, last))),
       repository.serviceDays(first, last)
     ]);
@@ -240,7 +239,11 @@ export function attendanceReportingDomain({
       .flatMap((schedule) => schedule.assignments)
       .filter(allowed);
     const posts = await repository.membershipsForMembers(
-      [...new Set([...visibleRecords, ...visibleAssignments].map((item) => item.memberId))],
+      [
+        ...new Set(
+          [...data.members, ...visibleRecords, ...visibleAssignments].map((item) => item.memberId)
+        )
+      ],
       last < dateKey() ? last : dateKey()
     );
     const departments = new Map(
@@ -248,6 +251,22 @@ export function attendanceReportingDomain({
     );
     const history = attendanceHistory({
       departments,
+      members: data.members
+        .filter((member) =>
+          canExport(
+            context,
+            member.homeCampusId,
+            member.memberId,
+            departments.get(member.memberId)?.departmentId,
+            query.campusId
+          )
+        )
+        .map((member) => ({
+          memberId: member.memberId,
+          memberName: member.name,
+          studentId: member.studentId,
+          campusId: member.homeCampusId
+        })),
       records: visibleRecords.map((record) => ({
         memberId: record.memberId,
         campusId: record.campusId,

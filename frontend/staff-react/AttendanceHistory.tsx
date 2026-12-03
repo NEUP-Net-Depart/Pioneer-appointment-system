@@ -157,6 +157,7 @@ export function AttendanceHistory({ report, onOpenDay, onExport, downloading }: 
             >
               <div className="history-disclosure-inner">
                 <div className="history-entries">
+                  {!row.entries.length && <p>本月暂无排班或签到记录</p>}
                   {row.entries.map((entry) => (
                     <article className="history-entry" key={entry.businessDate}>
                       <div>
@@ -207,7 +208,7 @@ export function AttendanceHistory({ report, onOpenDay, onExport, downloading }: 
       {report && !visible.length && (
         <div className="history-empty">
           <Users size={26} aria-hidden="true" />
-          {rows.length ? '没有符合筛选条件的人员' : '本月暂无排班或签到记录'}
+          {rows.length ? '没有符合筛选条件的人员' : '当前范围暂无人员'}
           {rows.length > 0 && (
             <button
               data-track="staff.history.reset"
