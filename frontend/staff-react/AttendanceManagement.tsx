@@ -130,7 +130,8 @@ export function AttendanceManagement({
         ? [...(listRef.current?.querySelectorAll<HTMLElement>('[data-member-id]') || [])].find(
             (element) => element.dataset.memberId === focus.memberId
           )
-        : listRef.current?.querySelector<HTMLElement>(`[data-staffing="${focus.kind}"]`)) || listRef.current;
+        : listRef.current?.querySelector<HTMLElement>(`[data-staffing="${focus.kind}"]`)) ||
+      listRef.current;
     target?.scrollIntoView({
       block: 'center',
       behavior:
