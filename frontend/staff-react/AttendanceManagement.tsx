@@ -609,11 +609,11 @@ export function AttendanceManagement({
                 </label>
               )}
               <label>
-                补录或修正原因
+                {form.recordId ? '修正原因' : '补录理由（选填）'}
                 <input
                   data-track="staff.attendancemanagement.input.12"
-                  required
                   maxLength={500}
+                  required={!!form.recordId}
                   value={form.reason}
                   onChange={(event) =>
                     setForm((current) =>

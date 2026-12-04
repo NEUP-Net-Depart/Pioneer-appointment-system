@@ -916,15 +916,12 @@ test('default duty correction resolves shift time in the selected campus and pre
   db.sqlite
     .prepare("UPDATE staff_accounts SET status='disabled' WHERE member_id=?")
     .run(office.memberId);
-  await assert.rejects(
-    staff.correctAttendance(head, {
+  await staff.correctAttendance(head, {
       ...input,
       memberId: office.memberId,
       businessDate: '2026-11-02',
       requestId: requestId()
-    }),
-    { status: 409 }
-  );
+  });
   assert.equal(present(db.sqlite.prepare('SELECT COUNT(*) n FROM staff_presence').get()).n, 0);
   assert.ok(await repository.attendanceById(record.id));
 });

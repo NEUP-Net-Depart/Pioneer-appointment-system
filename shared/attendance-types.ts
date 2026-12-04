@@ -40,6 +40,7 @@ export interface AttendanceMatrixRow {
 }
 
 export interface AttendanceMatrix {
+  pausedDates?: string[];
   month: string;
   dates: string[];
   rows: AttendanceMatrixRow[];

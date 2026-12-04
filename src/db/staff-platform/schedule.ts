@@ -584,6 +584,10 @@ export function scheduleRepository({
     listAssignments,
     upcomingAssignments,
     schedulePeople,
+    attendanceCorrectionPeople: () =>
+      list<{ memberId: string; name: string; studentId: string | null }>(
+        'SELECT id AS memberId,name,student_id AS studentId FROM members ORDER BY name,id'
+      ),
     availabilityRows,
     scheduleHistory,
     saveSchedules,
