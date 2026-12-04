@@ -1,4 +1,5 @@
 import type { DutyType } from '../../shared/staff-types.ts';
+import type { AttendanceHistoryTarget } from './AttendanceHistory.tsx';
 import type {
   AttendanceDayDto,
   AttendancePerson,
@@ -57,8 +58,12 @@ export function AttendanceManagement({
   campusId,
   onDirtyChange,
   campusControl = null,
-  focus
-}: Omit<CampusDutyProps, 'onNavigate'> & { focus?: DutyFocus | null }) {
+  focus,
+  onOpenPerson
+}: Omit<CampusDutyProps, 'onNavigate'> & {
+  focus?: DutyFocus | null;
+  onOpenPerson(target: AttendanceHistoryTarget, day: string): void;
+}) {
   const client = useQueryClient();
   const active = useContext(ActivityContext),
     lock = useRef(false);
@@ -69,10 +74,12 @@ export function AttendanceManagement({
   const [form, setForm] = useState<AttendanceForm | null>(null),
     [token, setToken] = useState<{ token: string; expiresAt: string } | null>(null);
   const [sourcePerson, setSourcePerson] = useState<AttendancePerson | null>(null);
+  const today = dateKey();
+  const live = day === today && !form && !busy;
   const result = useQuery<AttendanceDayDto>({
     queryKey: ['/api/attendance/day', { campusId, businessDate: day }],
     enabled: active,
-    refetchInterval: form || busy ? false : 30000
+    refetchInterval: live ? 30000 : false
   });
   const data = result.data;
   const listRef = useRef<HTMLElement>(null);
@@ -96,12 +103,12 @@ export function AttendanceManagement({
   const officePeople = dutyPeople('office');
   const repairPeople = dutyPeople('repair');
   const supportPeople = people.filter((person) => !person.assignments?.length);
-  const month = dateKey().slice(0, 7);
+  const month = today.slice(0, 7);
   const workload = useQuery<AttendanceWorkloadDto>({
     queryKey: ['/api/attendance/workload', { campusId, businessDate: day }, memberIds, month],
     enabled: active && !!data && memberIds.length > 0,
     staleTime: 60000,
-    refetchInterval: form || busy ? false : 60000
+    refetchInterval: live ? 60000 : false
   });
   const workloadByMember = new Map(
     (workload.data?.items || []).map((item) => [item.memberId, item])
@@ -114,16 +121,28 @@ export function AttendanceManagement({
       return;
     }
     if (!data || data.campusId !== campusId || data.businessDate !== day) return;
+    if (focus.kind === 'history-return') {
+      focused.current = focus.id;
+      return;
+    }
     const target =
       (focus.memberId
         ? [...(listRef.current?.querySelectorAll<HTMLElement>('[data-member-id]') || [])].find(
             (element) => element.dataset.memberId === focus.memberId
           )
-        : listRef.current?.querySelector(`[data-staffing="${focus.kind}"]`)) || listRef.current;
+        : listRef.current?.querySelector<HTMLElement>(`[data-staffing="${focus.kind}"]`)) ||
+      listRef.current;
     target?.scrollIntoView({
       block: 'center',
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+      behavior:
+        focus.kind === 'history' || matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? 'instant'
+          : 'smooth'
     });
+    if (focus.kind === 'history') {
+      const personLink = target?.querySelector<HTMLButtonElement>('.duty-person-history');
+      (target === listRef.current ? target : personLink)?.focus({ preventScroll: true });
+    }
     focused.current = focus.id;
   }, [active, focus, campusId, day, data]);
   const failure = error || result.error?.message;
@@ -241,7 +260,29 @@ export function AttendanceManagement({
       >
         <div className="duty-person-identity">
           <div className="duty-person-name">
-            <strong>{person.name}</strong>
+            {person.canReadHistory ? (
+              <button
+                className="duty-person-history"
+                data-track="staff.history.from-day"
+                aria-label={`查看${person.name}的个人考勤`}
+                type="button"
+                onClick={() =>
+                  onOpenPerson(
+                    {
+                      campusId,
+                      memberId: person.memberId,
+                      name: person.name,
+                      month: day.slice(0, 7)
+                    },
+                    day
+                  )
+                }
+              >
+                {person.name}
+              </button>
+            ) : (
+              <strong>{person.name}</strong>
+            )}
             <span>{person.department}</span>
           </div>
           <div className="duty-person-meta">

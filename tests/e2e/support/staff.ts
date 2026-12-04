@@ -43,7 +43,10 @@ export async function navigationEntry(page: Page, label: string | RegExp) {
       .locator('section')
       .filter({ has: page.getByRole('button', { name: label, exact: true, includeHidden: true }) });
     const toggle = group.locator('h2 button, h3 button').first();
-    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') {
+      if ((await group.locator('.workspace-nav-items > button').count()) === 1) return toggle;
+      await toggle.click();
+    }
     await expect(target).toBeVisible();
     return target;
   }

@@ -15,7 +15,11 @@ export const staffPlatformRoutes: Route[] = [
   ['GET', /^\/api\/attendance\/report-settings$/, async context=>json(await context.services.staffPlatform.reportSettings(await context.role('technician')))],
   ['PUT', /^\/api\/attendance\/report-settings$/, async context=>json(await context.services.staffPlatform.saveReportSettings(await context.role('technician'),await readBody(context.request)))],
   ['GET', /^\/api\/attendance\/volunteer-report$/, async context=>json(await context.services.staffPlatform.volunteerReport(await context.role('technician'),context.query))],
-  ['GET', /^\/api\/attendance\/matrix$/, async context=>json(await context.services.staffPlatform.attendanceMatrix(await context.role('technician'),context.query))],
+  ['GET', /^\/api\/attendance\/matrix$/, async context=>{
+    const actor = await context.role('technician');
+    const reports = context.services.staffPlatform;
+    return json(context.query.month === 'all' ? await reports.attendanceLifetime(actor,context.query) : await reports.attendanceMatrix(actor,context.query));
+  }],
   ['GET', /^\/api\/attendance\/options$/, async context=>json(await context.services.staffPlatform.attendanceOptions(await context.role('technician'),context.query))],
   ['GET', /^\/api\/field\/home$/, async context => json(await context.services.field.home(await context.role('technician'), context.query))],
   ['GET', /^\/api\/field\/board$/, async context => json(await context.services.field.board(await context.role('technician'), context.query))],
