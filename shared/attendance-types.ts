@@ -22,6 +22,7 @@ export interface AttendanceMatrixRow {
   department: string;
   departmentCode: string;
   canManage: boolean;
+  activeMember?: boolean;
   hardware: boolean;
   exchange: boolean;
   fullAttendance: boolean;

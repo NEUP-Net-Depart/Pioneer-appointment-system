@@ -423,6 +423,7 @@ export function attendanceReportingDomain({
         return {
           ...row,
           campus: dutyCampusName(row.campusId),
+          activeMember: facts?.active === true,
           canManage: canManage({
             ...row,
             primaryDepartmentIdSnapshot: departments.get(row.memberId)?.departmentId

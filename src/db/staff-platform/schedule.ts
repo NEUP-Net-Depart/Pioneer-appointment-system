@@ -584,9 +584,12 @@ export function scheduleRepository({
     listAssignments,
     upcomingAssignments,
     schedulePeople,
-    attendanceCorrectionPeople: () =>
+    attendanceCorrectionPeople: (memberId?: string) =>
       list<{ memberId: string; name: string; studentId: string | null }>(
-        'SELECT id AS memberId,name,student_id AS studentId FROM members ORDER BY name,id'
+        `SELECT m.id AS memberId,m.name,m.student_id AS studentId FROM members m
+         WHERE m.status='active' AND EXISTS (SELECT 1 FROM staff_accounts account WHERE account.member_id=m.id AND account.status='enabled')
+         ${memberId ? 'AND m.id=?' : 'ORDER BY m.name,m.id'}`,
+        ...(memberId ? [memberId] : [])
       ),
     availabilityRows,
     scheduleHistory,

@@ -712,7 +712,8 @@ export function attendanceDomain({
       await requirePermission(actor, 'attendance.correct', { campusId, memberId: input.memberId });
       if ((await repository.serviceDay(input.businessDate, campusId))?.paused)
         fail(409, '该日期暂停服务，不能补录或修正考勤');
-      if (!(await repository.memberRow(input.memberId))) fail(404, '成员不存在');
+      if (!(await repository.attendanceCorrectionPeople(input.memberId)).length)
+        fail(409, '仅可为已激活且启用的人员补录考勤');
       const existing = await repository.dutyEvent(input.businessDate, campusId);
       const window = existing || dutyWindow(input.businessDate);
       if (
@@ -824,8 +825,8 @@ export function attendanceDomain({
     )
       fail(403, '该成员不在此场次的可参加范围内');
     const dedupeKey = policy.getDedupeScope({ memberId: memberId, event });
-    const target = await repository.memberRow(memberId);
-    if (!target) fail(404, '成员不存在');
+    const [target] = await repository.attendanceCorrectionPeople(memberId);
+    if (!target) fail(409, '仅可为已激活且启用的人员补录考勤');
     const receipt = {
       action: 'attendance.correct',
       id: requestId(input.requestId) || crypto.randomUUID(),
@@ -877,8 +878,8 @@ export function attendanceDomain({
         departmentName: primary?.departmentName || 'unknown',
         identitySnapshot: {
           name: target.name,
-          studentId: target.student_id || '',
-          memberId: target.id
+          studentId: target.studentId || '',
+          memberId: target.memberId
         },
         nonScheduled: !duties.some((item) => item.campusId === event.campusId),
         ...(defaultTime ? { timeBasis: 'duty_start' } : {})

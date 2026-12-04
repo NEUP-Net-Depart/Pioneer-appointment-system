@@ -305,7 +305,7 @@ export function AttendancePersonHistory({
                 disabled={busy}
                 onChange={(event) => event.target.value && changePeriod(event.target.value, false)}
               />
-              {row?.canManage && (
+              {row?.canManage && row.activeMember && (
                 <button
                   type="button"
                   data-track="staff.history.backfill"
@@ -325,7 +325,7 @@ export function AttendancePersonHistory({
         </div>
       </div>
       <div ref={content}>
-        {!allTime && selected && row?.canManage && (
+        {!allTime && selected && row?.canManage && row.activeMember && (
           <section className="history-backfill" aria-label="选择补录日期">
             <div className="history-backfill-calendar">
               {['一', '二', '三', '四', '五', '六', '日'].map((day) => (

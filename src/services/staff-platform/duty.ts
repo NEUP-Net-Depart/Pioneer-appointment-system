@@ -186,8 +186,10 @@ export function dutyDomain({ repository, contextFor, evaluate }: StaffDomainDepe
         : []
     ]);
     const { canManage, records, assignments } = visibleDayRows(context, campus, data, attendance);
+    const correctionIds = new Set(correctionPeople.map((person) => person.memberId));
     const canCorrect = (memberId: string) =>
       canManage &&
+      correctionIds.has(memberId) &&
       !service?.paused &&
       day <= dateKey() &&
       evaluate(context, 'attendance.correct', { campusId: campus, memberId }).allowed;
