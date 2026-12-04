@@ -4,13 +4,14 @@ import type {
   VolunteerReportRow
 } from '../../shared/attendance-types.ts';
 import type { StaffProfileDto } from '../../shared/staff-types.ts';
+import type { AttendanceHistoryTarget } from './AttendanceHistory.tsx';
 
 interface ReportsProps {
   user: StaffProfileDto;
   canExport?: boolean;
   embedded?: boolean;
   campuses?: { id: string; name: string }[];
-  onOpenDay?: (day: { campusId: string; businessDate: string; memberId: string }) => void;
+  onOpenPerson?: (target: AttendanceHistoryTarget) => void;
 }
 import { failureFrom } from '../../shared/api-types.ts';
 import { track } from '../../shared/telemetry-client.ts';
@@ -65,7 +66,7 @@ export function AttendanceReports({
   canExport = true,
   embedded = false,
   campuses = [],
-  onOpenDay
+  onOpenPerson
 }: ReportsProps) {
   const active = useContext(ActivityContext);
   const [month, setMonth] = useState(monthNow);
@@ -91,11 +92,38 @@ export function AttendanceReports({
       tab === 'volunteer' ? '/api/attendance/volunteer-report' : '/api/attendance/matrix',
       { month, ...(campusId ? { campusId } : {}) }
     ],
-    enabled: canExport && active
+    enabled: canExport && active,
+    ...(tab === 'volunteer' ? {} : { refetchInterval: false })
   });
   const report = result.data;
   const volunteer = report && 'weeks' in report ? report : undefined;
   const matrix = report && 'rows' in report ? report : undefined;
+  function openHistoryPerson(target: AttendanceHistoryTarget) {
+    const { campusId, memberId, month } = target;
+    const key = ['/api/attendance/matrix', { campusId, memberId, month }];
+    const cached = client.getQueryState(key);
+    if (
+      !result.isStale &&
+      !cached?.isInvalidated &&
+      result.dataUpdatedAt > (cached?.dataUpdatedAt ?? 0)
+    ) {
+      const row = matrix?.rows.find(
+        (item) => item.campusId === campusId && item.memberId === memberId
+      );
+      if (row && matrix?.month === month) {
+        client.setQueryData<AttendanceMatrix>(
+          key,
+          {
+            month,
+            dates: row.entries.map((entry) => entry.businessDate).sort(),
+            rows: [row]
+          },
+          { updatedAt: result.dataUpdatedAt }
+        );
+      }
+    }
+    onOpenPerson?.(target);
+  }
   const busy = result.isPending;
   const missing =
     tab === 'volunteer'
@@ -337,7 +365,7 @@ export function AttendanceReports({
               <AttendanceHistory
                 key={`${month}:${campusId}`}
                 report={matrix}
-                onOpenDay={onOpenDay}
+                onOpenPerson={openHistoryPerson}
                 downloading={downloading}
                 onExport={(rows) => {
                   if (matrix) void exportFile({ ...matrix, rows });
