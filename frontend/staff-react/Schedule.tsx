@@ -310,9 +310,7 @@ export function Schedule({
             {summary?.settings.countMode === 'weekly' ? '每周最多计一次' : '按实际有效签到计入'}
             {retired
               ? '，退休老登仅按有效签到计入，未签到不计时长'
-              : summary?.settings.mergeLeaders
-                ? '，负责人每周自动计入一次'
-                : ''}
+              : '，在职部长、站长、主席（含副职）每个值班周自动计入一次，无需签到'}
             。
           </p>
         </section>

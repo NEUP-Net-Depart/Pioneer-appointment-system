@@ -118,7 +118,6 @@ export function attendanceReportingDomain({
       !Number.isFinite(input.hoursPerCount) ||
       input.hoursPerCount <= 0 ||
       input.hoursPerCount > 24 ||
-      typeof input.mergeLeaders !== 'boolean' ||
       typeof input.revision !== 'number' ||
       !Number.isInteger(input.revision) ||
       input.revision < 0
@@ -128,7 +127,7 @@ export function attendanceReportingDomain({
       {
         countMode: input.countMode,
         hoursPerCount: input.hoursPerCount,
-        mergeLeaders: input.mergeLeaders,
+        mergeLeaders: true,
         revision: input.revision
       },
       {
@@ -281,7 +280,7 @@ export function attendanceReportingDomain({
     const lastFinishedWeek = addDays(today, -7);
     const rangeEnd = addDays(weekRange(last).start, 6);
     const [data, schedules, paused, publishedWeeks] = await Promise.all([
-      repository.weeklyAttendanceData(first, last, memberId, campusId),
+      repository.weeklyAttendanceData(first, last, memberId, campusId, campuses),
       Promise.all(campuses.map((id) => repository.dutyDay(first, id, last, memberId))),
       repository.serviceDays(first, rangeEnd),
       repository.publishedRepairWeeks(
@@ -368,17 +367,8 @@ export function attendanceReportingDomain({
     }
     for (const member of members) {
       const { memberId: id, homeCampusId } = member;
-      const posts = postsInRange(id);
       const key = `${homeCampusId}:${id}`;
-      if (
-        rowsByKey.has(key) ||
-        !posts.some(
-          (post) =>
-            post.departmentCode === 'hardware' &&
-            (post.isPrimary || post.assignmentType === 'exchange') &&
-            canRead(homeCampusId, id, departments.get(id)?.departmentId)
-        )
-      )
+      if (rowsByKey.has(key) || !canRead(homeCampusId, id, departments.get(id)?.departmentId))
         continue;
       rowsByKey.set(
         key,

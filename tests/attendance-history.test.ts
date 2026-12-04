@@ -190,7 +190,7 @@ test('monthly attendance distinguishes completed duty, leave, absence and exchan
     reason: '', revision: 0
   }));
   repository.rosterMemberFacts = async () => staffIds.map((memberId) => ({
-    memberId, name: memberId, studentId: null, role: null, active: true, campuses: ['南湖'],
+    memberId, name: memberId, studentId: null, role: null, active: true, unactivatedHomeCampusId: null, campuses: ['南湖'],
     departmentNames: ['硬件部'], assignments: shifts.filter((item) => item.memberId === memberId),
     memberships: [{
       departmentId: 'dept-hardware', departmentCode: 'hardware', departmentName: '硬件部',

@@ -2423,18 +2423,6 @@ span[data-motion-value='status'] {
 .field-app .report-hours-control input {
   width: 94px;
 }
-.attendance-reports .report-leader-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  cursor: pointer;
-}
-.report-leader-option input {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-}
 .report-settings-actions {
   display: flex;
   justify-content: flex-end;

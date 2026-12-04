@@ -155,7 +155,7 @@ export function AttendanceHistory({
       ))}
       {report && !visible.length && (
         <div className="history-empty">
-          {report.rows.length ? '没有符合条件的人员' : '本月暂无考勤记录'}
+          {report.rows.length ? '没有符合条件的人员' : '当前范围暂无人员'}
           {(search || filter !== 'all') && (
             <button
               data-track="staff.history.reset"

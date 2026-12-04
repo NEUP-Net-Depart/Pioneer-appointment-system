@@ -988,7 +988,6 @@ test('personal volunteer hours match the shared report calculation and do not ex
     expected,
     'own history remains readable after a department change'
   );
-  db.sqlite.exec('UPDATE attendance_report_settings SET merge_leaders=1');
   const leaderSummary = await staff.volunteerSummary(head),
     leaderReport = await staff.volunteerReport(head, { month: '2026-11' });
   const leaderExpected = leaderReport.weeks
@@ -997,6 +996,38 @@ test('personal volunteer hours match the shared report calculation and do not ex
     .reduce((sum, row) => sum + row.hours, 0);
   assert.equal(leaderSummary.monthHours, leaderExpected);
   assert.ok(leaderSummary.totalHours > leaderSummary.monthHours);
+});
+
+test('unactivated leaders receive weekly volunteer credit in their home campus', async (t) => {
+  const { db, staff, head } = await setup(t);
+  const posts = [
+    ['head', 'dept-hardware'], ['deputy_head', 'dept-hardware'],
+    ['director', 'unit-network'], ['deputy_director', 'unit-network'],
+    ['president', 'unit-center'], ['vice_president', 'unit-center'], ['member', 'dept-hardware']
+  ];
+  for (const [position, department] of posts) {
+    db.sqlite.prepare(`INSERT INTO members(id,name,home_campus_id,created_at,updated_at) VALUES(?,? ,?,'2026-10-01','2026-10-01')`)
+      .run(position, position, campusId);
+    db.sqlite.prepare(`INSERT INTO member_department_memberships(id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at)
+      VALUES(?,?,?,?,'primary',1,'2026-11-02','2026-10-01')`).run(position, position, department, position);
+  }
+  const month = await staff.volunteerReport(head, { month: '2026-11', campusId });
+  const weekly = await staff.attendanceExport(head, { weekStart, campusId });
+  assert.ok('weekStart' in weekly);
+  for (const [position] of posts) {
+    const credits = month.weeks.flatMap(week => week.campuses.flatMap(campus => campus.rows)).filter(row => row.memberId === position);
+    const exported: typeof weekly.rows = weekly.rows.filter(row => row.memberId === position);
+    if (position === 'member') {
+      assert.equal(credits.length, 0);
+      assert.equal(exported.length, 0);
+    } else {
+      assert.equal(credits.length, 2);
+      assert.ok(credits.every(row => row.count === 1 && row.hours === 4 && row.dates.length === 0));
+      assert.equal(exported.length, 1);
+      assert.equal(exported[0].actualCount, 0);
+      assert.equal(exported[0].creditedCount, 1);
+    }
+  }
 });
 
 test('volunteer rows and profile shortcuts follow the member after a campus transfer', async (t) => {

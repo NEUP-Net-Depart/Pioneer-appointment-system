@@ -637,7 +637,8 @@ export function attendanceDomain({
     start: string,
     end: string,
     memberId?: string,
-    campusId?: string
+    campusId?: string,
+    directoryCampuses?: string[]
   ) {
     const person = memberId ? [memberId] : [];
     const campus = campusId ? [campusId] : [];
@@ -648,15 +649,22 @@ export function attendanceDomain({
         WHERE e.type='duty' AND e.business_date BETWEEN ? AND ?${memberId ? ' AND ar.member_id=?' : ''}${campusId ? ' AND e.campus_id=?' : ''} ORDER BY ar.occurred_at,ar.id`
         )
         .bind(start, end, ...person, ...campus),
-      db
-        .prepare(
-          `SELECT m.id AS memberId,m.name,m.student_id AS studentId,m.home_campus_id AS homeCampusId,m.college,m.major,(SELECT json_group_array(DISTINCT g.campus) FROM staff_accounts a JOIN staff_campus_grants g ON g.account=a.account WHERE a.member_id=m.id) AS campuses FROM members m
+      directoryCampuses
+        ? db
+            .prepare(
+              `SELECT id AS memberId,name,student_id AS studentId,home_campus_id AS homeCampusId,college,major,'[]' AS campuses
+         FROM members WHERE home_campus_id IN (SELECT value FROM json_each(?))${memberId ? ' AND id=?' : ''}`
+            )
+            .bind(JSON.stringify(directoryCampuses), ...person)
+        : db
+            .prepare(
+              `SELECT m.id AS memberId,m.name,m.student_id AS studentId,m.home_campus_id AS homeCampusId,m.college,m.major,(SELECT json_group_array(DISTINCT g.campus) FROM staff_accounts a JOIN staff_campus_grants g ON g.account=a.account WHERE a.member_id=m.id) AS campuses FROM members m
         WHERE ${memberId ? 'm.id=? AND ' : ''}${campusId ? 'm.home_campus_id=? AND ' : ''}(EXISTS(SELECT 1 FROM member_department_memberships mm WHERE mm.member_id=m.id AND mm.effective_from<=? AND (mm.effective_to IS NULL OR mm.effective_to>?))
           OR EXISTS(SELECT 1 FROM member_roles mr WHERE mr.member_id=m.id AND mr.effective_from<=? AND (mr.effective_to IS NULL OR mr.effective_to>?))
           OR EXISTS(SELECT 1 FROM attendance_records ar JOIN attendance_events e ON e.id=ar.event_id
             WHERE ar.member_id=m.id AND e.type='duty' AND e.business_date BETWEEN ? AND ?))`
-        )
-        .bind(...person, ...campus, end, start, end, start, start, end)
+            )
+            .bind(...person, ...campus, end, start, end, start, start, end)
     ]);
     return {
       records: (rows(result[0]) as NamedAttendanceRow[]).map((row) => ({
@@ -699,7 +707,7 @@ export function attendanceDomain({
     return {
       countMode: row.count_mode,
       hoursPerCount: row.hours_per_count,
-      mergeLeaders: !!row.merge_leaders,
+      mergeLeaders: true,
       revision: row.revision
     };
   }
