@@ -565,6 +565,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px 24px;
+  align-items: start;
 }
 .repair-information-group {
   min-width: 0;
@@ -583,6 +584,13 @@
 }
 .repair-information-fields .repair-field-wide {
   grid-column: 1 / -1;
+}
+.repair-subfield-label {
+  display: block;
+  margin: 12px 0 6px;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 .repair-control-panel :is(input:not([type='checkbox']), textarea) {
   background: #fff;

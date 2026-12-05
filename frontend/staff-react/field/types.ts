@@ -23,6 +23,7 @@ export interface Appointment extends AppointmentSummaryDto {
     id: string;
     date: string;
     brand: string;
+    series: string;
     deviceModel: string;
     faultType: string;
     outcome: string;
@@ -55,6 +56,7 @@ export interface Appointment extends AppointmentSummaryDto {
   backPhotoId?: string;
   deviceType: string;
   brand: string;
+  series: string;
   deviceModel: string;
   faultType: string;
   issue?: string;
@@ -82,6 +84,7 @@ export interface Appointment extends AppointmentSummaryDto {
   canCorrect?: boolean;
   original?: {
     brand?: string;
+    series?: string;
     deviceModel?: string;
     issue?: string;
     warranty?: string;
@@ -99,6 +102,7 @@ export interface Appointment extends AppointmentSummaryDto {
 }
 export interface Verification {
   brand: string;
+  series: string;
   model: string;
   warranty: string;
   liquidMetal: string;

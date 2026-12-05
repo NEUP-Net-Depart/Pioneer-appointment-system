@@ -32,6 +32,7 @@ export function useRepair({ id }: { id: string }) {
   const { files, uploaded } = photoState;
   const [verification, setVerification] = useState<Verification>({
     brand: '',
+    series: '',
     model: '',
     warranty: 'unknown',
     liquidMetal: 'unknown',
@@ -70,6 +71,7 @@ export function useRepair({ id }: { id: string }) {
     setOutcome(item.outcome || '');
     setVerification({
       brand: item.brand || '',
+      series: item.series || '',
       model: item.deviceModel || '',
       warranty: item.warranty || 'unknown',
       liquidMetal: item.liquidMetal || 'unknown',

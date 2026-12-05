@@ -5,6 +5,7 @@ import {
   FAULT_TYPES,
   STUDENT_DEVICE_TYPES
 } from '../../shared/student-booking.ts';
+import { productSeriesForBrand } from '../../shared/product-series.ts';
 import { PhotoCollection } from './PhotoCollection';
 import { TimeSummary } from './presentation';
 import type { BookingForm } from './use-booking-form';
@@ -60,6 +61,7 @@ export function DeviceStep({
   next: () => void;
 }) {
   const show = form.conditions;
+  const series = productSeriesForBrand(form.fields.brand);
   const bind = (name: keyof BookingFields) => ({
     name,
     value: form.fields[name] || '',
@@ -139,6 +141,15 @@ export function DeviceStep({
           />
           <FieldError form={form} name="brandOther" />
         </label>
+        {series.length > 0 && (
+          <label className="field">
+            产品系列
+            <select data-track="student.index.select.15" {...bind('series')}>
+              <Options values={[...series]} placeholder="请选择产品系列（可选）" />
+            </select>
+            <FieldError form={form} name="series" />
+          </label>
+        )}
         <label className="field">
           设备型号{' '}
           <input

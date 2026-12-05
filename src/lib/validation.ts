@@ -25,6 +25,7 @@ type RepairPatch = {
 };
 export interface Verification {
   brand: string;
+  series: string;
   model: string;
   warranty: string;
   liquidMetal: string;
@@ -42,6 +43,7 @@ import {
 import { validDate } from '../../shared/time.ts';
 import { validSignature } from '../../shared/signature.ts';
 import { studentFieldErrors, AGREEMENT_VERSION, ANSWERS, bookingDeviceQuestions } from '../../shared/student-booking.ts';
+import { isProductSeriesForBrand } from '../../shared/product-series.ts';
 
 export const account = (value: unknown) =>
   String(value ?? '')
@@ -63,6 +65,7 @@ export function onsiteBookingInput(input: Input): BookingData {
     social: 120,
     deviceType: 80,
     brand: 80,
+    series: 80,
     deviceModel: 120,
     serial: 120,
     warranty: 20,
@@ -118,6 +121,7 @@ export function onsiteBookingInput(input: Input): BookingData {
 }
 export function bookingInput(input: Input): BookingData {
   const errors = studentFieldErrors(input);
+  if (!isProductSeriesForBrand(input.brand, input.series)) errors.series = '请选择该品牌提供的产品系列';
   if (!CAMPUSES.some(campus => campus === input.campus)) errors.campus = '请选择校区';
   if (!validDate(input.date)) errors.date = '请选择有效的预约日期';
   const timeSlot = normalizeTimeSlot(input.timeSlot);
@@ -137,6 +141,7 @@ export function bookingInput(input: Input): BookingData {
     'campus',
     'deviceType',
     'brand',
+    'series',
     'deviceModel',
     'warranty',
     'faultType',
@@ -203,7 +208,7 @@ export function appointmentPatch(input: Input) {
   let verification;
   if (input.verification) {
     const value = input.verification as Partial<Record<keyof Verification, unknown>>;
-    verification={brand:stringField(value.brand,'品牌',80),model:stringField(value.model,'型号',120),
+    verification={brand:stringField(value.brand,'品牌',80),series:stringField(value.series,'产品系列',80),model:stringField(value.model,'型号',120),
       warranty:stringField(value.warranty,'保修',30),liquidMetal:stringField(value.liquidMetal,'液金',30)};
   }
   return {patch,revision:input.revision,action:input.action,requestId:input.requestId,verification,

@@ -488,7 +488,7 @@ export function Records({ user }: { user: StaffProfileDto }) {
                     <td data-label="校区">{item.campus}</td>
                     <td data-label="设备">
                       <strong data-motion-value="text">
-                        {[item.brand, item.deviceModel || item.deviceType]
+                        {[item.brand, item.series, item.deviceModel || item.deviceType]
                           .filter(Boolean)
                           .join(' ')}
                       </strong>

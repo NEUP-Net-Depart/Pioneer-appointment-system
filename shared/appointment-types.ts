@@ -97,6 +97,7 @@ export interface AppointmentOverviewSlot extends SlotSelection {
 
 export interface RepairVerification {
   brand: string;
+  series: string;
   model: string;
   warranty: string;
   liquidMetal: string;

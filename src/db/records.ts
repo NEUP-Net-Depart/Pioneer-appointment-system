@@ -46,6 +46,7 @@ export interface AppointmentRecord {
   social: string;
   deviceType: string;
   brand: string;
+  series: string;
   deviceModel: string;
   serial: string;
   warranty: string;

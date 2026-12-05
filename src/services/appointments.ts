@@ -41,7 +41,7 @@ import { bookingDeviceQuestions } from '../../shared/student-booking.ts';
 import { appointmentScope, requireRole, requireCampus } from './permissions.ts';
 
 const customerAppointmentFields = ['id','revision','studentId','name','college','campus','phone','social',
-  'email','contactType','contactValue','deviceType','brand','deviceModel','serial',
+  'email','contactType','contactValue','deviceType','brand','series','deviceModel','serial',
   'warranty','faultType','issue','liquidDrop','liquidMetal','dellG15','date','timeSlot',
   'status','outcome','receivedAt','startedAt','completedAt','expiresAt','createdAt','source',
   'parentAppointmentId','linkKind','repairNumber','locationSnapshot','locationRevision','servicePaused',
@@ -125,7 +125,7 @@ export function appointmentService(
     return {receivedAt:at,receivedBy:actor.account,
       frontPhotoId:front ? input.frontPhotoId ?? null : null,backPhotoId:back ? input.backPhotoId ?? null : null,
       photoDeferredBy:photos ? null : actor.account,
-      ...(input.verification ? {brand:input.verification.brand,deviceModel:input.verification.model,warranty:input.verification.warranty,liquidMetal:input.verification.liquidMetal} : {})};
+      ...(input.verification ? {brand:input.verification.brand,series:input.verification.series,deviceModel:input.verification.model,warranty:input.verification.warranty,liquidMetal:input.verification.liquidMetal} : {})};
   }
   return {
     async resolveAttempt(key: string, digest?: string | null) {
@@ -351,7 +351,7 @@ export function appointmentService(
     },
     async edit(id: string,input: RepairCommand,actor: StaffAccountDto) {
       const contacts=['phone','social','email','contactValue'];
-      const limits={name:80,college:120,deviceType:80,brand:80,deviceModel:120,serial:120,warranty:30,liquidMetal:30,dellG15:20,liquidDrop:20,note:500,faultType:80,issue:10000,phone:120,social:120,email:254,contactType:40,contactValue:120};
+      const limits={name:80,college:120,deviceType:80,brand:80,series:80,deviceModel:120,serial:120,warranty:30,liquidMetal:30,dellG15:20,liquidDrop:20,note:500,faultType:80,issue:10000,phone:120,social:120,email:254,contactType:40,contactValue:120};
       const patch: AppointmentChanges = {};
       for (const [key,limit] of Object.entries(limits) as [keyof typeof limits, number][]) if (Object.hasOwn(input,key)) {
         const value=stringField(input[key],key,limit,['name','brand','faultType'].includes(key));

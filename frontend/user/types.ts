@@ -37,6 +37,7 @@ export interface Appointment extends Credential, SlotSummary, AppointmentSummary
 export interface BookingFields {
   deviceType: string;
   brand: string;
+  series: string;
   brandOther: string;
   deviceModel: string;
   dellG15?: string;

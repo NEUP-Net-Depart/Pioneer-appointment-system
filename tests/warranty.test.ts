@@ -34,6 +34,9 @@ test('service center lookup accepts brand ids or work-order text and rejects unk
   assert.equal(warrantyBrandId('榮耀 HONOR'), 'honor');
   assert.equal(warrantyServiceCenterUrl('lenovo'), 'https://newsupport.lenovo.com.cn/serverNet.html');
   assert.equal(warrantyServiceCenterUrl('联想 拯救者'), 'https://newsupport.lenovo.com.cn/serverNet.html');
+  assert.equal(warrantyServiceCenterUrl('ThinkPad'), 'https://newsupport.lenovo.com.cn/serverNet.html');
+  assert.equal(warrantyServiceCenterUrl('ROG'), 'https://www.asus.com.cn/support/service-center/');
+  assert.equal(warrantyServiceCenterUrl('Alienware'), 'https://www.dell.com/support/diagnose/zh-cn/servicecenter');
   assert.equal(warrantyServiceCenterUrl('荣耀'), 'https://www.honor.com/cn/support/service-center/');
   for (const unknown of ['机械师', '未填写', '', '__proto__', 'constructor']) assert.equal(warrantyServiceCenterUrl(unknown), null, unknown);
 });
@@ -45,7 +48,7 @@ test('honor uses a web channel and every provider explains its availability', as
   for (const provider of providers) assert.ok(typeof provider.message === 'string' && provider.message.length > 0, provider.id);
 });
 test('work-order brand aliases preselect the correct official provider', () => {
-  for (const [input, id] of [['联想 ThinkPad','lenovo'],['ASUS ROG','asus'],['惠普','hp'],['HP OMEN','hp'],['苹果 MacBook Air','apple'],['Xiaomi Book','xiaomi'],['华为 MateBook','huawei'],['机械革命','mechrevo']]) assert.equal(warrantyBrandId(input), id);
+  for (const [input, id] of [['ThinkPad','lenovo'],['ROG','asus'],['Alienware','dell'],['联想 ThinkPad','lenovo'],['ASUS ROG','asus'],['惠普','hp'],['HP OMEN','hp'],['苹果 MacBook Air','apple'],['Xiaomi Book','xiaomi'],['华为 MateBook','huawei'],['机械革命','mechrevo']]) assert.equal(warrantyBrandId(input), id);
   assert.equal(warrantyBrandId('机械师'), '');
   assert.equal(warrantyBrandId('未填写'), '');
   assert.equal(warrantyBrandId('ShopComputer'), '');

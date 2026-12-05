@@ -4,7 +4,10 @@ import { test, expect } from '../support/fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import { chooseOption, loginStaff, onsiteOrder, staffPage } from '../support/staff.ts';
 
-async function fixture(page: import('@playwright/test').Page, { captcha = false, huawei = false } = {}) {
+async function fixture(
+  page: import('@playwright/test').Page,
+  { captcha = false, huawei = false } = {}
+) {
   await page.addInitScript(() => {
     window.warrantyCameraRequests = 0;
     navigator.mediaDevices.enumerateDevices = async () => [];
@@ -115,7 +118,7 @@ const captchaImage =
 test('denied camera access keeps manual entry usable and closing clears serial input', async ({
   page
 }) => {
-  let dialog: import("@playwright/test").Locator;
+  let dialog: import('@playwright/test').Locator;
 
   await runWorkflow(
     'ui-warranty-input',
@@ -141,7 +144,8 @@ test('denied camera access keeps manual entry usable and closing clears serial i
                 if (!animation.effect) throw new Error('Expected warranty dialog animation');
                 animation.currentTime = Number(animation.effect.getTiming().duration) / 2;
                 this.addEventListener('pointerdown', (event) => {
-                  if (event.target instanceof Element && event.target.closest('[role="option"]')) animation.finish();
+                  if (event.target instanceof Element && event.target.closest('[role="option"]'))
+                    animation.finish();
                 });
               }
               return animation;
@@ -173,7 +177,9 @@ test('denied camera access keeps manual entry usable and closing clears serial i
 test('Acer waits for a human CAPTCHA answer then shows the factory response on this page', async ({
   page
 }) => {
-  let challengeCount: number, submissions: { brand: string; serial: string; captchaToken: string; captchaAnswer: string }[], dialog: import("@playwright/test").Locator;
+  let challengeCount: number,
+    submissions: { brand: string; serial: string; captchaToken: string; captchaAnswer: string }[],
+    dialog: import('@playwright/test').Locator;
 
   await runWorkflow(
     'ui-warranty-captcha',
@@ -287,8 +293,9 @@ test('the real isolated verifier loads its SDK and bridge under both CSP policie
   });
   const response = await request.get(origin + '/index.html');
   const policy = response.headers()['content-security-policy'];
-  const parents = present(policy.split(';')
-    .find((value) => value.trim().startsWith('frame-ancestors ')))
+  const parents = present(
+    policy.split(';').find((value) => value.trim().startsWith('frame-ancestors '))
+  )
     .trim()
     .split(/\s+/)
     .slice(1);
@@ -350,7 +357,9 @@ test('real local OCR reads a device label, copies its serial and opens the offic
   test.setTimeout(90000);
   await fixture(page);
   const copies: string[] = [];
-  await page.exposeFunction('recordWarrantyCopy', (value: string) => { copies.push(value); });
+  await page.exposeFunction('recordWarrantyCopy', (value: string) => {
+    copies.push(value);
+  });
   await page.evaluate(() => {
     let denied = true;
     Object.defineProperty(navigator, 'clipboard', {
@@ -373,7 +382,9 @@ test('real local OCR reads a device label, copies its serial and opens the offic
   const dialog = await openLookup(page);
   await chooseOption(page, dialog.getByLabel('设备品牌'), 'asus');
   // Fixed pixels keep this real OCR regression independent of OS font rendering.
-  const bytes = await readFile(new URL('../../fixtures/warranty-serial-label.png', import.meta.url));
+  const bytes = await readFile(
+    new URL('../../fixtures/warranty-serial-label.png', import.meta.url)
+  );
   await openOcr(dialog);
   await dialog
     .getByLabel('选择设备标签照片', { exact: true })
@@ -399,9 +410,7 @@ test('real local OCR reads a device label, copies its serial and opens the offic
   ).toBeInViewport();
   await expect(dialog.getByLabel('序列号 / S/N / Service Tag', { exact: true })).not.toBeFocused();
   await expect(officialLink).toBeInViewport();
-  await expect(
-    dialog.getByRole('link', { name: '打开售后网点', exact: true })
-  ).toBeInViewport();
+  await expect(dialog.getByRole('link', { name: '打开售后网点', exact: true })).toBeInViewport();
   expect(copies).toEqual([]);
   expect(context.pages()).toHaveLength(pageCount);
   await copy.click();
@@ -430,7 +439,11 @@ test('real local OCR reads a device label, copies its serial and opens the offic
   await official.close();
 });
 
-async function expectIsolatedPopup(page: import('@playwright/test').Page, link: import('@playwright/test').Locator, url: string) {
+async function expectIsolatedPopup(
+  page: import('@playwright/test').Page,
+  link: import('@playwright/test').Locator,
+  url: string
+) {
   const popup = page.waitForEvent('popup');
   await link.click();
   const opened = await popup;
@@ -485,15 +498,16 @@ test('a repair order links to the service center of its current brand', async ({
   const details = dialog.locator('.repair-information');
   await details.getByRole('button', { name: '修改工单信息', exact: true }).click();
   const brand = details.getByLabel('品牌', { exact: true });
-  await brand.fill('荣耀');
+  await brand.selectOption('荣耀');
   await details.getByRole('button', { name: '保存工单信息', exact: true }).click();
   await expect(link).toHaveAttribute('href', honor);
   await details.getByRole('button', { name: '修改工单信息', exact: true }).click();
-  await brand.fill('机械师');
+  await brand.selectOption('other');
+  await details.getByLabel('其他品牌完整名称', { exact: true }).fill('机械师');
   await details.getByRole('button', { name: '保存工单信息', exact: true }).click();
   await expect(link).toHaveCount(0);
   await details.getByRole('button', { name: '修改工单信息', exact: true }).click();
-  await brand.fill('荣耀');
+  await brand.selectOption('荣耀');
   await details.getByRole('button', { name: '保存工单信息', exact: true }).click();
   await expect(link).toHaveAttribute('href', honor);
 });

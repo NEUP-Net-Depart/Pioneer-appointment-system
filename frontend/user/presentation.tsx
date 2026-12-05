@@ -107,6 +107,7 @@ export function InformationGroups({
               values={[
                 ['设备类型', item.deviceType],
                 ['品牌', item.brand],
+                ['产品系列', item.series],
                 ['设备型号', item.deviceModel],
                 ['液金散热', answerLabel(item.liquidMetal)],
                 ['Dell G15/G16', item.dellG15],
