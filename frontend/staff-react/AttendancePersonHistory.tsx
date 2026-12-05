@@ -5,9 +5,10 @@ import type {
 } from '../../shared/attendance-types.ts';
 import { useRef, useState } from 'react';
 import type { AttendanceHistoryTarget, OpenAttendanceDay } from './AttendanceHistory.tsx';
-import { useQuery } from '@tanstack/react-query';
-import { dutyCampusName, dutyTypeLabels } from '../../shared/duty.ts';
-import { addDays } from '../../shared/time.ts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { DUTY_START, dutyCampusName, dutyTypeLabels } from '../../shared/duty.ts';
+import { addDays, dateKey } from '../../shared/time.ts';
+import { request } from './request.ts';
 import { Modal, time } from './field/ui';
 import { DatePicker } from './SelectionControls.tsx';
 import './attendance-history.css';
@@ -158,6 +159,12 @@ export function AttendancePersonHistory({
     target.issue === 'leave' ? 'leaveWeeks' : (target.issue ?? 'all')
   );
   const content = useRef<HTMLDivElement>(null);
+  const client = useQueryClient();
+  const [selected, setSelected] = useState<Map<string, string> | null>(null);
+  const [reason, setReason] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
   function select(value: Filter) {
     setFilter(value);
     requestAnimationFrame(() =>
@@ -179,6 +186,64 @@ export function AttendancePersonHistory({
     orders: row?.workload?.monthly
   };
   const entries = row?.entries || [];
+  const firstDay = new Date(`${month}-01T00:00:00Z`);
+  const offset = (firstDay.getUTCDay() + 6) % 7;
+  const numDays = new Date(
+    Date.UTC(firstDay.getUTCFullYear(), firstDay.getUTCMonth() + 1, 0)
+  ).getUTCDate();
+  function changePeriod(value: string, lifetime: boolean) {
+    setSelected(null);
+    setNotice('');
+    onPeriodChange(value, lifetime);
+  }
+  async function saveDates() {
+    if (!selected?.size || saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    const remaining = new Map(selected);
+    const failures: string[] = [];
+    for (const [businessDate, requestId] of [...selected].sort()) {
+      try {
+        await request('/api/attendance/corrections', {
+          method: 'POST',
+          body: {
+            campusId,
+            memberId,
+            businessDate,
+            requestId,
+            reason,
+            timeMode: 'duty_start'
+          }
+        });
+        remaining.delete(businessDate);
+      } catch (error) {
+        failures.push(
+          `${businessDate.slice(5)} ${error instanceof Error ? error.message : '保存失败'}`
+        );
+      }
+    }
+    setSelected(remaining.size ? remaining : null);
+    setNotice([`已补录 ${selected.size - remaining.size} 天`, ...failures].join('；'));
+    try {
+      await client.invalidateQueries({
+        predicate: ({ queryKey }) => {
+          const path = String(queryKey[0]);
+          return (
+            path.startsWith('/api/attendance/') ||
+            [
+              '/api/me/attendance',
+              '/api/me/volunteer-summary',
+              '/api/field/home',
+              '/api/field/board'
+            ].includes(path)
+          );
+        }
+      });
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
   const ordered = entries.filter((entry) => {
     if (filter === 'all') return true;
     if (filter === 'support') return entry.support;
@@ -201,7 +266,9 @@ export function AttendancePersonHistory({
       title={`${target.name} · 个人考勤`}
       sidePanel
       className="person-history-panel"
-      onClose={onClose}
+      onClose={() => {
+        if (!saving.current) onClose();
+      }}
     >
       <div className="person-history-controls">
         <strong>{dutyCampusName(campusId)}</strong>
@@ -211,7 +278,7 @@ export function AttendancePersonHistory({
               type="button"
               data-track="staff.history.person-range"
               aria-pressed={!allTime}
-              onClick={() => allTime && onPeriodChange(month, false)}
+              onClick={() => allTime && changePeriod(month, false)}
             >
               按月查看
             </button>
@@ -219,26 +286,121 @@ export function AttendancePersonHistory({
               type="button"
               data-track="staff.history.person-range"
               aria-pressed={allTime}
-              onClick={() => !allTime && onPeriodChange(month, true)}
+              disabled={busy}
+              onClick={() => !allTime && changePeriod(month, true)}
             >
               累计考勤
             </button>
           </div>
           {!allTime && (
-            <DatePicker
-              data-track="staff.history.person-month"
-              mode="month"
-              value={month}
-              min="2000-01"
-              max="2100-12"
-              aria-label="个人考勤月份"
-              label="选择个人考勤月份"
-              onChange={(event) => event.target.value && onPeriodChange(event.target.value, false)}
-            />
+            <div className="history-month-actions">
+              <DatePicker
+                data-track="staff.history.person-month"
+                mode="month"
+                value={month}
+                min="2000-01"
+                max="2100-12"
+                aria-label="个人考勤月份"
+                label="选择个人考勤月份"
+                disabled={busy}
+                onChange={(event) => event.target.value && changePeriod(event.target.value, false)}
+              />
+              {row?.canManage && row.activeMember && (
+                <button
+                  type="button"
+                  data-track="staff.history.backfill"
+                  disabled={busy}
+                  aria-expanded={selected !== null}
+                  onClick={() => {
+                    setSelected(selected ? null : new Map());
+                    setNotice('');
+                    setReason('');
+                  }}
+                >
+                  补录
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>
       <div ref={content}>
+        {!allTime && selected && row?.canManage && row.activeMember && (
+          <section className="history-backfill" aria-label="选择补录日期">
+            <div className="history-backfill-calendar">
+              {['一', '二', '三', '四', '五', '六', '日'].map((day) => (
+                <span key={day}>{day}</span>
+              ))}
+              {Array.from({ length: numDays }, (_, index) => {
+                const date = `${month}-${String(index + 1).padStart(2, '0')}`;
+                const entry = entries.find((item) => item.businessDate === date);
+                const start = entry?.assignments[0]?.startAt || DUTY_START;
+                const blocked = entry?.record
+                  ? '已签到'
+                  : result.data?.pausedDates?.includes(date)
+                    ? '暂停服务'
+                    : date > dateKey() || Date.parse(`${date}T${start}:00+08:00`) > Date.now()
+                      ? '尚未到场次时间'
+                      : '';
+                return (
+                  <button
+                    type="button"
+                    key={date}
+                    data-track="staff.history.backfill-date"
+                    style={index === 0 ? { gridColumnStart: offset + 1 } : undefined}
+                    disabled={busy || !!blocked}
+                    aria-pressed={selected.has(date)}
+                    aria-label={`${date}${blocked && ` ${blocked}`}`}
+                    title={blocked || date}
+                    onClick={() => {
+                      const next = new Map(selected);
+                      if (next.has(date)) next.delete(date);
+                      else next.set(date, crypto.randomUUID());
+                      setSelected(next);
+                    }}
+                  >
+                    {index + 1}
+                  </button>
+                );
+              })}
+            </div>
+            <label>
+              补录理由（选填）
+              <input
+                data-track="staff.history.backfill-reason"
+                maxLength={500}
+                disabled={busy}
+                value={reason}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                  setSelected(
+                    new Map([...selected.keys()].map((date) => [date, crypto.randomUUID()]))
+                  );
+                }}
+              />
+            </label>
+            <div className="schedule-actions">
+              <button
+                type="button"
+                data-track="staff.history.backfill-cancel"
+                disabled={busy}
+                onClick={() => setSelected(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="field-primary"
+                data-track="staff.history.backfill-save"
+                disabled={busy || !selected.size}
+                onClick={() => void saveDates()}
+              >
+                {busy ? '正在保存…' : `补录${selected.size ? ` ${selected.size} 天` : ''}`}
+              </button>
+            </div>
+          </section>
+        )}
+        {notice && <p role="status">{notice}</p>}
         {allTime && (
           <LifetimeHistory
             target={target}
