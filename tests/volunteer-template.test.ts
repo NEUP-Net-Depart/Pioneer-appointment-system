@@ -7,6 +7,11 @@ import { volunteerWorkbook } from '../frontend/staff-react/report-xlsx.ts';
 import { calculateVolunteerReport } from '../src/modules/attendance/volunteer-report.ts';
 
 const template = readFileSync('frontend/assets/volunteer-register-template.xlsx');
+test('each volunteer worksheet groups colleges in Chinese order with missing colleges last', () => {
+  const rows = [{college:'', name:'缺学院'}, {college:'资源学院', name:'人员乙'}, {college:'材料学院', name:'人员甲'}];
+  const sheet = strFromU8(unzipSync(volunteerWorkbook('2026-11', {weekStart:'2026-11-02',rows},template))['xl/worksheets/sheet1.xml']);
+  assert.match(sheet, /人员甲[\s\S]*人员乙[\s\S]*缺学院/);
+});
 for (const count of [0, 1, 40, 601]) test(`new volunteer template exports ${count} people without leftover sample rows`, () => {
   const rows = Array.from({ length: count }, (_, index) => ({ college: '测试学院', name: `模拟人员${index}`, studentId: `000${index}`, hours: 4 }));
   const files = unzipSync(volunteerWorkbook('2026-11', { weekStart: '2026-11-02', rows }, template));

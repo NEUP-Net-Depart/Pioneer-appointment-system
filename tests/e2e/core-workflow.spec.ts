@@ -64,6 +64,13 @@ test('attendance history connects the monthly list and the selected duty day', {
   await monthly.click();
   await expect(monthly).toHaveAttribute('aria-pressed', 'true');
   await expect(monthInput).toHaveValue(earlierMonth);
+  await person.getByRole('button', {name:'补录',exact:true}).click();
+  const calendar = person.getByRole('region', {name:'选择补录日期'});
+  for (const day of ['07','08']) await calendar.getByRole('button', {name:`${earlierMonth}-${day}`,exact:true}).click();
+  await calendar.getByRole('button', {name:'补录 2 天'}).click();
+  await expect(person.getByRole('status')).toHaveText('已补录 2 天');
+  await person.getByRole('button', {name:'补录',exact:true}).click();
+  await expect(calendar.getByRole('button', {name:`${earlierMonth}-07 已签到`})).toBeDisabled();
 });
 
 test(

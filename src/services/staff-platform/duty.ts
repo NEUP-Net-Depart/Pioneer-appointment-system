@@ -176,18 +176,23 @@ export function dutyDomain({ repository, contextFor, evaluate }: StaffDomainDepe
     const { context, campus } = await authorized(actor, query.campusId, true),
       day = query.businessDate || dateKey();
     if (!validDate(day)) fail(400, '日期不正确');
-    const [data, attendance, service, people] = await Promise.all([
+    const [data, attendance, service, people, correctionPeople] = await Promise.all([
       repository.dutyDay(day, campus),
       repository.dutyAttendanceDay(day, campus),
       repository.serviceDay(day, campus),
-      repository.schedulePeople(campus)
+      repository.schedulePeople(campus),
+      evaluate(context, 'attendance.correct', { campusId: campus }).allowed
+        ? repository.attendanceCorrectionPeople()
+        : []
     ]);
     const { canManage, records, assignments } = visibleDayRows(context, campus, data, attendance);
+    const correctionIds = new Set(correctionPeople.map((person) => person.memberId));
     const canCorrect = (memberId: string) =>
       canManage &&
+      correctionIds.has(memberId) &&
       !service?.paused &&
       day <= dateKey() &&
-      people.some((person) => person.memberId === memberId);
+      evaluate(context, 'attendance.correct', { campusId: campus, memberId }).allowed;
     const byMember = new Map<
       string,
       { memberId: string; name: string; assignments: DutyDay['assignments'] }
@@ -312,7 +317,7 @@ export function dutyDomain({ repository, contextFor, evaluate }: StaffDomainDepe
         arrived: items.filter((row) => row.status === 'arrived').length,
         absent: items.filter((row) => row.status === 'absent').length
       },
-      people: (canManage ? people : [])
+      people: correctionPeople
         .filter(
           (person) =>
             evaluate(context, 'attendance.correct', { campusId: campus, memberId: person.memberId })

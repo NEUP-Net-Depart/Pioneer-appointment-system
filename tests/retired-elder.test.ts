@@ -318,7 +318,7 @@ test('monthly attendance includes named members without posts, shifts or sign-in
   assert.ok(!elsewhere.rows.some(row => row.memberId === member.memberId));
 });
 
-test('retired elders still cannot fill availability, join either duty, accept cover or receive attendance corrections', async (t) => {
+test('retired elders accept historical attendance corrections while remaining outside scheduling', async (t) => {
   const { db, repository, staff, users, root, elder, change, publish } = await setup(t);
   db.sqlite.prepare(`INSERT INTO member_department_memberships
     (id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at)
@@ -364,17 +364,14 @@ test('retired elders still cannot fill availability, join either duty, accept co
     );
   }
   await assert.rejects(publish(campusId, [shift(elderId)]), { status: 403 });
-  await assert.rejects(
-    staff.correctAttendance(root, {
+  assert.ok((await staff.attendanceDay(root, { campusId, businessDate: day })).people.some(person => person.memberId === elderId));
+  await staff.correctAttendance(root, {
       memberId: elderId,
       campusId,
       businessDate: day,
       timeMode: 'duty_start',
-      reason: '不能代签到',
       requestId: crypto.randomUUID()
-    }),
-    { status: 409 }
-  );
+  });
   await assert.rejects(
     staff.requestCover(worker, assignment.id, {
       toMemberId: elderId,
@@ -404,10 +401,9 @@ test('retired elders still cannot fill availability, join either duty, accept co
   );
   assert.equal(
     present(db.sqlite.prepare('SELECT COUNT(*) n FROM attendance_records WHERE member_id=?').get(elderId)).n,
-    0
+    1
   );
-  assert.equal((await staff.volunteerSummary(present(await users.find('20261002')))).monthHours, 4,
-    'the former director still held office on November 2 and earns that week only');
+  assert.equal((await staff.volunteerSummary(present(await users.find('20261002')))).monthHours, 8);
 });
 
 for (const campusId of campuses)

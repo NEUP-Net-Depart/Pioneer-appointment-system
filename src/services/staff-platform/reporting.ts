@@ -423,6 +423,7 @@ export function attendanceReportingDomain({
         return {
           ...row,
           campus: dutyCampusName(row.campusId),
+          activeMember: facts?.active === true,
           canManage: canManage({
             ...row,
             primaryDepartmentIdSnapshot: departments.get(row.memberId)?.departmentId
@@ -457,6 +458,15 @@ export function attendanceReportingDomain({
     return {
       month,
       dates: history.dates,
+      ...(memberId && campusId
+        ? {
+            pausedDates: paused
+              .filter(
+                (item) => item.campusId === campusId && item.paused && item.businessDate <= last
+              )
+              .map((item) => item.businessDate)
+          }
+        : {}),
       rows: rows.map((row) => ({
         ...row,
         workload: workloads.get(`${row.campusId}:${row.memberId}`)
