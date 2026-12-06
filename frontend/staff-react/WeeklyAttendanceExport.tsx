@@ -22,8 +22,7 @@ export function WeeklyAttendanceExport({
     weekStart: dutyWeekKey(),
     weekEnd: dutyWeekKey(),
     campusId,
-    firstOnly: false,
-    leadersOnce: false
+    firstOnly: false
   });
   const [downloading, setDownloading] = useState(false),
     [error, setError] = useState('');
@@ -34,8 +33,7 @@ export function WeeklyAttendanceExport({
   const params = () =>
     new URLSearchParams({
       ...scope,
-      firstOnly: scope.firstOnly ? '1' : '0',
-      leadersOnce: scope.leadersOnce ? '1' : '0'
+      firstOnly: scope.firstOnly ? '1' : '0'
     });
   const result = useQuery<{ rows: WeeklyAttendanceRow[] }>({
     queryKey: ['/api/attendance/weekly-summary', Object.fromEntries(params())],
@@ -109,15 +107,7 @@ export function WeeklyAttendanceExport({
             />
             <span>同一人本周多次签到，只计首次有效签到</span>
           </label>
-          <label className="roster-choice-row">
-            <input
-              data-track="staff.weeklyattendanceexport.input.3"
-              type="checkbox"
-              checked={scope.leadersOnce}
-              onChange={(event) => change({ leadersOnce: event.target.checked })}
-            />
-            <span>部长、站长、主席（含副职）有效任职周计一次</span>
-          </label>
+          <p>在职部长、站长、主席（含副职）每个值班周自动计入一次，无需签到</p>
         </fieldset>
         <Notice>{error}</Notice>
         {rows && (

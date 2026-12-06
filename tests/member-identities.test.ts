@@ -150,21 +150,28 @@ test('combined appointments validate together and advance the member revision on
   );
 });
 
-test('account lists and member identities describe appointments rather than legacy login types', async (t) => {
+test('account and workbench identities contain only effective appointments for ordinary accounts', async (t) => {
   const db = database();
   t.after(() => db.sqlite.close());
   seedStaff(db, '20261001');
+  seedStaff(db, '20261002');
   db.sqlite.exec(
     "INSERT INTO member_department_memberships(id,member_id,department_id,assignment_type,is_primary,position_code,effective_from,created_at) VALUES('hardware','member-20261001','dept-hardware','primary',1,'member','2026-01-01','2026-01-01'),('exchange','member-20261001','dept-hardware','exchange',0,'member','2026-01-01','2026-01-01'),('affairs','member-20261001','dept-office','maintenance_affairs',0,'member','2026-01-01','2026-01-01'),('expired','member-20261001','dept-network','maintenance_affairs',0,'member','2025-01-01','2025-01-01'); UPDATE member_department_memberships SET effective_to='2026-01-01' WHERE id='expired';"
   );
   const users = userRepository(db);
   const list = await users.list(['南湖']);
   const detail = present(await users.find('20261001', { withRoles: true }));
-  assert.deepEqual(list[0].identities, detail.identities);
+  assert.deepEqual(list.find(item => item.account === '20261001')?.identities, detail.identities);
   assert.deepEqual(
     present(detail.identities).map((item) => item.label).sort(),
-    ['工作人员', '硬件部部员', '交流维修', '维修事务'].sort()
+    ['硬件部部员', '交流维修', '维修事务'].sort()
   );
+  const ordinary = present(list.find(item => item.account === '20261002'));
+  assert.equal(ordinary.role, 'technician');
+  assert.deepEqual(ordinary.identities, []);
+  const staff = staffServices(db, '00'.repeat(32));
+  const home = await staff.field.home(ordinary);
+  assert.deepEqual(home.identities, []);
 });
 
 test('independent identities work without selecting a department and cannot overlap or duplicate through import', async (t) => {

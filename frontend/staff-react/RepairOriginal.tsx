@@ -36,6 +36,7 @@ export function RepairOriginal({ original }: { original: Appointment['original']
           <dl className="repair-original">
             {[
               ['原填厂商', original.brand],
+              ['原填产品系列', original.series],
               ['原填型号', original.deviceModel],
               ['原始故障', original.issue],
               ['原填保修', original.warranty],

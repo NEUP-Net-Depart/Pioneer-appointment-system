@@ -208,11 +208,15 @@ export function StaffWorkspace({
                   className="workspace-group-toggle"
                   type="button"
                   aria-expanded={expandedGroups.includes(group.label)}
-                  onClick={() =>
-                    setExpanded((current) =>
-                      (current ?? [activeGroup]).includes(group.label) ? [] : [group.label]
-                    )
-                  }
+                  onClick={() => {
+                    if (expandedGroups.includes(group.label)) {
+                      setExpanded([]);
+                    } else if (group.items.length === 1 && group.items[0].id !== active) {
+                      choose(group.items[0].id);
+                    } else {
+                      setExpanded([group.label]);
+                    }
+                  }}
                 >
                   {group.label}
                   <span data-motion-value="text" aria-hidden="true">

@@ -9,10 +9,17 @@ import { createSignaturePad } from '../../../shared/signature-pad.ts';
 import { api, Modal, Notice } from './ui';
 import {
   ANSWERS,
+  BRANDS,
   STUDENT_DEVICE_TYPES,
   FAULT_TYPES,
   bookingDeviceQuestions
 } from '../../../shared/student-booking.ts';
+import { productSeriesForBrand } from '../../../shared/product-series.ts';
+
+function brandChoice(brand: string) {
+  if (BRANDS.some((option) => option.value === brand)) return brand;
+  return brand ? 'other' : '';
+}
 
 export function Registration({
   campus,
@@ -50,6 +57,7 @@ export function Registration({
               'contactType',
               'contactValue',
               'brand',
+              'series',
               'deviceModel',
               'deviceType',
               'faultType',
@@ -62,10 +70,12 @@ export function Registration({
         )
       : {})
   });
+  const [selectedBrand, setSelectedBrand] = useState(() => brandChoice(form.brand));
   const questions = bookingDeviceQuestions(
     form.deviceType === '笔记本电脑' ? '笔记本' : form.deviceType,
     form.brand
   );
+  const seriesOptions = productSeriesForBrand(form.brand);
   const signature = useRef<SignatureDocument | null>(null),
     pad = useRef<ReturnType<typeof createSignaturePad> | null>(null),
     canvas = useRef<HTMLCanvasElement>(null),
@@ -89,6 +99,19 @@ export function Registration({
   useEffect(() => {
     pad.current?.setEnabled(!busy);
   }, [busy, step]);
+  function changeDeviceField(key: string, value: string) {
+    const next = { ...form, [key]: value };
+    if (key === 'deviceType' || key === 'brand') {
+      const applicable = bookingDeviceQuestions(
+        next.deviceType === '笔记本电脑' ? '笔记本' : next.deviceType,
+        next.brand
+      );
+      if (!applicable.liquidMetal) next.liquidMetal = '';
+      if (!applicable.dellG15) next.dellG15 = '';
+      if (!productSeriesForBrand(next.brand).includes(next.series)) next.series = '';
+    }
+    setForm(next);
+  }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
@@ -180,7 +203,7 @@ export function Registration({
                 <Select
                   data-track="staff.field.registration.device-choice"
                   value={form[key] || ''}
-                  onChange={(event) => setForm({ ...form, [key]: event.target.value })}
+                  onChange={(event) => changeDeviceField(key, event.target.value)}
                 >
                   <option value="">未填写</option>
                   {!options.includes(form[key]) && form[key] && (
@@ -194,24 +217,91 @@ export function Registration({
                 </Select>
               </label>
             ))}
-            {[
-              ['name', '姓名', 80],
-              ['studentId', '学号', 20],
-              ['social', 'QQ / 微信', 120],
-              ['brand', '品牌', 80],
-              ['deviceModel', '设备型号', 120]
-            ].map(([key, label, max]) => (
+            {(
+              [
+                ['name', '姓名', 80],
+                ['studentId', '学号', 20],
+                ['social', 'QQ / 微信', 120]
+              ] as [string, string, number][]
+            ).map(([key, label, max]) => (
               <label key={key}>
                 {label}
                 <input
                   data-track="staff.field.registration.input.2"
-                  required={key !== 'deviceModel'}
+                  required
                   maxLength={Number(max)}
                   value={form[key] || ''}
                   onChange={(e) => setForm({ ...form, [key]: e.target.value })}
                 />
               </label>
             ))}
+            <label>
+              品牌
+              <Select
+                data-track="staff.field.registration.brand"
+                required
+                value={selectedBrand}
+                onChange={(event) => {
+                  const choice = event.target.value;
+                  setSelectedBrand(choice);
+                  changeDeviceField('brand', choice === 'other' ? '' : choice);
+                }}
+              >
+                <option value="">请选择品牌</option>
+                {BRANDS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+                <option value="other">其它</option>
+              </Select>
+            </label>
+            {selectedBrand === 'other' && (
+              <label>
+                其他品牌完整名称
+                <input
+                  data-track="staff.field.registration.other-brand"
+                  required
+                  maxLength={80}
+                  value={form.brand}
+                  onChange={(event) => changeDeviceField('brand', event.target.value)}
+                />
+              </label>
+            )}
+            {seriesOptions.length > 0 && (
+              <label>
+                产品系列
+                <Select
+                  data-track="staff.field.registration.series"
+                  value={form.series || ''}
+                  onChange={(event) => changeDeviceField('series', event.target.value)}
+                >
+                  <option value="">未填写</option>
+                  {!seriesOptions.includes(form.series) && form.series && (
+                    <option value={form.series}>{form.series}</option>
+                  )}
+                  {seriesOptions.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            )}
+            {([['deviceModel', '设备型号', 120]] as [string, string, number][]).map(
+              ([key, label, max]) => (
+                <label key={key}>
+                  {label}
+                  <input
+                    data-track="staff.field.registration.input.2"
+                    required={!['deviceModel', 'series'].includes(key)}
+                    maxLength={Number(max)}
+                    value={form[key] || ''}
+                    onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                  />
+                </label>
+              )
+            )}
             <label>
               故障分类
               <Select
@@ -245,7 +335,8 @@ export function Registration({
               {form.name} · {form.studentId}
             </strong>
             <p data-motion-value="text">
-              {form.brand} {form.deviceModel} · {form.faultType}
+              {[form.brand, form.series, form.deviceModel].filter(Boolean).join(' ')} ·{' '}
+              {form.faultType}
             </p>
           </div>
           <section aria-label="免费维修协议">

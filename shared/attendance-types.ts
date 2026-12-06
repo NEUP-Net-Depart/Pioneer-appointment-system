@@ -22,6 +22,13 @@ export interface AttendanceMatrixRow {
   department: string;
   departmentCode: string;
   canManage: boolean;
+  activeMember?: boolean;
+  hardware: boolean;
+  exchange: boolean;
+  fullAttendance: boolean;
+  leaveWeeks: string[];
+  workedDays: number;
+  workload?: { monthly: number; total: number };
   days: string[];
   summary: Record<'expected' | 'arrived' | 'absent' | 'support' | 'upcoming', number>;
   entries: {
@@ -34,9 +41,24 @@ export interface AttendanceMatrixRow {
 }
 
 export interface AttendanceMatrix {
+  pausedDates?: string[];
   month: string;
   dates: string[];
   rows: AttendanceMatrixRow[];
+}
+
+export interface AttendanceMonthCounts {
+  month: string;
+  arrived: number;
+  expected: number;
+  absent: number;
+  support: number;
+}
+
+export interface AttendanceLifetime {
+  orderMonths: { month: string; orders: number }[];
+  months: (AttendanceMonthCounts & { leaveWeeks: number })[];
+  totalOrders: number;
 }
 
 export interface VolunteerReportRow {

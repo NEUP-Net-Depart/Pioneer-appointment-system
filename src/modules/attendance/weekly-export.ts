@@ -24,7 +24,6 @@ interface WeeklyExportInput {
   homeCampuses: ReadonlyMap<string, string | null>;
   canExport(target: PolicyResource): boolean;
   firstOnly?: boolean;
-  leadersOnce?: boolean;
 }
 
 interface WeeklyExportRow {
@@ -41,13 +40,13 @@ interface WeeklyExportRow {
   leaderSeen: boolean;
 }
 
-import {addDays,serviceDay} from '../../../shared/time.ts';
+import {addDays,dateKey,serviceDay} from '../../../shared/time.ts';
 import {staffIdentities} from '../../../shared/staff-identities.ts';
 import {attendanceFactContext, volunteerCampus, volunteerLeaderOn} from './fact-context.ts';
 
 // Authorization and suspension are applied to each fact before combining campuses.
 // A weekly credit is a report calculation, never an attendance or presence write.
-export function weeklyAttendanceRows({week,records,facts,paused,homeCampuses,canExport,firstOnly=false,leadersOnce=false}: WeeklyExportInput): WeeklyAttendanceRow[] {
+export function weeklyAttendanceRows({week,records,facts,paused,homeCampuses,canExport,firstOnly=false}: WeeklyExportInput): WeeklyAttendanceRow[] {
   const rows = new Map<string, WeeklyExportRow>();
   const suspended=(day: string,campus: string | null)=>paused.some(item=>item.paused&&item.businessDate===day&&item.campusId===campus);
   const ensure=(memberId: string,name: string,studentId: string)=>{
@@ -66,11 +65,12 @@ export function weeklyAttendanceRows({week,records,facts,paused,homeCampuses,can
     for(const identity of record.identitySnapshot?.identities||[])row.identities.add(identity.label);
     if(suspended(record.businessDate,record.campusId))row.excludedCount++;else row.actualCount++;
   }
-  if(leadersOnce)for(const fact of facts){
+  const today = dateKey();
+  for(const fact of facts){
     const campusId = volunteerCampus(homeCampuses.get(fact.memberId));
     if (!campusId) continue;
     for(let offset=0;offset<4;offset++){
-      const day=addDays(week,offset);if(!serviceDay(day))continue;
+      const day=addDays(week,offset);if(day > today || !serviceDay(day))continue;
       const department = volunteerLeaderOn(fact, day, campusId);
       if (!department || !canExport({memberId:fact.memberId,campusId,departmentId:department.departmentId})) continue;
       const row=ensure(fact.memberId,fact.name,fact.studentId||'');

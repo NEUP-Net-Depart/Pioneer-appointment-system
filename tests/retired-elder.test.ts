@@ -298,7 +298,27 @@ test('retired elders manage real personnel, accounts, booking, rosters and atten
   );
 });
 
-test('retired elders still cannot fill availability, join either duty, accept cover or receive attendance corrections', async (t) => {
+test('monthly attendance includes named members without posts, shifts or sign-ins in their home campus', async (t) => {
+  const { db, staff, root, change } = await setup(t);
+  await change(true);
+  seedStaff(db, '20261999');
+  db.sqlite.prepare("UPDATE members SET name='林沐',student_id='20261999' WHERE id='member-20261999'").run();
+  const report = await staff.attendanceMatrix(root, { month: '2026-11', campusId: campuses[0] });
+  const elder = present(report.rows.find(row => row.memberId === elderId));
+  assert.equal(elder.summary.arrived, 0);
+  assert.equal(elder.entries.length, 0);
+  const director = present(report.rows.find(row => row.memberId === 'member-20261005'));
+  assert.equal(director.entries.length, 0);
+  const member = present(report.rows.find(row => row.name === '林沐'));
+  assert.equal(member.studentId, '20261999');
+  assert.equal(member.entries.length, 0);
+  assert.equal(member.summary.absent, 0);
+  const elsewhere = await staff.attendanceMatrix(root, { month: '2026-11', campusId: campuses[1] });
+  assert.ok(!elsewhere.rows.some(row => row.memberId === elderId));
+  assert.ok(!elsewhere.rows.some(row => row.memberId === member.memberId));
+});
+
+test('retired elders accept historical attendance corrections while remaining outside scheduling', async (t) => {
   const { db, repository, staff, users, root, elder, change, publish } = await setup(t);
   db.sqlite.prepare(`INSERT INTO member_department_memberships
     (id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at)
@@ -344,17 +364,14 @@ test('retired elders still cannot fill availability, join either duty, accept co
     );
   }
   await assert.rejects(publish(campusId, [shift(elderId)]), { status: 403 });
-  await assert.rejects(
-    staff.correctAttendance(root, {
+  assert.ok((await staff.attendanceDay(root, { campusId, businessDate: day })).people.some(person => person.memberId === elderId));
+  await staff.correctAttendance(root, {
       memberId: elderId,
       campusId,
       businessDate: day,
       timeMode: 'duty_start',
-      reason: '不能代签到',
       requestId: crypto.randomUUID()
-    }),
-    { status: 409 }
-  );
+  });
   await assert.rejects(
     staff.requestCover(worker, assignment.id, {
       toMemberId: elderId,
@@ -384,9 +401,9 @@ test('retired elders still cannot fill availability, join either duty, accept co
   );
   assert.equal(
     present(db.sqlite.prepare('SELECT COUNT(*) n FROM attendance_records WHERE member_id=?').get(elderId)).n,
-    0
+    1
   );
-  assert.equal((await staff.volunteerSummary(present(await users.find('20261002')))).monthHours, 0);
+  assert.equal((await staff.volunteerSummary(present(await users.find('20261002')))).monthHours, 8);
 });
 
 for (const campusId of campuses)

@@ -28,13 +28,15 @@ export function statsService(
       const { total, completed, cancelled, expired, classified, repaired, linkedRepairs } = result.summary;
       const technicians = result.technicians.map(row => {
         const identities = staffIdentities({
-          memberships: row.primary_membership ? [JSON.parse(row.primary_membership)] : [],
+          actor: { role: row.role ?? undefined },
+          businessDate: today,
+          memberships: JSON.parse(row.identity_memberships),
           specialIdentities: JSON.parse(row.special_identities || '[]')
         });
         return [row.account, {
           assignedToName: row.assigned_to_name || '',
           studentId: row.student_id || '',
-          identity: identities.find(({code}) => code !== 'staff') ?? null,
+          identity: identities[0] ?? null,
           started: row.started,
           completed: row.completed
         }] as const;

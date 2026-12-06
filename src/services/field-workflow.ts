@@ -139,7 +139,7 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
       const result=await appointments.list({q:query.text,campus,contactIds,limit:APPOINTMENT_SEARCH_LIMIT,
         sort:'date',direction:'desc'}, {...scope,summaryRules,identityRules});
       return {items:result.items.filter(row=>canReadSummary(actor,row,context)).map(row=>Object.fromEntries(
-        (['id','campus','date','timeSlot','status','outcome','name','studentId','brand','deviceModel','receivedAt','assignedToName'] as const).map(key=>[key,row[key]])
+        (['id','campus','date','timeSlot','status','outcome','name','studentId','brand','series','deviceModel','receivedAt','assignedToName'] as const).map(key=>[key,row[key]])
       )),hasMore:!!result.nextCursor};
     }
     const items: Partial<AppointmentRecord>[] = [];
@@ -216,9 +216,9 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
       ...(canInspect ? {
         repairHistory:await appointments.repairHistory(id,{staff:true,campuses:actor.authorizedCampuses}),
         original:{note:item.note,signature:item.signature,agreementAt:item.agreementAt,agreementVersion:item.agreementVersion,college:item.college,serial:item.serial,liquidDrop:item.liquidDrop,
-          brand:item.brand,deviceModel:item.deviceModel,issue:item.issue,warranty:item.warranty,liquidMetal:item.liquidMetal,dellG15:item.dellG15}
+          brand:item.brand,series:item.series,deviceModel:item.deviceModel,issue:item.issue,warranty:item.warranty,liquidMetal:item.liquidMetal,dellG15:item.dellG15}
       } : {}),
-      customerHistory:(await appointments.customerHistory(item.studentId,actor.authorizedCampuses)).filter(row=>row.id!==id).map(row=>({id:row.id,date:row.date,brand:row.brand,deviceModel:row.deviceModel,faultType:row.faultType,outcome:row.outcome,repairNote:row.repairNote})),
+      customerHistory:(await appointments.customerHistory(item.studentId,actor.authorizedCampuses)).filter(row=>row.id!==id).map(row=>({id:row.id,date:row.date,brand:row.brand,series:row.series,deviceModel:row.deviceModel,faultType:row.faultType,outcome:row.outcome,repairNote:row.repairNote})),
       intake:await repository.latestIntake(id),
       repairCode:scanCode(item.id,secret)};
   }

@@ -23,6 +23,7 @@ export interface Appointment extends AppointmentSummaryDto {
     id: string;
     date: string;
     brand: string;
+    series: string;
     deviceModel: string;
     faultType: string;
     outcome: string;
@@ -55,18 +56,13 @@ export interface Appointment extends AppointmentSummaryDto {
   backPhotoId?: string;
   deviceType: string;
   brand: string;
+  series: string;
   deviceModel: string;
   faultType: string;
   issue?: string;
   warranty?: string;
   assignedToName?: string;
   assignedMemberId?: string;
-  assigneeIdentities?: IdentityLabel[];
-  assigneeIdentitySnapshot?: {
-    memberId: string;
-    name: string;
-    identities: { code: string; label: string }[];
-  } | null;
   startedAt?: string;
   repairNote?: string;
   name?: string;
@@ -88,6 +84,7 @@ export interface Appointment extends AppointmentSummaryDto {
   canCorrect?: boolean;
   original?: {
     brand?: string;
+    series?: string;
     deviceModel?: string;
     issue?: string;
     warranty?: string;
@@ -105,6 +102,7 @@ export interface Appointment extends AppointmentSummaryDto {
 }
 export interface Verification {
   brand: string;
+  series: string;
   model: string;
   warranty: string;
   liquidMetal: string;
@@ -120,7 +118,7 @@ export interface Home {
     contactScope: 'none' | 'own' | 'today' | 'authorized';
   };
   directAttendance?: { allowed: boolean; reason: string };
-  identities?: { code: string; label: string }[];
+  identities: IdentityLabel[];
   permissions: PermissionDecisions;
   navigation: { id: string }[];
   businessDate: string;

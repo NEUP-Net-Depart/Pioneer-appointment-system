@@ -132,13 +132,18 @@ export function volunteerWorkbook(
   if (!templateRow) throw new Error('志愿登记表模板行结构无效');
   for (const number of rows.keys()) if (number > 3) rows.delete(number);
 
-  for (let index = 0; index < Math.max(1, week.rows.length); index += 1) {
+  const people = [...week.rows].sort((left, right) => {
+    const first = left.college?.trim() || '';
+    const second = right.college?.trim() || '';
+    return Number(!first) - Number(!second) || first.localeCompare(second, 'zh-CN');
+  });
+  for (let index = 0; index < Math.max(1, people.length); index += 1) {
     const number = index + 4;
     let row = templateRow
       .replace('<row r="4"', `<row r="${number}"`)
       .replace(/r="([A-O])4"/g, (_ref, col) => `r="${col}${number}"`);
     if (!row) throw new Error(`志愿登记表模板缺少第 ${number} 行`);
-    const person = week.rows[index];
+    const person = people[index];
     const values: [column: string, value: CellValue, kind?: string][] = [
       ['A', person?.college],
       ['B', person?.name],

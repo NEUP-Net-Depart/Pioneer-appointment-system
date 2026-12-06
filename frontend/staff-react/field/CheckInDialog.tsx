@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { IdentityLabel } from '../../../shared/staff-types.ts';
 import { StaffIdentity } from '../StaffIdentity';
 import { Modal, Scanner, api, time } from './ui';
 import { applyAttendance } from './attendance-state';
@@ -14,7 +15,7 @@ type Preview = {
   endsAt: string;
   type: string;
   memberName: string;
-  identities: { code: string; label: string }[];
+  identities: IdentityLabel[];
   availabilityReminder: { weekStart: string; needsAvailability: boolean };
 };
 

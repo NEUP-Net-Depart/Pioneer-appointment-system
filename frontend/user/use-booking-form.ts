@@ -6,6 +6,7 @@ import {
   STUDENT_FIELD_LIMITS,
   studentFieldErrors
 } from '../../shared/student-booking.ts';
+import { isProductSeriesForBrand } from '../../shared/product-series.ts';
 import { reveal, useLayoutMotion } from './motion';
 import { useCurrent } from './use-current';
 import type { BookingFields, FieldErrors, Step } from './types';
@@ -13,6 +14,7 @@ import type { BookingFields, FieldErrors, Step } from './types';
 const emptyFields: BookingFields = {
   deviceType: '',
   brand: '',
+  series: '',
   brandOther: '',
   deviceModel: '',
   issue: '',
@@ -48,6 +50,8 @@ function conditions(fields: BookingFields) {
 function normalize(fields: BookingFields): BookingFields {
   const show = conditions(fields);
   if (!show.brandOther) fields.brandOther = '';
+  const brand = fields.brand === 'other' ? fields.brandOther.trim() : fields.brand;
+  if (!isProductSeriesForBrand(brand, fields.series)) fields.series = '';
   if (!show.collegeOther) fields.collegeOther = '';
   if (!show.dellG15) delete fields.dellG15;
   if (!show.liquidMetal) delete fields.liquidMetal;

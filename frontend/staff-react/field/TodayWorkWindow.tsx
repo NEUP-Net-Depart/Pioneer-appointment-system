@@ -80,9 +80,7 @@ export function TodayWorkWindow({
       </div>
       <div className="work-window-meta">
         <div className="work-window-identities">
-          <StaffIdentity
-            identities={(data.identities ?? []).filter((identity) => identity.code !== 'staff')}
-          />
+          <StaffIdentity identities={data.identities} />
         </div>
         <div className="work-window-context">
           <time dateTime={data.businessDate}>{date}</time>

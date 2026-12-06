@@ -79,6 +79,12 @@ test('recent statistics include both date boundaries, exclude future dates, and 
     const afterMidnight = await service.summary({ range: '7' }, actor);
     assert.deepEqual(Object.keys(afterMidnight.daily), ['2026-10-31', '2026-11-05', '2026-11-06']);
     db.sqlite.prepare("UPDATE member_department_memberships SET effective_to=? WHERE id='current'").run(today);
+    const exchangeOnly = await service.summary({ range: '7' }, actor);
+    assert.deepEqual(exchangeOnly.technicians['20260001'].identity, { code: 'exchange', label: '交流维修' });
+    db.sqlite.prepare("UPDATE member_department_memberships SET effective_to=? WHERE id='exchange'").run(today);
+    const noIdentity = await service.summary({ range: '7' }, actor);
+    const { identity, started, completed } = noIdentity.technicians['20260001'];
+    assert.deepEqual({ identity, started, completed }, { identity: null, started: 3, completed: 3 });
     db.sqlite.prepare("INSERT INTO member_special_identities VALUES ('member-20260001','retired_elder',?,date('now','+8 hours','+1 year'))").run(instant.toISOString());
     const afterRetirement = await service.summary({ range: '7' }, actor);
     assert.deepEqual(afterRetirement.technicians['20260001'].identity, {

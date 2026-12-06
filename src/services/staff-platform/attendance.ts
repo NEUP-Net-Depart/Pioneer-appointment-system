@@ -634,11 +634,12 @@ export function attendanceDomain({
       (!query.departmentId || query.departmentId === target.departmentId) &&
       (!query.campusId || query.campusId === target.campusId) &&
       evaluate(context, 'attendance.export', target).allowed;
+    const facts = await repository.rosterMemberFacts(
+      [...homeCampuses.keys()],
+      start,
+      addDays(end, 3)
+    );
     for (let week = start; week <= end; week = addDays(week, 7)) {
-      const facts =
-        query.leadersOnce === '1'
-          ? await repository.rosterMemberFacts([...homeCampuses.keys()], week)
-          : [];
       rows.push(
         ...weeklyAttendanceRows({
           week,
@@ -649,8 +650,7 @@ export function attendanceDomain({
           paused,
           homeCampuses,
           canExport,
-          firstOnly: query.firstOnly === '1',
-          leadersOnce: query.leadersOnce === '1'
+          firstOnly: query.firstOnly === '1'
         })
       );
     }
@@ -672,7 +672,7 @@ export function attendanceDomain({
       rows,
       definition: {
         firstOnly: query.firstOnly === '1',
-        leadersOnce: query.leadersOnce === '1',
+        leadersOnce: true,
         unit: 'member_week',
         timezone: 'Asia/Shanghai'
       },
@@ -699,7 +699,7 @@ export function attendanceDomain({
           !Number.isFinite(Date.parse(input.occurredAt))))
     )
       fail(400, '补录人员或时间不正确');
-    const reason = inputString(input, 'reason', 500, true);
+    const reason = inputString(input, 'reason', 500, Boolean(input.recordId));
     if (input.requestId !== undefined && !requestId(input.requestId)) fail(400, '请求编号不正确');
     if (!input.eventId && !input.recordId) {
       const campusId = normalizeCampusId(input.campusId as string | undefined);
@@ -712,12 +712,8 @@ export function attendanceDomain({
       await requirePermission(actor, 'attendance.correct', { campusId, memberId: input.memberId });
       if ((await repository.serviceDay(input.businessDate, campusId))?.paused)
         fail(409, '该日期暂停服务，不能补录或修正考勤');
-      if (
-        !(await repository.schedulePeople(campusId)).some(
-          (person) => person.memberId === input.memberId
-        )
-      )
-        fail(409, '该成员不符合本校区的值班考勤补记条件');
+      if (!(await repository.attendanceCorrectionPeople(input.memberId)).length)
+        fail(409, '仅可为已激活且启用的人员补录考勤');
       const existing = await repository.dutyEvent(input.businessDate, campusId);
       const window = existing || dutyWindow(input.businessDate);
       if (
@@ -750,8 +746,7 @@ export function attendanceDomain({
       input.eventId.length > 128 ||
       typeof input.occurredAt !== 'string' ||
       !input.occurredAt ||
-      input.occurredAt.length > 80 ||
-      !input.reason
+      input.occurredAt.length > 80
     )
       fail(400, '补录签到字段不完整');
     const { memberId, eventId } = input;
@@ -830,15 +825,8 @@ export function attendanceDomain({
     )
       fail(403, '该成员不在此场次的可参加范围内');
     const dedupeKey = policy.getDedupeScope({ memberId: memberId, event });
-    const target = await repository.memberRow(memberId);
-    if (!target) fail(404, '成员不存在');
-    if (
-      target.status !== 'active' ||
-      !(await repository.schedulePeople(event.campusId)).some(
-        (person) => person.memberId === memberId
-      )
-    )
-      fail(409, '该成员不符合本校区的值班考勤补记条件');
+    const [target] = await repository.attendanceCorrectionPeople(memberId);
+    if (!target) fail(409, '仅可为已激活且启用的人员补录考勤');
     const receipt = {
       action: 'attendance.correct',
       id: requestId(input.requestId) || crypto.randomUUID(),
@@ -890,8 +878,8 @@ export function attendanceDomain({
         departmentName: primary?.departmentName || 'unknown',
         identitySnapshot: {
           name: target.name,
-          studentId: target.student_id || '',
-          memberId: target.id
+          studentId: target.studentId || '',
+          memberId: target.memberId
         },
         nonScheduled: !duties.some((item) => item.campusId === event.campusId),
         ...(defaultTime ? { timeBasis: 'duty_start' } : {})

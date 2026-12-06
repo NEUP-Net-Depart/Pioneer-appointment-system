@@ -1,4 +1,4 @@
-import type { StaffAccountDto, StaffRole, PositionCode } from '../../../shared/staff-types.ts';
+import type { StaffAccountDto, PositionCode } from '../../../shared/staff-types.ts';
 import type { MemberRow } from '../../db/records.ts';
 import type { MemberImportWrite } from '../../db/staff-platform/member-import.ts';
 import { isObject } from '../../../shared/api-types.ts';
@@ -384,7 +384,6 @@ export function memberImportDomain({
         plan.accountRole = invitation?.expected_role || 'technician';
         plan.invitationStatus =
           invitation?.status || (existing?.status === 'inactive' ? 'revoked' : 'open');
-        const roleLabel = (role: StaffRole) => roleLabels[role] || '工作人员';
         const binding = data.activationBindings.find(
           (binding) => binding.student_id === item.studentId
         );
@@ -415,9 +414,9 @@ export function memberImportDomain({
             'invitation',
             '激活资格',
             invitation
-              ? `${invitation.expected_name} · ${roleLabel(invitation.expected_role)} · ${JSON.parse(invitation.campuses).join('、')}`
+              ? `${invitation.expected_name} · ${roleLabels[invitation.expected_role]} · ${JSON.parse(invitation.campuses).join('、')}`
               : '未设置',
-            `${item.name} · ${roleLabel(plan.accountRole)} · ${campuses.join('、')}`
+            `${item.name} · ${roleLabels[plan.accountRole]} · ${campuses.join('、')}`
           );
         }
       } else if (

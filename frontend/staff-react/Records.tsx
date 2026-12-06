@@ -488,7 +488,7 @@ export function Records({ user }: { user: StaffProfileDto }) {
                     <td data-label="校区">{item.campus}</td>
                     <td data-label="设备">
                       <strong data-motion-value="text">
-                        {[item.brand, item.deviceModel || item.deviceType]
+                        {[item.brand, item.series, item.deviceModel || item.deviceType]
                           .filter(Boolean)
                           .join(' ')}
                       </strong>
@@ -592,16 +592,19 @@ function RecordStatusNavigation({
       const style = getComputedStyle(element);
       const available =
         element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const gap = parseFloat(getComputedStyle(measuring).columnGap);
       const widths = sizes.slice(0, items.length);
-      if (widths.reduce((total, width) => total + width, 0) <= available) {
+      const fullWidth =
+        widths.reduce((total, width) => total + width, 0) + gap * (widths.length - 1);
+      if (fullWidth <= available) {
         setVisibleCount(items.length);
         return;
       }
       let used = sizes.at(-1) ?? 0;
       let count = 0;
       for (const width of widths) {
-        if (used + width > available) break;
-        used += width;
+        if (used + gap + width > available) break;
+        used += gap + width;
         count++;
       }
       setVisibleCount(count);
@@ -617,13 +620,17 @@ function RecordStatusNavigation({
   const selectedLabel = items.find((item) => item.id === value)?.label;
   return (
     <div ref={container} className="records-status-navigation">
-      <div ref={measure} className="records-status-measure" aria-hidden="true">
+      <div
+        ref={measure}
+        className="workspace-filter-strip records-status-measure"
+        aria-hidden="true"
+      >
         {items.map((item) => (
           <span key={item.id}>{item.label}</span>
         ))}
         <span>{selectedLabel && selectedLabel.length > 2 ? selectedLabel : '其他'} ▾</span>
       </div>
-      <nav aria-label="预约处理状态" className="records-status-items">
+      <nav aria-label="预约处理状态" className="workspace-filter-strip">
         {items.slice(0, visibleCount).map((item) => (
           <button
             data-track="staff.records.status.select"

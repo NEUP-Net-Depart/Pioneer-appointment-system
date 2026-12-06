@@ -937,6 +937,51 @@
   color: var(--ink, #252d38);
   box-shadow: 0 1px 4px #18222e14;
 }
+.workspace-filter-strip {
+  --filter-min-width: 4.5rem;
+  --filter-padding: 16px;
+  --filter-font-size: 14px;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  gap: 8px;
+}
+#staff-react-root .workspace-filter-strip > :is(button, span) {
+  flex-shrink: 0;
+  min-width: var(--filter-min-width);
+  padding-inline: var(--filter-padding);
+  font-size: var(--filter-font-size);
+  font-weight: 600;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+#staff-react-root .workspace-filter-strip > button {
+  min-height: 48px;
+  padding-block: 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--muted);
+  line-height: 1.5;
+}
+#staff-react-root .workspace-filter-strip > button:is(:hover, [aria-pressed='true']) {
+  color: var(--ink);
+}
+#staff-react-root .workspace-filter-strip > button[aria-pressed='true'] {
+  border-bottom-color: var(--ink);
+}
+#staff-react-root .workspace-filter-strip > button:focus-visible {
+  outline-offset: -3px;
+}
+@media (max-width: 900px) {
+  .workspace-filter-strip {
+    --filter-min-width: 2.75rem;
+    --filter-padding: 9px;
+    --filter-font-size: 13px;
+  }
+}
 @media (max-width: 767px) {
   .workspace-panel-toolbar {
     align-items: flex-start;

@@ -7,13 +7,21 @@ import { useRepairTool, useRepairTools } from './RepairTools';
 import { Select } from './SelectionControls';
 import {
   ANSWERS,
+  BRANDS,
   STUDENT_DEVICE_TYPES,
   FAULT_TYPES,
   bookingDeviceQuestions
 } from '../../shared/student-booking.ts';
+import { productSeriesForBrand } from '../../shared/product-series.ts';
+
+function brandChoice(brand: string) {
+  if (BRANDS.some((option) => option.value === brand)) return brand;
+  return brand ? 'other' : '';
+}
 
 const fields = {
   brand: '品牌',
+  series: '产品系列',
   deviceModel: '设备型号',
   deviceType: '设备类型',
   serial: '设备序列号',
@@ -57,6 +65,7 @@ const fieldGroups = [
     keys: [
       'deviceType',
       'brand',
+      'series',
       'deviceModel',
       'warranty',
       'liquidMetal',
@@ -93,12 +102,14 @@ export function RepairInformation({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const [baseline, setBaseline] = useState(values);
+  const [selectedBrand, setSelectedBrand] = useState(() => brandChoice(values.brand));
   const tool = useRepairTool('information', {
     dirty: Object.keys(fields).some((key) => values[key] !== baseline[key]),
     busy,
     save,
     discard: () => {
       setValues(baseline);
+      setSelectedBrand(brandChoice(baseline.brand));
       setError('');
     }
   });
@@ -107,12 +118,14 @@ export function RepairInformation({
     values.deviceType === '笔记本电脑' ? '笔记本' : values.deviceType,
     values.brand
   );
+  const seriesOptions = productSeriesForBrand(values.brand);
   function changeField(key: string, value: string) {
     const next = { ...values, [key]: value };
     if (key === 'deviceType' || key === 'brand') {
       const applicable = bookingDeviceQuestions(next.deviceType, next.brand);
       if (!applicable.liquidMetal) next.liquidMetal = '';
       if (!applicable.dellG15) next.dellG15 = '';
+      if (!productSeriesForBrand(next.brand).includes(next.series)) next.series = '';
     }
     setValues(next);
   }
@@ -175,17 +188,23 @@ export function RepairInformation({
                       (key) =>
                         (key !== 'note' || !!item.original) &&
                         (key !== 'liquidMetal' || questions.liquidMetal) &&
-                        (key !== 'dellG15' || questions.dellG15)
+                        (key !== 'dellG15' || questions.dellG15) &&
+                        (key !== 'series' || seriesOptions.length > 0)
+                    )
+                    .flatMap((key) =>
+                      key === 'brand' && selectedBrand === 'other' ? [key, 'otherBrand'] : [key]
                     )
                     .map((key) => [
                       key,
-                      key === 'contactValue'
-                        ? values.contactType === 'qq'
-                          ? 'QQ 账号'
-                          : values.contactType === 'wechat'
-                            ? '微信账号'
-                            : fields[key as keyof typeof fields]
-                        : fields[key as keyof typeof fields]
+                      key === 'otherBrand'
+                        ? '其他品牌完整名称'
+                        : key === 'contactValue'
+                          ? values.contactType === 'qq'
+                            ? 'QQ 账号'
+                            : values.contactType === 'wechat'
+                              ? '微信账号'
+                              : fields[key as keyof typeof fields]
+                          : fields[key as keyof typeof fields]
                     ])
                     .map(([key, label]) => (
                       <label
@@ -197,7 +216,53 @@ export function RepairInformation({
                         }
                       >
                         {label}
-                        {fieldOptions[key] ? (
+                        {key === 'brand' ? (
+                          <Select
+                            data-track="staff.repairdetails.input.4"
+                            required
+                            disabled={busy}
+                            value={selectedBrand}
+                            onChange={(event) => {
+                              const choice = event.target.value;
+                              setSelectedBrand(choice);
+                              changeField('brand', choice === 'other' ? '' : choice);
+                            }}
+                          >
+                            <option value="">请选择品牌</option>
+                            {BRANDS.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                            <option value="other">其它</option>
+                          </Select>
+                        ) : key === 'otherBrand' ? (
+                          <input
+                            data-track="staff.repairdetails.input.4"
+                            maxLength={80}
+                            required
+                            disabled={busy}
+                            value={values.brand}
+                            onChange={(event) => changeField('brand', event.target.value)}
+                          />
+                        ) : key === 'series' ? (
+                          <Select
+                            data-track="staff.repairdetails.input.4"
+                            disabled={busy}
+                            value={values[key]}
+                            onChange={(event) => changeField(key, event.target.value)}
+                          >
+                            <option value="">未填写</option>
+                            {!seriesOptions.includes(values[key]) && values[key] && (
+                              <option value={values[key]}>{values[key]}</option>
+                            )}
+                            {seriesOptions.map((option) => (
+                              <option key={option} value={option}>
+                                {option}
+                              </option>
+                            ))}
+                          </Select>
+                        ) : fieldOptions[key] ? (
                           <Select
                             data-track="staff.repairdetails.input.4"
                             value={values[key]}
@@ -284,6 +349,7 @@ const historyFields = {
   repairNote: '处理说明',
   assignedTo: '主修账号',
   brand: '品牌',
+  series: '产品系列',
   deviceModel: '型号',
   deviceType: '设备类型',
   serial: '设备序列号',

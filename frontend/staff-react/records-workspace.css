@@ -29,52 +29,13 @@
   border-bottom: 0;
   padding-inline: 20px;
 }
-.records-status-items {
-  display: flex;
-  min-width: 0;
-}
 .records-status-measure {
   position: absolute;
   visibility: hidden;
   pointer-events: none;
-  display: flex;
   width: max-content;
   height: 0;
   overflow: hidden;
-}
-#staff-react-root .records-status-navigation button,
-.records-status-measure > span {
-  font-size: 14px;
-  font-weight: 600;
-}
-.records-status-measure > span {
-  padding-inline: 16px;
-  white-space: nowrap;
-}
-#staff-react-root .records-status-navigation .workspace-section-nav {
-  display: flex;
-  flex: 0 0 auto;
-  border: 0;
-  margin: 0;
-  padding: 0;
-  gap: 4px;
-  background: transparent;
-}
-#staff-react-root .records-status-navigation button {
-  flex-shrink: 0;
-  min-height: 48px;
-  padding: 10px 16px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  box-shadow: none;
-  background: transparent;
-  color: var(--muted);
-  white-space: nowrap;
-}
-#staff-react-root .records-status-navigation button[aria-pressed='true'] {
-  color: var(--ink);
-  border-bottom-color: var(--ink);
 }
 .records-active-filters {
   display: flex;
@@ -315,14 +276,6 @@
   }
   #staff-react-root .records-workspace .records-result-tools {
     padding-inline: 16px;
-  }
-  #staff-react-root .records-status-navigation button {
-    padding-inline: 9px;
-    font-size: 13px;
-  }
-  .records-status-measure > span {
-    padding-inline: 9px;
-    font-size: 13px;
   }
 }
 @media (max-width: 900px) {

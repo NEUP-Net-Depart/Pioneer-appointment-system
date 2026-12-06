@@ -84,21 +84,20 @@ export function calculateVolunteerReport({
     const row = ensure(week, campusId, record.memberId, record);
     row.dates.add(record.businessDate);
   }
-  if (settings.mergeLeaders)
-    for (const week of weeks) {
-      for (const fact of facts) {
-        const campusId = volunteerCampus(members.get(fact.memberId)?.homeCampusId);
-        if (!campusId) continue;
-        for (let offset = 0; offset < 4; offset++) {
-          const date = addDays(week, offset);
-          if (date > today || pausedKeys.has(`${date}:${campusId}`)) continue;
-          const department = volunteerLeaderOn(fact, date, campusId);
-          if (!department || !canRead(campusId, fact.memberId, department.departmentId, query.campusId)) continue;
-          ensure(week, campusId, fact.memberId, null, department).leader = true;
-          break;
-        }
+  for (const week of weeks) {
+    for (const fact of facts) {
+      const campusId = volunteerCampus(members.get(fact.memberId)?.homeCampusId);
+      if (!campusId) continue;
+      for (let offset = 0; offset < 4; offset++) {
+        const date = addDays(week, offset);
+        if (date > today || pausedKeys.has(`${date}:${campusId}`)) continue;
+        const department = volunteerLeaderOn(fact, date, campusId);
+        if (!department || !canRead(campusId, fact.memberId, department.departmentId, query.campusId)) continue;
+        ensure(week, campusId, fact.memberId, null, department).leader = true;
+        break;
       }
     }
+  }
   return {
     month,
     settings,

@@ -1,8 +1,7 @@
 import type { IdentityLabel } from '../../shared/staff-types.ts';
 
-export type Identity = IdentityLabel;
-export function StaffIdentity({ identities = [] }: { identities?: Identity[] }) {
-  return identities.length ? (
+export function StaffIdentity({ identities = [] }: { identities?: IdentityLabel[] }) {
+  return (
     <span className="staff-identities">
       {identities.map((identity) => (
         <span
@@ -14,6 +13,11 @@ export function StaffIdentity({ identities = [] }: { identities?: Identity[] }) 
           <span data-motion-value="text">{identity.label}</span>
         </span>
       ))}
+      {!identities.length && (
+        <span className="staff-identity-empty" data-motion-value="text">
+          无有效身份
+        </span>
+      )}
     </span>
-  ) : null;
+  );
 }

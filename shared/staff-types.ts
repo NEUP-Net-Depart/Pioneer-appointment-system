@@ -11,7 +11,7 @@ export type AssignmentType = 'primary' | AdditionalMembership;
 export type PermissionDecisions = Readonly<Partial<Record<string, boolean>>>;
 
 export interface IdentityLabel {
-  code: string;
+  code: PositionCode | AdditionalMembership | 'retired_elder' | 'superadmin';
   label: string;
 }
 
@@ -81,7 +81,7 @@ export interface AttendanceIdentitySnapshot {
   memberId?: string;
   name?: string;
   studentId?: string;
-  identities?: IdentityLabel[];
+  identities?: { code: string; label: string }[];
 }
 
 export interface AttendanceReportSettings {

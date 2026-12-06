@@ -12,6 +12,9 @@ import { formatInstant } from '../../../shared/time.ts';
 import { DataValue } from '../DataValue';
 import { warrantyServiceCenterUrl } from '../../../shared/warranty.ts';
 import { RepairToolsProvider, useRepairTools } from '../RepairTools';
+import { Select } from '../SelectionControls';
+import { BRANDS } from '../../../shared/student-booking.ts';
+import { productSeriesForBrand } from '../../../shared/product-series.ts';
 
 function RepairOrder({
   id,
@@ -36,6 +39,10 @@ function RepairOrder({
   }, []);
   const checkingPhotos = Object.values(photoChecks).some(Boolean);
   const activeBrand = item ? (!item.receivedAt && r.verification.brand.trim()) || item.brand : '';
+  const verificationBrand = BRANDS.some((option) => option.value === r.verification.brand)
+    ? r.verification.brand
+    : 'other';
+  const verificationSeriesOptions = productSeriesForBrand(r.verification.brand);
   const serviceCenterUrl = warrantyServiceCenterUrl(activeBrand);
   return (
     <Modal
@@ -50,7 +57,11 @@ function RepairOrder({
         <div className="repair-summary-heading">
           <h3>
             <DataValue label="设备信息">
-              {item ? `${item.brand} ${item.deviceModel || item.deviceType}` : undefined}
+              {item
+                ? [item.brand, item.series, item.deviceModel || item.deviceType]
+                    .filter(Boolean)
+                    .join(' ')
+                : undefined}
             </DataValue>
           </h3>
           {item ? (
@@ -313,14 +324,69 @@ function RepairOrder({
                   <div className="field-form-grid">
                     <label>
                       品牌
-                      <input
-                        data-track="staff.field.repair.input.3"
-                        maxLength={80}
-                        value={r.verification.brand}
-                        onChange={(e) =>
-                          r.setVerification({ ...r.verification, brand: e.target.value })
+                      <Select
+                        data-track="staff.field.repair.brand"
+                        value={verificationBrand}
+                        onChange={(event) => {
+                          const brand = event.target.value === 'other' ? '' : event.target.value;
+                          r.setVerification({
+                            ...r.verification,
+                            brand,
+                            series: productSeriesForBrand(brand).includes(r.verification.series)
+                              ? r.verification.series
+                              : ''
+                          });
+                        }}
+                      >
+                        <option value="">请选择品牌</option>
+                        {BRANDS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                        <option value="other">其它</option>
+                      </Select>
+                      {verificationBrand === 'other' && (
+                        <>
+                          <span className="repair-subfield-label">其他品牌完整名称</span>
+                          <input
+                            data-track="staff.field.repair.other-brand"
+                            maxLength={80}
+                            value={r.verification.brand}
+                            onChange={(event) => {
+                              const brand = event.target.value;
+                              r.setVerification({
+                                ...r.verification,
+                                brand,
+                                series: productSeriesForBrand(brand).includes(r.verification.series)
+                                  ? r.verification.series
+                                  : ''
+                              });
+                            }}
+                          />
+                        </>
+                      )}
+                    </label>
+                    <label>
+                      产品系列
+                      <Select
+                        data-track="staff.field.repair.series"
+                        value={r.verification.series}
+                        onChange={(event) =>
+                          r.setVerification({ ...r.verification, series: event.target.value })
                         }
-                      />
+                      >
+                        <option value="">未填写</option>
+                        {!verificationSeriesOptions.includes(r.verification.series) &&
+                          r.verification.series && (
+                            <option value={r.verification.series}>{r.verification.series}</option>
+                          )}
+                        {verificationSeriesOptions.map((option) => (
+                          <option key={option} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                      </Select>
                     </label>
                     <label>
                       型号（未知可留空）
@@ -343,6 +409,7 @@ function RepairOrder({
                     r.setVerification({
                       ...r.verification,
                       brand: values.brand.trim(),
+                      series: values.series.trim(),
                       model: values.deviceModel.trim(),
                       warranty: values.warranty,
                       liquidMetal: values.liquidMetal

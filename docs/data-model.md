@@ -8,7 +8,7 @@
 | staff_campus_grants / staff_access_campuses | 配置校区及任职产生的全校范围 |
 | roles / role_grants / member_roles | 剩余系统配置权限，不含独立维修资格包 |
 | staff_whitelist / whitelist_campus_grants / activation_requests | 登录邀请和账号激活核验 |
-| appointments | 预约及工单、接收事实、当前主修、结果、待传经办人、直接返修关系 |
+| appointments | 预约及工单、接收事实、当前主修、结果、待传经办人、直接返修关系；设备品牌、产品系列和型号快照 |
 | repair_intake_records / appointment_corrections / credential_recoveries | 原始核验、修改及旧版访问审计 |
 | weekday_slot_capacities / booking_day_slots / booking_requests | 线上容量模板、实际日期容量、创建幂等回执 |
 | booking_settings / booking_notices / service_locations / service_location_changes | 放号、公告与确认版本、地点快照和变更 |
