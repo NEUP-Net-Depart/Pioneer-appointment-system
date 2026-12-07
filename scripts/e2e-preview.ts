@@ -21,7 +21,9 @@ const remove = (dir: string) => rm(dir, { recursive: true, force: true, maxRetri
 
 // Prepare a closed database once. Tests copy this state before starting their own
 // Worker, so cookies, rate limits, rosters and attachments never cross test cases.
-export async function preparePreview({ serve = false } = {}) {
+export async function preparePreview({ serve = false, profile }: {
+  serve?: boolean; profile?: { time: string; seed: string; profiler: string };
+} = {}) {
   const dir = temporaryDirectory();
   const rootPassword = serve ? STAFF_PASSWORD : randomBytes(24).toString('base64url');
   try {
@@ -37,16 +39,32 @@ export async function preparePreview({ serve = false } = {}) {
       });
     if (!serve) {
       const clock = `const RealDate = Date; globalThis.Date = class extends RealDate {
-        constructor(...args) { super(...(args.length ? args : [${Date.parse(WORKFLOW_TIME)}])); }
-        static now() { return ${Date.parse(WORKFLOW_TIME)}; }
+        constructor(...args) { super(...(args.length ? args : [${Date.parse(profile?.time ?? WORKFLOW_TIME)}])); }
+        static now() { return ${Date.parse(profile?.time ?? WORKFLOW_TIME)}; }
       };`;
       const entry = resolve(dir, 'functions/api/[[path]].ts');
       await writeFile(resolve(dir, 'functions/e2e-clock.js'), clock);
-      await writeFile(entry, "import '../e2e-clock.js';\n" + (await readFile(entry, 'utf8')));
+      let source = await readFile(entry, 'utf8');
+      if (profile) {
+        if (!source.includes('export const onRequest:')) throw new Error('Unsupported Pages API entry for profiling');
+        await cp(profile.profiler, resolve(dir, 'functions/e2e-sql-profile.ts'));
+        source = `import { sqlProfiler } from '../e2e-sql-profile.ts';
+${source.replace('export const onRequest:', 'const application:')}
+export const onRequest: typeof application = async (context) => {
+  const profiler = sqlProfiler(context.env.DB);
+  const response = await application({ ...context, env: { ...context.env, DB: profiler.db } });
+  const headers = new Headers(response.headers);
+  headers.delete('X-Pioneer-Local-Profile');
+  try { headers.set('X-Pioneer-Local-Profile', JSON.stringify(profiler.snapshot())); }
+  catch { /* Missing metadata must reach the benchmark as a failure. */ }
+  return new Response(response.body, { status: response.status, headers });
+};`;
+      }
+      await writeFile(entry, "import '../e2e-clock.js';\n" + source);
     }
     const cfg = await config();
     const bindings = {
-      vars: { ...cfg.env.preview.vars },
+      vars: profile ? { TELEMETRY_ENABLED: 'false' } : { ...cfg.env.preview.vars },
       d1_databases: [
         {
           binding: 'DB',
@@ -82,12 +100,12 @@ export async function preparePreview({ serve = false } = {}) {
     };
     const state = resolve(dir, 'state'),
       sql = resolve(dir, 'seed.sql');
-    const instant = serve ? new Date() : new Date(WORKFLOW_TIME);
+    const instant = serve ? new Date() : new Date(profile?.time ?? WORKFLOW_TIME);
     command(['d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', state]);
     await writeFile(
       sql,
       `INSERT INTO staff_accounts(account,name,role,home_campus,protected,password_hash,created_at) VALUES ('root001','预览负责人','superadmin','南湖',1,'${hashPassword(rootPassword)}','${instant.toISOString()}'); INSERT INTO staff_campus_grants VALUES ('root001','南湖'),('root001','浑南'); INSERT INTO member_department_memberships(id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at) VALUES('test-root-hardware','member-root001','dept-hardware','member','primary',1,'2026-01-01','${instant.toISOString()}');\n` +
-        workflowSeed(dateKey(instant)),
+        workflowSeed(dateKey(instant)) + '\n' + (profile?.seed ?? ''),
       { mode: 0o600 }
     );
     command(['d1', 'execute', 'DB', '--local', '--persist-to', state, '--file', sql]);

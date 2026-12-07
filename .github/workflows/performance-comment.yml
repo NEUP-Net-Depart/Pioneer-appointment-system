@@ -1,0 +1,32 @@
+name: Pioneer performance comment
+on:
+  workflow_run:
+    workflows: [Pioneer performance benchmark]
+    types: [completed]
+  schedule:
+    - cron: '23 */4 * * *'
+permissions:
+  actions: read
+  contents: read
+  pull-requests: write
+# All writes, including the stale report sweep, share a queue across PRs.
+concurrency:
+  group: pioneer-performance-comments
+  queue: max
+jobs:
+  report:
+    if: github.event_name == 'schedule' || (github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.conclusion != 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Validate GitHub identity and update the benchmark comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publish-performance.ts
