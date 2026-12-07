@@ -4,8 +4,8 @@ import type { CommandRecord, SqlGuard, MemberRow } from '../records.ts';
 import type { DutyAssignmentRow, MembershipRow, StaffDutyAssignment } from './shared.ts';
 import type { CommandRepository } from './commands.ts';
 import type { Database } from '../../platform/environment.ts';
-import { addDays, dateKey } from '../../platform/time.ts';
-import { dutyWindow } from '../../../shared/duty.ts';
+import { addDays } from '../../platform/time.ts';
+import { dutyWindow, firstCoverableDutyDate } from '../../../shared/duty.ts';
 import { leadershipPositions } from '../../../shared/staff-organization.ts';
 import { rows, assignment, membership } from './shared.ts';
 import { parseJson } from '../../platform/contracts.ts';
@@ -396,7 +396,7 @@ export function scheduleRepository({
     note: string,
     record: CommandRecord & { result: { id: string } }
   ) {
-    const today = dateKey();
+    const firstCoverableDate = firstCoverableDutyDate();
     const recipient = coverRecipientGuard({
       member: '?',
       campus: 'a.campus_id',
@@ -405,21 +405,21 @@ export function scheduleRepository({
     });
     return write(
       record,
-      `EXISTS(SELECT 1 FROM duty_assignments a WHERE a.id=? AND a.revision=? AND a.member_id=? AND a.active=1 AND a.business_date>? AND NOT ${pausedShift('a')} AND ${recipient})
+      `EXISTS(SELECT 1 FROM duty_assignments a WHERE a.id=? AND a.revision=? AND a.member_id=? AND a.active=1 AND a.business_date>=? AND NOT ${pausedShift('a')} AND ${recipient})
     AND NOT EXISTS(SELECT 1 FROM roster_covers r JOIN duty_assignments a ON a.id=r.assignment_id
-      WHERE (r.assignment_id=? OR r.exchange_assignment_id=?) AND r.status='pending' AND a.active=1 AND a.business_date>?
-      AND (r.exchange_assignment_id IS NULL OR EXISTS(SELECT 1 FROM duty_assignments other WHERE other.id=r.exchange_assignment_id AND other.active=1 AND other.business_date>? AND NOT ${pausedShift('other')})))`,
+      WHERE (r.assignment_id=? OR r.exchange_assignment_id=?) AND r.status='pending' AND a.active=1 AND a.business_date>=?
+      AND (r.exchange_assignment_id IS NULL OR EXISTS(SELECT 1 FROM duty_assignments other WHERE other.id=r.exchange_assignment_id AND other.active=1 AND other.business_date>=? AND NOT ${pausedShift('other')})))`,
       [
         item.id,
         item.revision,
         item.memberId,
-        today,
+        firstCoverableDate,
         toMemberId,
         JSON.stringify(leadershipPositions),
         item.id,
         item.id,
-        today,
-        today
+        firstCoverableDate,
+        firstCoverableDate
       ],
       (gate, marker) => [
         db
@@ -454,7 +454,7 @@ export function scheduleRepository({
       type: "json_extract(n.value,'$.dutyType')"
     });
     const guard = `EXISTS(SELECT 1 FROM roster_covers WHERE id=? AND revision=? AND status='pending')
-      AND NOT EXISTS(SELECT 1 FROM json_each(?) n WHERE json_extract(n.value,'$.businessDate')<=? OR NOT EXISTS(SELECT 1 FROM duty_assignments a WHERE a.id=json_extract(n.value,'$.id') AND a.revision=json_extract(n.value,'$.revision') AND a.active=1 AND NOT ${pausedShift('a')}))
+      AND NOT EXISTS(SELECT 1 FROM json_each(?) n WHERE json_extract(n.value,'$.businessDate')<? OR NOT EXISTS(SELECT 1 FROM duty_assignments a WHERE a.id=json_extract(n.value,'$.id') AND a.revision=json_extract(n.value,'$.revision') AND a.active=1 AND NOT ${pausedShift('a')}))
       AND NOT EXISTS(SELECT 1 FROM json_each(?) n WHERE NOT ${recipient})
       AND NOT EXISTS(SELECT 1 FROM json_each(?) n JOIN duty_assignments a ON a.member_id=json_extract(n.value,'$.memberId') AND a.active=1 AND NOT ${pausedShift('a')} AND a.id NOT IN (SELECT value FROM json_each(?))
         AND a.business_date=json_extract(n.value,'$.businessDate') AND a.start_at<json_extract(n.value,'$.endAt') AND json_extract(n.value,'$.startAt')<a.end_at)`;
@@ -465,7 +465,7 @@ export function scheduleRepository({
         cover.id,
         cover.revision,
         json,
-        dateKey(),
+        firstCoverableDutyDate(),
         json,
         JSON.stringify(leadershipPositions),
         json,
@@ -500,14 +500,15 @@ export function scheduleRepository({
     );
   }
   async function pendingCoverInvitations(memberId: string) {
+    const firstCoverableDate = firstCoverableDutyDate();
     const count = (
       await db
         .prepare(
           `SELECT COUNT(*) n FROM roster_covers r JOIN duty_assignments a ON a.id=r.assignment_id
-          WHERE r.to_member_id=? AND r.status='pending' AND a.active=1 AND a.business_date>? AND NOT ${pausedShift('a')}
-          AND (r.exchange_assignment_id IS NULL OR EXISTS(SELECT 1 FROM duty_assignments other WHERE other.id=r.exchange_assignment_id AND other.active=1 AND other.business_date>? AND NOT ${pausedShift('other')}))`
+          WHERE r.to_member_id=? AND r.status='pending' AND a.active=1 AND a.business_date>=? AND NOT ${pausedShift('a')}
+          AND (r.exchange_assignment_id IS NULL OR EXISTS(SELECT 1 FROM duty_assignments other WHERE other.id=r.exchange_assignment_id AND other.active=1 AND other.business_date>=? AND NOT ${pausedShift('other')}))`
         )
-        .bind(memberId, dateKey(), dateKey())
+        .bind(memberId, firstCoverableDate, firstCoverableDate)
         .first<{ n: number }>()
     )?.n;
     return count ?? 0;

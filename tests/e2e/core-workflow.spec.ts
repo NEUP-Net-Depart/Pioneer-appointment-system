@@ -441,17 +441,18 @@ test('member availability produces a published shift visible after reloading', {
   await expect(personal.getByRole('article').filter({ hasText: nextWeek })).toContainText('维修');
 });
 
-test('a member invites a replacement and the recipient confirms without manager approval', async ({
+test('a member invites a replacement on the day of duty and the recipient confirms without manager approval', async ({
   page,
   context
 }) => {
   await loginStaff(page);
-  await publishDuty(page, { weekStart: nextWeek });
+  const dutyDate = dateKey(new Date(WORKFLOW_TIME));
+  await publishDuty(page, { weekStart: thisWeek, businessDate: dutyDate });
   const worker = await context.newPage();
   await loginStaff(worker, '20261003');
   const personal = await dutyPage(worker, '我的值班');
-  await personal.getByRole('textbox', { name: '所在周', exact: true }).fill(nextWeek);
-  const shift = personal.getByRole('article').filter({ hasText: nextWeek });
+  await personal.getByRole('textbox', { name: '所在周', exact: true }).fill(thisWeek);
+  const shift = personal.getByRole('article').filter({ hasText: dutyDate });
   await expect(personal.getByRole('button', { name: /请假/ })).toHaveCount(0);
   await shift.getByRole('button', { name: '邀请接替', exact: true }).click();
   await chooseOption(
@@ -462,12 +463,12 @@ test('a member invites a replacement and the recipient confirms without manager 
   await shift.getByRole('button', { name: '发送接替邀请', exact: true }).click();
   await expect(personal.getByText('待对方确认', { exact: false })).toBeVisible();
   const recipient = await dutyPage(page, '我的值班');
-  await recipient.getByRole('textbox', { name: '所在周', exact: true }).fill(nextWeek);
+  await recipient.getByRole('textbox', { name: '所在周', exact: true }).fill(thisWeek);
   await recipient.getByRole('button', { name: '确认接替', exact: true }).click();
   await expect(
     recipient
       .getByRole('article')
-      .filter({ hasText: nextWeek })
+      .filter({ hasText: dutyDate })
       .filter({ hasText: '周宁 → 预览负责人' })
   ).toContainText('已接替');
 });
