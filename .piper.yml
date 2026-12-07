@@ -20,46 +20,113 @@ welcome:
   image: /assets/neurobounce.gif
   guide: https://github.com/NEUP-Net-Depart/Pioneer-appointment-system/issues/39
 
-labels:
-  - name: bug
-    titlePrefixes: ['fix:', 'fix(']
-    branches: ['fix/**', 'fix-*']
-  - name: enhancement
-    titlePrefixes: ['feat:', 'feat(']
-    branches: ['feat/**', 'feat-*']
-  - name: documentation
-    files: ['docs/**', '**/*.md']
-  - name: area/frontend
-    files:
-      - 'frontend/**'
-      - 'public/**'
-      - 'warranty-verifier/**'
-  - name: area/backend
-    files:
-      - 'src/**'
-      - 'functions/**'
-  - name: area/shared
-    files: ['shared/**']
-  - name: area/tests
-    files: ['tests/**']
-  - name: area/tooling
-    files:
-      - 'scripts/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'eslint.config.ts'
-  - name: area/ci
-    files: ['.github/**']
-    highRisk: true
-  - name: area/database
-    files: ['migrations/**', '**/migrations/**', 'database/staff-migrations/**']
-    highRisk: true
+title:
+  types: [feat, fix, refactor, perf, ci, docs, test, chore, sync]
 
 reviewers:
-  pool: [PeterPtroc]
-  count: 1
+  people:
+    - login: PeterPtroc
+      domains: ['*']
+    - login: RekaYOO
+      domains: [business]
+
+  # 每条路径使用第一个匹配的领域。
+  # 基础设施优先，未匹配的路径须由全局审查者覆盖。
+  domains:
+    - name: infrastructure
+      files:
+        - '.github/**'
+        - '.piper.yml'
+        - '.dev.vars.example'
+        - '.gitattributes'
+        - '.gitignore'
+        - '.prettierrc*'
+        - 'package.json'
+        - 'package-lock.json'
+        - 'eslint.config.*'
+        - 'playwright.config.*'
+        - 'tsconfig*.json'
+        - 'vite.config.*'
+        - 'wrangler.*'
+        - 'scripts/**'
+        - 'public/_headers'
+        - 'public/_routes.json'
+        - 'warranty-verifier/_headers'
+        - 'tests/tools/**'
+        - 'tests/deployment-readiness.test.*'
+        - 'tests/release*.test.*'
+        - 'docs/operations.md'
+        - 'docs/releases.md'
+        - 'docs/release-checks.sql'
+        - 'docs/observability/**'
+
+    - name: business
+      files:
+        - 'frontend/**'
+        - 'functions/**'
+        - 'public/**'
+        - 'shared/**'
+        - 'src/**'
+        - 'tests/**'
+        - 'warranty-verifier/**'
+        - 'docs/**'
+        - 'README.md'
+        - 'migrations/**'
+        - 'database/staff-migrations/**'
+        - 'database/migration-checksums.json'
+
+  autoAssign: true
   remindHours: 24
   rotateHours: 48
+
+collaboration:
+  managers: [PeterPtroc, RekaYOO]
+
+labels:
+  - name: bug
+    titleTypes: [fix]
+
+  - name: enhancement
+    titleTypes: [feat]
+
+  - name: refactor
+    titleTypes: [refactor]
+
+  - name: documentation
+    allFiles: ['**/*.md']
+
+  - name: infrastructure
+    files:
+      - '.github/**'
+      - '.piper.yml'
+      - '.dev.vars.example'
+      - '.gitattributes'
+      - '.gitignore'
+      - '.prettierrc*'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'eslint.config.*'
+      - 'playwright.config.*'
+      - 'tsconfig*.json'
+      - 'vite.config.*'
+      - 'wrangler.*'
+      - 'scripts/**'
+      - 'public/_headers'
+      - 'public/_routes.json'
+      - 'warranty-verifier/_headers'
+      - 'tests/tools/**'
+      - 'tests/deployment-readiness.test.*'
+      - 'tests/release*.test.*'
+      - 'docs/operations.md'
+      - 'docs/releases.md'
+      - 'docs/release-checks.sql'
+      - 'docs/observability/**'
+
+  - name: database
+    files:
+      - 'database/**'
+      - 'migrations/**'
+      - '**/migrations/**'
 
 merge:
   requiredChecks: [test]
@@ -68,14 +135,17 @@ merge:
   auto: false
   allowedBases: [dev]
   protectedBranches: [main]
+
   highRiskFiles:
     - '.github/**'
     - '.piper.yml'
     - 'migrations/**'
     - '**/migrations/**'
     - 'database/staff-migrations/**'
+    - 'database/migration-checksums.json'
     - '**/auth*'
     - '**/security*'
+
   highRiskLabels: [security, high-risk]
 
 backport:
