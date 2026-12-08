@@ -34,7 +34,7 @@ reviewers:
   # 基础设施优先，未匹配的路径须由全局审查者覆盖。
   domains:
     - name: infrastructure
-      files:
+      files: &infra_files
         - '.github/**'
         - '.piper.yml'
         - '.dev.vars.example'
@@ -75,6 +75,7 @@ reviewers:
         - 'database/staff-migrations/**'
         - 'database/migration-checksums.json'
 
+  supportingFiles: ['tests/**']
   autoAssign: true
   remindHours: 24
   rotateHours: 48
@@ -96,31 +97,7 @@ labels:
     allFiles: ['**/*.md']
 
   - name: infrastructure
-    files:
-      - '.github/**'
-      - '.piper.yml'
-      - '.dev.vars.example'
-      - '.gitattributes'
-      - '.gitignore'
-      - '.prettierrc*'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'eslint.config.*'
-      - 'playwright.config.*'
-      - 'tsconfig*.json'
-      - 'vite.config.*'
-      - 'wrangler.*'
-      - 'scripts/**'
-      - 'public/_headers'
-      - 'public/_routes.json'
-      - 'warranty-verifier/_headers'
-      - 'tests/tools/**'
-      - 'tests/deployment-readiness.test.*'
-      - 'tests/release*.test.*'
-      - 'docs/operations.md'
-      - 'docs/releases.md'
-      - 'docs/release-checks.sql'
-      - 'docs/observability/**'
+    files: *infra_files
 
   - name: database
     files:
