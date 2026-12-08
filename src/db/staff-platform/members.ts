@@ -50,7 +50,6 @@ interface MemberListRow extends MemberRow {
   role: StaffAccountDto['role'] | null;
   auth_version: number | null;
   primary_department: string | null;
-  access_campuses: string | null;
 }
 
 import { parseJson, SCHEMA_VERSION } from '../../platform/contracts.ts';
@@ -292,22 +291,30 @@ export function membersDomain({
       args.push(...filters.homeCampusIds);
     }
     if (filters.after) {
-      conditions.push('(m.name>? OR (m.name=? AND m.id>?))');
-      args.push(filters.after.name, filters.after.name, filters.after.memberId);
+      conditions.push('(m.name,m.id)>(?,?)');
+      args.push(filters.after.name, filters.after.memberId);
     }
-    const query = `SELECT ${memberColumns},sa.account,sa.role,sa.auth_version,
+    const query = `WITH page AS MATERIALIZED (
+      SELECT m.id FROM members m
+      ${
+        filters.status
+          ? `LEFT JOIN staff_accounts sa ON sa.member_id=m.id
+      LEFT JOIN staff_whitelist invitation ON invitation.student_id=m.student_id`
+          : ''
+      }
+      ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY m.name,m.id LIMIT 101
+    )
+      SELECT ${memberColumns},sa.account,sa.role,sa.auth_version,
       CASE WHEN invitation.status='open' THEN CASE WHEN EXISTS(SELECT 1 FROM activation_requests r WHERE r.student_id=invitation.student_id AND r.status='pending') THEN 'pending' ELSE 'awaiting' END ELSE invitation.status END AS activation_status,
-      ${campusArraySql('sa', "CASE campus WHEN '南湖' THEN 'campus-nanhu' ELSE 'campus-hunnan' END")} AS access_campuses,
       (SELECT GROUP_CONCAT(d.name,'、') FROM member_department_memberships mdm JOIN departments d ON d.id=mdm.department_id
        WHERE mdm.member_id=m.id AND mdm.is_primary=1 AND mdm.effective_from<=?
          AND (mdm.effective_to IS NULL OR ?<mdm.effective_to)) AS primary_department
-      FROM members m LEFT JOIN staff_accounts sa ON sa.account=(SELECT account FROM staff_accounts WHERE member_id=m.id ORDER BY account LIMIT 1)
-      LEFT JOIN staff_whitelist invitation ON invitation.student_id=m.student_id
-      ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY m.name,m.id LIMIT 101`;
+      FROM page JOIN members m ON m.id=page.id LEFT JOIN staff_accounts sa ON sa.member_id=m.id
+      LEFT JOIN staff_whitelist invitation ON invitation.student_id=m.student_id ORDER BY m.name,m.id`;
     const businessDate = filters.businessDate || dateKey();
     const result = await db
       .prepare(query)
-      .bind(businessDate, businessDate, ...args)
+      .bind(...args, businessDate, businessDate)
       .all<MemberListRow>();
     return rows(result).map((row) => ({
       memberId: row.id,
@@ -323,8 +330,6 @@ export function membersDomain({
       authVersion: row.auth_version || 0,
       primaryDepartment: row.primary_department || '',
       revision: row.revision,
-      accessCampusIds: parseJson<string[]>(row.access_campuses, []),
-      memberships: [],
       specialIdentities: parseJson<string[]>(row.special_identities, [])
     }));
   }

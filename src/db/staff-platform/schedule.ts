@@ -9,7 +9,7 @@ import { dutyWindow, firstCoverableDutyDate } from '../../../shared/duty.ts';
 import { leadershipPositions } from '../../../shared/staff-organization.ts';
 import { rows, assignment, membership } from './shared.ts';
 import { parseJson } from '../../platform/contracts.ts';
-import { activeRetiredElderSql } from '../staff-access.ts';
+import { activeRetiredElderSql, campusArraySql } from '../staff-access.ts';
 
 interface RosterWeekRow {
   id: string;
@@ -88,6 +88,7 @@ interface RosterMemberRow
   extends Pick<MemberRow, 'id' | 'name' | 'student_id' | 'status' | 'home_campus_id'> {
   enabled: number | null;
   role: StaffRole | null;
+  campuses: string;
 }
 
 interface RosterMemberFact {
@@ -516,24 +517,23 @@ export function scheduleRepository({
   async function rosterMemberFacts(
     memberIds: readonly string[],
     weekStart: string,
-    end = addDays(weekStart, 6)
+    end = addDays(weekStart, 6),
+    { includeCampuses = true }: { includeCampuses?: boolean } = {}
   ) {
     const facts = new Map<string, RosterMemberFact>();
+    const campuses = includeCampuses
+      ? `CASE WHEN m.status='active' AND sa.account IS NOT NULL THEN ${campusArraySql('sa')} ELSE '[]' END`
+      : "'[]'";
     for (let offset = 0; offset < memberIds.length; offset += 80) {
       const ids = memberIds.slice(offset, offset + 80),
         placeholders = ids.map(() => '?').join(',');
-      const [members, access, shifts, posts] = await db.batch([
+      const [members, shifts, posts] = await db.batch([
         db
           .prepare(
-            `SELECT m.id,m.name,m.student_id,m.status,m.home_campus_id,MAX(CASE WHEN sa.account IS NOT NULL THEN m.status='active' END) AS enabled,
-          (SELECT role FROM staff_accounts WHERE member_id=m.id ORDER BY account LIMIT 1) AS role
-          FROM members m LEFT JOIN staff_accounts sa ON sa.member_id=m.id WHERE m.id IN (${placeholders}) GROUP BY m.id`
-          )
-          .bind(...ids),
-        db
-          .prepare(
-            `SELECT DISTINCT sa.member_id,g.campus FROM staff_accounts sa JOIN staff_access_campuses g ON g.account=sa.account
-          JOIN members m ON m.id=sa.member_id WHERE sa.member_id IN (${placeholders}) AND m.status='active'`
+            `SELECT m.id,m.name,m.student_id,m.status,m.home_campus_id,
+          CASE WHEN sa.account IS NOT NULL THEN m.status='active' END AS enabled,
+          sa.role,${campuses} AS campuses
+          FROM members m LEFT JOIN staff_accounts sa ON sa.member_id=m.id WHERE m.id IN (${placeholders})`
           )
           .bind(...ids),
         db
@@ -558,13 +558,11 @@ export function scheduleRepository({
           active: row.status === 'active' && !!row.enabled,
           unactivatedHomeCampusId:
             row.status === 'active' && row.enabled === null ? row.home_campus_id : null,
-          campuses: [],
+          campuses: parseJson<string[]>(row.campuses, []),
           assignments: [],
           departmentNames: [],
           memberships: []
         });
-      for (const row of rows(access as D1Result<{ member_id: string; campus: string }>))
-        facts.get(row.member_id)?.campuses.push(row.campus);
       for (const row of rows(shifts as D1Result<DutyAssignmentRow>))
         facts.get(row.member_id)?.assignments.push(assignment(row));
       for (const row of rows(posts as D1Result<MembershipRow & { department_name: string }>)) {

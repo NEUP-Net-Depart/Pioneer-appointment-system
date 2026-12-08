@@ -309,7 +309,9 @@ export function attendanceReportingDomain({
         ...visibleAssignments.map((assignment) => assignment.memberId)
       ])
     ];
-    const facts = await repository.rosterMemberFacts(factIds, firstWeek, rangeEnd);
+    const facts = await repository.rosterMemberFacts(factIds, firstWeek, rangeEnd, {
+      includeCampuses: false
+    });
     const byMember = new Map(facts.map((fact) => [fact.memberId, fact]));
     const postsInRange = (id: string) =>
       (byMember.get(id)?.memberships || []).filter(

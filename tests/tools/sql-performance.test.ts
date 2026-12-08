@@ -11,11 +11,11 @@ import { signToken } from '../../src/lib/jwt.ts';
 import { unusedAttachments } from '../helpers/database.ts';
 import { present } from '../helpers/present.ts';
 import { sqlProfiler } from '../helpers/sql-profile.ts';
-import { applyMigrations, leader, migrationFiles, seedSqlProfile } from '../fixtures/sql-profile.ts';
+import { admin, applyMigrations, leader, migrationFiles, seedSqlProfile, target, technician } from '../fixtures/sql-profile.ts';
 
 const secret = 'isolated-sql-profile-secret-32-characters';
 
-test('personnel list pages bound D1 reads and isolate the pending queue from history', async (t) => {
+test('staff pages bound D1 reads and isolate reports and queues from unrelated history', async (t) => {
   const mf = new Miniflare({
     telemetry: { enabled: false },
     workers: [{
@@ -34,18 +34,22 @@ test('personnel list pages bound D1 reads and isolate the pending queue from his
   await applyMigrations(native, await migrationFiles());
   await seedSqlProfile(native, 'accounts');
   const token = signToken(present(await userRepository(native).find(leader)), secret);
-  async function sample(path: string) {
+  const adminToken = signToken(present(await userRepository(native).find(admin)), secret);
+  async function request(path: string, credential = token) {
     const profiler = sqlProfiler(native);
     const env = { DB: profiler.db, ATTACHMENTS: unusedAttachments, JWT_SECRET: secret,
       PII_ENCRYPTION_KEY: '00'.repeat(32), TELEMETRY_ENABLED: 'false' };
     const response = await handleRequest(new Request(`https://sql.test${path}`, {
-      headers: { authorization: `Bearer ${token}` }
+      headers: { authorization: `Bearer ${credential}` }
     }), env);
     const body = await response.text();
     assert.equal(response.status, 200, body);
+    return { body, rows: profiler.snapshot().rowsRead, bytes: Buffer.byteLength(body) };
+  }
+  async function sample(path: string) {
+    const { body, ...metrics } = await request(path);
     const page = JSON.parse(body) as { items: unknown[]; nextCursor: string | null };
-    return { items: page.items.length, next: page.nextCursor, rows: profiler.snapshot().rowsRead,
-      bytes: Buffer.byteLength(body) };
+    return { items: page.items.length, next: page.nextCursor, ...metrics };
   }
   async function seedApplications(first: number, last: number) {
     const numbers = `WITH RECURSIVE n(x) AS (SELECT CAST(? AS INTEGER) UNION ALL SELECT x+1 FROM n WHERE x<?)`;
@@ -84,6 +88,33 @@ test('personnel list pages bound D1 reads and isolate the pending queue from his
     t.diagnostic(`${path} ${page.rows} first-page rows, ${next.rows} second-page rows, ${page.bytes} first-page bytes`);
   }
   t.diagnostic(`${requests} ${after.rows} rows, ${after.bytes} bytes with 100 and 1000 applications`);
+
+  const directory = '/api/members';
+  const firstPage = await request(directory, adminToken);
+  const firstMembers = JSON.parse(firstPage.body) as { items: { memberId: string }[]; nextCursor: string };
+  const secondPage = await request(`${directory}?cursor=${encodeURIComponent(firstMembers.nextCursor)}`, adminToken);
+  const secondMembers = JSON.parse(secondPage.body) as typeof firstMembers;
+  assert.equal(firstMembers.items.length, 100);
+  assert.equal(secondMembers.items.length, 100);
+  assert.equal(new Set([...firstMembers.items, ...secondMembers.items].map(({ memberId }) => memberId)).size, 200);
+  assert.ok(firstPage.rows < 4000 && secondPage.rows < 4000);
+  t.diagnostic(`${directory} ${firstPage.rows} first-page rows, ${secondPage.rows} second-page rows`);
+
+  const source = JSON.stringify({ module: 'repairs', type: 'appointment', id: target });
+  await native.prepare(`INSERT INTO audit_events(id,actor_member_id,actor_account,action,source_ref,occurred_at)
+    VALUES('repair-start',?,?,'repairs.started',?,'2026-10-28T10:00:00Z')`)
+    .bind(`member-${technician}`, technician, source).run();
+  const matrix = '/api/attendance/matrix?month=2026-10';
+  const beforeNoise = await request(matrix, adminToken);
+  await native.prepare(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<5000)
+    INSERT INTO audit_events(id,actor_member_id,actor_account,action,source_ref,occurred_at)
+    SELECT 'audit-noise-'||x,?,?,'repairs.completed',?,'2026-10-28T11:00:00Z' FROM n`)
+    .bind(`member-${technician}`, technician, source).run();
+  assert.deepEqual(await request(matrix, adminToken), beforeNoise);
+  const report = JSON.parse(beforeNoise.body) as { rows: { memberId: string; campusId: string; workload: unknown }[] };
+  assert.deepEqual(new Set(report.rows.map(({ campusId }) => campusId)), new Set(['campus-nanhu', 'campus-hunnan']));
+  assert.deepEqual(report.rows.find(({ memberId, campusId }) => memberId === `member-${technician}` && campusId === 'campus-nanhu')?.workload, { monthly: 1, total: 1 });
+  t.diagnostic(`${matrix} ${beforeNoise.rows} rows regardless of unrelated repair events`);
 });
 
 test('SQL budgets, S/M scaling and the issue #144 negative controls', async () => {

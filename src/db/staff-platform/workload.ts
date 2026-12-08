@@ -7,8 +7,8 @@ function firstHandledSql(campus?: string) {
         handled AS MATERIALIZED (
           SELECT actor_member_id AS member_id,
             json_extract(source_ref,'$.id') AS appointment_id, occurred_at AS handled_at
-          FROM audit_events INDEXED BY idx_audit_events_actor_time
-          WHERE actor_member_id IN (SELECT member_id FROM requested)
+          FROM audit_events
+          WHERE actor_member_id IS NOT NULL AND actor_member_id IN (SELECT member_id FROM requested)
             AND action IN ('repairs.started','repairs.transferred')
             AND json_extract(source_ref,'$.module')='repairs'
             AND json_extract(source_ref,'$.type')='appointment'

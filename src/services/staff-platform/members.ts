@@ -5,7 +5,7 @@ import type { MemberReference } from './delegation.ts';
 
 type MemberPost = Awaited<ReturnType<StaffRepository['memberships']>>[number];
 type MemberListItem = Awaited<ReturnType<StaffRepository['listMembers']>>[number];
-type VisibleMember = Omit<MemberListItem, 'accessCampusIds' | 'memberships'> & {
+type VisibleMember = MemberListItem & {
   memberships: MemberPost[];
 };
 type MemberPatch = Parameters<StaffRepository['updateMember']>[1];
@@ -219,8 +219,7 @@ export function membersDomain({
           )
         )
           continue;
-        const { accessCampusIds: _accessCampusIds, ...visible } = item;
-        items.push({ ...visible, memberships });
+        items.push({ ...item, memberships });
         if (items.length === 101)
           return {
             items: withIdentities(items.slice(0, 100)),
