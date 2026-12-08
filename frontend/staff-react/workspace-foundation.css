@@ -1638,6 +1638,20 @@ fieldset.staffing-editor {
   font-size: 14px;
   font-weight: 500;
 }
+.workspace-campus-readonly {
+  gap: 0 24px;
+}
+.workspace-campus-readonly .workspace-check {
+  cursor: default;
+}
+.workspace-campus-readonly .workspace-check input:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.workspace-campus-readonly .workspace-check input:disabled:checked {
+  background-color: #777;
+  border-color: #777;
+}
 .member-role-binding {
   padding-block: 12px;
   border-bottom: 1px solid var(--line);
@@ -1677,11 +1691,15 @@ summary.member-role-heading {
   align-items: end;
   gap: 16px;
 }
-.member-import-file {
-  grid-column: 1 / -1;
+.member-import-defaults {
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
 }
-.member-import-form > button {
-  justify-self: start;
+.member-import-defaults p {
+  margin: 0;
+  color: var(--muted);
 }
 .roster-compose {
   display: grid;

@@ -7,7 +7,6 @@ export interface StaffAccountRow {
   member_status: StaffAccountDto['memberStatus'] | null;
   name: string;
   role: StaffAccountDto['role'];
-  status: StaffAccountDto['status'];
   home_campus: string;
   campuses: string | null;
   protected: 0 | 1;

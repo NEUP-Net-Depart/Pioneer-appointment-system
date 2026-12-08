@@ -914,7 +914,7 @@ test('default duty correction resolves shift time in the selected campus and pre
     { status: 409 }
   );
   db.sqlite
-    .prepare("UPDATE staff_accounts SET status='disabled' WHERE member_id=?")
+    .prepare("UPDATE members SET status='inactive' WHERE id=?")
     .run(office.memberId);
   assert.ok(!(await staff.attendanceDay(head, { campusId, businessDate: weekStart })).people.some(person => person.memberId === office.memberId));
   db.sqlite.prepare("INSERT INTO members(id,name,home_campus_id,created_at,updated_at) VALUES('pending-activation','未激活人员',?,?,?)").run(campusId, weekStart, weekStart);

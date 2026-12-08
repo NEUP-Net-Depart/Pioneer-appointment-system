@@ -380,9 +380,6 @@ export function AttendanceReports({
         <MemberEditor
           user={user}
           member={editingMember}
-          canManageRoles={
-            staffPermission(user, 'roles.manage') && editingMember.memberId !== user.memberId
-          }
           onClose={() => setEditingMember(null)}
           onSaved={refreshMemberReports}
         />

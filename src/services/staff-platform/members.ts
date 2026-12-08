@@ -23,19 +23,26 @@ type MembershipInput = MemberInput & {
 import type { StaffContext } from './context.ts';
 import type { StaffDomainDependencies } from './context.ts';
 import { fail, HttpError } from '../../lib/http.ts';
-import { dateKey, nowIso, validDate } from '../../platform/time.ts';
-import { nextYearDate } from '../../../shared/time.ts';
+import { dateKey, validDate } from '../../platform/time.ts';
+import { academicYear, nextYearDate } from '../../../shared/time.ts';
 import { publicResourceRef, SCHEMA_VERSION } from '../../platform/contracts.ts';
-import { memberPublic, periodsOverlap } from '../../modules/identity/public.ts';
+import { activeAt, memberPublic, periodsOverlap } from '../../modules/identity/public.ts';
+import { workspacePermissions } from '../../modules/authorization/workspace.ts';
 import { staffIdentities } from '../../../shared/staff-identities.ts';
 import { inputString, csvRows, tokenDigest } from './shared.ts';
-import { editableMember, delegableRole, memberReference } from './delegation.ts';
+import { editableMember, editableMemberState, memberReference } from './delegation.ts';
+import { canManageAccount } from '../permissions.ts';
 import { memberImportDomain } from './member-import.ts';
 import { positionsFor, globalLeadershipPositions } from '../../../shared/staff-organization.ts';
 import { NEU_COLLEGES } from '../../../shared/neu-colleges.ts';
 import { dutyCampusNames } from '../../../shared/duty.ts';
 
-export function membersDomain({ repository, contextFor, evaluate }: StaffDomainDependencies) {
+export function membersDomain({
+  repository,
+  platform,
+  contextFor,
+  evaluate
+}: StaffDomainDependencies) {
   const { importMembers, createMember } = memberImportDomain({ repository, contextFor, evaluate });
   function memberTarget(
     member: MemberReference,
@@ -155,7 +162,20 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
   ) {
     const context = await contextFor(actor);
     if (!context.permissions['members.manage']) fail(403, '缺少权限：members.manage');
-    if (filters.status && !['active', 'inactive'].includes(filters.status))
+    if (
+      filters.status &&
+      ![
+        'active',
+        'inactive',
+        'pending',
+        'awaiting',
+        'enabled',
+        'disabled',
+        'suspended',
+        'revoked',
+        'unset'
+      ].includes(filters.status)
+    )
       fail(400, '成员状态不正确');
     const query = {
       q: inputString(filters, 'q', 120),
@@ -223,20 +243,45 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
     const target = await repository.memberRow(memberId);
     if (!target) fail(404, '成员不存在');
     const { context, memberships } = await requireMemberPermission(actor, target);
+    if (!validDate(businessDate)) fail(400, '业务日期不正确');
+    const [memberMemberships, account] = await Promise.all([
+      repository.listMemberships(memberId),
+      repository.accountForMember(memberId)
+    ]);
     let editable = true;
     try {
-      await editableMember(repository, context, target, evaluate);
+      editableMemberState(context, target, account, memberships, evaluate);
     } catch (error) {
       if (!(error instanceof HttpError) || error.status !== 403) throw error;
       editable = false;
     }
-    if (!validDate(businessDate)) fail(400, '业务日期不正确');
-    const [memberMemberships, account, contexts, roles] = await Promise.all([
-      repository.listMemberships(memberId),
-      repository.accountForMember(memberId),
-      repository.fieldContexts([memberId], businessDate),
-      repository.listRoles()
-    ]);
+    const accountCampuses = JSON.parse(account?.campuses || '[]') as string[];
+    const canManageAccounts = context.permissions['accounts.manage'];
+    const accountContext =
+      canManageAccounts && account
+        ? await repository.authorizationContext({ account: account.account }, businessDate, {
+            account,
+            member: target,
+            memberships,
+            on: context.businessDate
+          })
+        : undefined;
+    const identityContext = accountContext ?? {
+      actor: { role: account?.role },
+      specialIdentities: JSON.parse(target.special_identities || '[]') as string[],
+      memberships:
+        !account && businessDate !== context.businessDate
+          ? await repository.memberships(memberId, businessDate)
+          : memberships
+    };
+    const permissionCodes =
+      canManageAccounts && accountContext?.actor
+        ? Object.entries(
+            workspacePermissions(accountContext.actor, accountContext, platform.authorizer)
+          )
+            .filter(([, allowed]) => allowed)
+            .map(([code]) => code)
+        : [];
     return {
       actions: {
         edit: editable,
@@ -250,44 +295,40 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
         assignGlobalLeadership: editable && canManageGlobalAppointments(context),
         editSpecialIdentities: editable && context.actor.role === 'superadmin',
         readAudit: canReadMemberAudit(context, target, memberships),
-        editRoles:
-          !account?.protected &&
-          account?.role !== 'superadmin' &&
-          memberId !== context.actor.memberId &&
-          context.permissions['roles.manage']
-      },
-      bindings: context.permissions['roles.manage']
-        ? (await repository.roleBindings(memberId)).filter((binding) => {
-            try {
-              delegableRole(
-                context,
-                roles.find((role) => role.id === binding.roleId),
-                binding,
-                {
-                  campuses: account ? JSON.parse(account.campuses || '[]') : [target.home_campus_id]
-                }
-              );
-              return true;
-            } catch (error) {
-              if (!(error instanceof HttpError) || error.status !== 403) throw error;
-              return false;
+        resetPassword:
+          !!account &&
+          canManageAccounts &&
+          canManageAccount(
+            {
+              ...actor,
+              authorizedCampuses: (context.actor.authorizedCampuses || []).filter(
+                (campusId) => evaluate(context, 'accounts.manage', { campusId }).allowed
+              )
+            },
+            {
+              account: account.account,
+              memberId,
+              protected: !!account.protected,
+              role: account.role,
+              authorizedCampuses: accountCampuses
             }
-          })
-        : [],
+          )
+      },
       member: {
         ...memberPublic(target, { memberships: memberMemberships }),
         identities: staffIdentities(
-          visibleIdentityContext(contexts.get(memberId), context, target, memberships)
+          visibleIdentityContext(identityContext, context, target, memberships)
         )
       },
       account: account
         ? {
             account: account.account,
-            status: account.status,
             protected: !!account.protected,
             role: account.role,
-            authorizedCampuses: JSON.parse(account.campuses || '[]'),
-            authVersion: account.auth_version || 0
+            authorizedCampuses: accountCampuses,
+            authVersion: account.auth_version || 0,
+            ...(canManageAccounts ? { revision: account.revision } : {}),
+            permissionCodes
           }
         : null
     };
@@ -328,13 +369,39 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
       if (before.revision !== input.revision) fail(409, '成员已被其他操作修改，请刷新');
       return { member: previous, revision: before.revision };
     }
+    if (
+      patch.studentId !== undefined &&
+      (targetState.account || !/^\d{6,20}$/.test(patch.studentId))
+    )
+      fail(400, '仅可为未激活人员更正为有效学号');
     let invitationGuard,
-      syncInvitationName = false;
-    if (patch.name && !targetState.account && before.student_id) {
-      const snapshot = await repository.memberImportSnapshot([before.student_id]);
+      syncInvitationName = false,
+      moveInvitationFrom: string | undefined;
+    if (
+      !targetState.account &&
+      (patch.studentId || (before.student_id && (patch.name || patch.homeCampusId)))
+    ) {
+      const studentIds = [before.student_id, patch.studentId].filter((id): id is string => !!id);
+      const snapshot = await repository.memberImportSnapshot(studentIds);
       invitationGuard = snapshot.guard;
-      const invitation = snapshot.data.invitations[0];
-      if (invitation?.status === 'open' && invitation.expected_name !== patch.name) {
+      if (
+        patch.studentId &&
+        (snapshot.data.members.some((item) => item.student_id === patch.studentId) ||
+          snapshot.data.invitations.some((item) => item.student_id === patch.studentId) ||
+          snapshot.data.accounts.some((item) => item.account === patch.studentId))
+      )
+        fail(409, '该学号已有人员、账号或激活资格');
+      const invitation = snapshot.data.invitations.find(
+        (item) => item.student_id === before.student_id
+      );
+      if (
+        invitation &&
+        (patch.studentId ||
+          patch.homeCampusId ||
+          (patch.name && invitation.expected_name !== patch.name))
+      ) {
+        if (invitation.status === 'activated' || invitation.expected_role === 'superadmin')
+          fail(403, '不能修改该激活资格');
         const campuses = JSON.parse(invitation.campuses) as string[];
         if (
           !campuses.length ||
@@ -343,7 +410,8 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
           )
         )
           fail(403, '同步待激活姓名需要激活资格所在校区的账号管理权限');
-        syncInvitationName = true;
+        if (patch.studentId) moveInvitationFrom = before.student_id || undefined;
+        else syncInvitationName = !!patch.name && invitation.expected_name !== patch.name;
       }
     }
     const after = await repository.updateMember(memberId, patch, input.revision, {
@@ -354,6 +422,7 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
       targetAccountVersion: targetState.account,
       invitationGuard,
       syncInvitationName,
+      moveInvitationFrom,
       sourceRef: publicResourceRef('identity', 'member', memberId),
       before,
       after: patch,
@@ -361,12 +430,10 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
       reason: input.reason
     });
     if (!after) fail(409, '成员已被其他操作修改，请刷新');
-    const account = await repository.accountForMember(memberId);
     return {
       member: memberPublic(after),
       revision: after.revision,
-      affectedResources: [{ module: 'identity', type: 'member', id: memberId }],
-      accountStatus: account?.status || ''
+      affectedResources: [{ module: 'identity', type: 'member', id: memberId }]
     };
   }
 
@@ -385,27 +452,49 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
       fail(400, '成员版本不正确');
     if (before.revision !== input.revision) fail(409, '成员已被其他操作修改，请刷新');
     const today = context.businessDate;
+    const previousStart = before.retired_effective_from;
     const previousEnd = before.retired_effective_to;
-    const active = !!previousEnd && previousEnd > today;
+    const currentPeriod = !!previousStart && !!previousEnd && previousEnd > today;
+    const transition = input.enabled && input.effectiveFrom !== undefined;
+    if (transition && (!validDate(input.effectiveFrom) || input.effectiveFrom < today))
+      fail(400, '生效日期不能早于今天');
+    if (transition && currentPeriod) fail(409, '已有返聘安排，请先撤销或续期');
     if (
       (!input.enabled && !previousEnd) ||
-      (input.enabled && active && input.effectiveTo === undefined)
+      (input.enabled && currentPeriod && input.effectiveTo === undefined)
     )
       return { member: memberPublic(before) };
-    const effectiveTo = input.enabled ? (input.effectiveTo ?? nextYearDate(today)) : null;
+    const effectiveFrom =
+      transition && validDate(input.effectiveFrom)
+        ? input.effectiveFrom
+        : currentPeriod
+          ? previousStart
+          : today;
+    const effectiveTo = input.enabled
+      ? transition
+        ? nextYearDate(effectiveFrom)
+        : (input.effectiveTo ?? nextYearDate(effectiveFrom))
+      : null;
     if (effectiveTo !== null) {
-      if (!validDate(effectiveTo) || effectiveTo <= today) fail(400, '请选择晚于今天的结束日期');
-      const posts = await repository.listMemberships(memberId);
+      if (!validDate(effectiveTo) || effectiveTo <= today || effectiveTo <= effectiveFrom)
+        fail(400, '结束日期必须晚于今天和生效日期');
       if (
-        posts.some(
+        !transition &&
+        (await repository.listMemberships(memberId)).some(
           (post) =>
             post.isPrimary &&
-            periodsOverlap(today, effectiveTo, post.effectiveFrom, post.effectiveTo)
+            periodsOverlap(effectiveFrom, effectiveTo, post.effectiveFrom, post.effectiveTo)
         )
       )
         fail(409, '有效期内已有正式任职，请先结束任职或调整日期');
     }
-    const period = effectiveTo ? { grantedAt: nowIso(), effectiveTo, active } : null;
+    const period = effectiveTo
+      ? {
+          grantedAt: `${effectiveFrom}T00:00:00+08:00`,
+          effectiveTo,
+          ...(transition ? { endMembershipsOn: effectiveFrom } : {})
+        }
+      : null;
     const after = await repository.setRetiredElder(memberId, period, input.revision, {
       actorMemberId: context.actor.memberId,
       actorAccount: context.actor.account,
@@ -413,8 +502,16 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
       action: input.enabled ? 'identity.retired_elder.granted' : 'identity.retired_elder.revoked',
       targetAccountVersion: targetState.account,
       sourceRef: publicResourceRef('identity', 'member', memberId),
-      before: { retiredElder: active, effectiveTo: previousEnd },
-      after: { retiredElder: input.enabled, effectiveTo },
+      before: {
+        retiredElder: !!previousStart && activeAt(previousStart, previousEnd, today),
+        effectiveFrom: previousStart,
+        effectiveTo: previousEnd
+      },
+      after: {
+        retiredElder: input.enabled,
+        effectiveFrom: input.enabled ? effectiveFrom : null,
+        effectiveTo
+      },
       requestId: input.requestId
     });
     if (!after) fail(409, '成员资料或当前权限已变化，请刷新后重试');
@@ -487,7 +584,11 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
     const departments = await repository.listDepartments();
     const assignmentType = input.assignmentType || 'primary';
     const effectiveFrom = input.effectiveFrom;
-    const effectiveTo = input.effectiveTo || nextYearDate(effectiveFrom);
+    const effectiveTo =
+      input.effectiveTo ||
+      (assignmentType === 'primary'
+        ? academicYear(effectiveFrom).effectiveTo
+        : nextYearDate(effectiveFrom));
     if (assignmentType !== 'primary') {
       input = { ...input, departmentId: departments.find((item) => item.code === 'hardware')?.id };
     }
@@ -554,6 +655,11 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
         (previous.effectiveTo && previous.effectiveTo < effectiveFrom)
       )
         fail(409, '接替任职或生效日期不正确');
+      if (
+        globalLeadershipPositions.includes(previous.positionCode) &&
+        !canManageGlobalAppointments(context)
+      )
+        fail(403, '接替该任职需要两个校区的人员管理权限');
       membership.replacesRevision = previous.revision;
     }
     if (
@@ -636,16 +742,16 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
     membershipId: string,
     input: MemberInput
   ) {
+    const effectiveTo = input.effectiveTo;
     if (
       typeof input?.revision !== 'number' ||
       !Number.isInteger(input.revision) ||
       input.revision < 0 ||
-      !validDate(input.effectiveTo)
+      !validDate(effectiveTo)
     )
       fail(400, '任职版本或结束日期不正确');
-    const existing = (await repository.listMemberships(memberId)).find(
-      (item) => item.id === membershipId
-    );
+    const memberships = await repository.listMemberships(memberId);
+    const existing = memberships.find((item) => item.id === membershipId);
     if (!existing) fail(404, '任职关系不存在');
     const member = await repository.memberRow(memberId);
     if (!member) fail(404, '成员不存在');
@@ -653,24 +759,65 @@ export function membersDomain({ repository, contextFor, evaluate }: StaffDomainD
       departmentIds: [existing.departmentId]
     });
     const targetState = await editableMember(repository, context, member, evaluate);
-    if (input.effectiveTo < existing.effectiveFrom) fail(400, '任职结束日期不能早于生效日期');
+    if (
+      globalLeadershipPositions.includes(existing.positionCode) &&
+      !canManageGlobalAppointments(context)
+    )
+      fail(403, '管理该任职需要两个校区的人员管理权限');
+    const correcting = input.effectiveFrom !== undefined;
+    const effectiveFrom = correcting ? input.effectiveFrom : existing.effectiveFrom;
+    if (
+      !validDate(effectiveFrom) ||
+      effectiveTo < effectiveFrom ||
+      (correcting && effectiveTo === effectiveFrom)
+    )
+      fail(400, '任职有效期不正确');
+    if (
+      correcting &&
+      (input.memberRevision !== member.revision || typeof input.memberRevision !== 'number')
+    )
+      fail(409, '成员资料已变化，请刷新后重试');
+    if (
+      correcting &&
+      memberships.some(
+        (post) =>
+          post.id !== existing.id &&
+          post.assignmentType === existing.assignmentType &&
+          periodsOverlap(effectiveFrom, effectiveTo, post.effectiveFrom, post.effectiveTo)
+      )
+    )
+      fail(409, '该时间段与另一条任职记录重叠');
+    if (
+      correcting &&
+      existing.isPrimary &&
+      member.retired_effective_from &&
+      member.retired_effective_to &&
+      periodsOverlap(
+        effectiveFrom,
+        effectiveTo,
+        member.retired_effective_from,
+        member.retired_effective_to
+      )
+    )
+      fail(409, '有效期与退休老登身份重叠');
     const result = await repository.endMembership(
       memberId,
       membershipId,
-      input.effectiveTo,
+      effectiveTo,
       input.revision,
       {
         actorMemberId: context.actor.memberId,
         actorAccount: actor.account,
         authVersion: context.authVersion,
-        action: 'organization.membership.ended',
+        action: correcting ? 'organization.membership.corrected' : 'organization.membership.ended',
         targetAccountVersion: targetState.account,
         sourceRef: publicResourceRef('organization', 'membership', membershipId),
         before: existing,
-        after: { ...existing, effectiveTo: input.effectiveTo },
+        after: { ...existing, effectiveFrom, effectiveTo },
         requestId: input.requestId,
         reason: input.reason
-      }
+      },
+      correcting ? { effectiveFrom, memberRevision: member.revision } : undefined
     );
     if (!result) fail(409, '任职已被其他操作修改，请刷新');
     return result;

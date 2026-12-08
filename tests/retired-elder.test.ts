@@ -11,6 +11,7 @@ import { staffPlatformRepository } from '../src/db/staff-platform.ts';
 import { userRepository } from '../src/db/users.ts';
 import { signToken } from '../src/lib/jwt.ts';
 import { handleRequest } from '../src/app.ts';
+import { addDays, nextYearDate } from '../shared/time.ts';
 
 const day = '2026-11-09',
   weekStart = day;
@@ -493,6 +494,56 @@ test('retirement rejects overlapping primary posts and allows manual correction 
   const expired = present(await users.find('20261002'));
   assert.deepEqual(expired.authorizedCampuses, ['南湖']);
   assert.deepEqual((await staff.contextFor(expired)).specialIdentities, []);
+});
+
+test('scheduled retirement ends existing appointments and cancels future appointments atomically', async (t) => {
+  const { db, staff, root, users, repository } = await setup(t);
+  const today = String(db.sqlite.prepare("SELECT date('now','+8 hours') AS day").get()?.day);
+  t.mock.timers.setTime(Date.parse(`${today}T12:00:00+08:00`));
+  const effectiveFrom = addDays(today, 1);
+  const formerEnd = addDays(today, -7);
+  db.sqlite.prepare("UPDATE member_department_memberships SET effective_from=?,effective_to=? WHERE id='former-director'")
+    .run(addDays(today, -14), formerEnd);
+  const insert = db.sqlite.prepare(`INSERT INTO member_department_memberships
+    (id,member_id,department_id,assignment_type,is_primary,position_code,effective_from,effective_to,created_at)
+    VALUES(?,?,'dept-hardware',?,?,'member',?,NULL,?)`);
+  insert.run('current-primary', elderId, 'primary', 1, today, today);
+  insert.run('current-exchange', elderId, 'exchange', 0, today, today);
+  insert.run('future-affairs', elderId, 'maintenance_affairs', 0, addDays(today, 2), today);
+  const before = await repository.listMemberships(elderId);
+  const revision = present(await repository.memberRow(elderId)).revision;
+  const input = { enabled: true, effectiveFrom, revision };
+
+  db.sqlite.exec(`CREATE TRIGGER reject_retirement_memberships BEFORE UPDATE ON member_department_memberships
+    WHEN OLD.id='current-exchange' BEGIN SELECT RAISE(ABORT,'appointment update failed'); END;`);
+  await assert.rejects(staff.setRetiredElder(root, elderId, input), /appointment update failed/);
+  assert.deepEqual(await repository.listMemberships(elderId), before);
+  assert.equal(present(await repository.memberRow(elderId)).revision, revision);
+  assert.equal((await repository.memberAudit(elderId)).length, 0);
+  db.sqlite.exec('DROP TRIGGER reject_retirement_memberships');
+
+  await staff.setRetiredElder(root, elderId, input);
+  const { member, account } = await staff.memberDetail(root, elderId);
+  assert.equal(member.retiredEffectiveFrom, effectiveFrom);
+  assert.equal(member.retiredEffectiveTo, nextYearDate(effectiveFrom));
+  assert.deepEqual(member.specialIdentities, []);
+  assert.ok(account?.permissionCodes.includes('repair.start'));
+  assert.ok(!account?.permissionCodes.includes('members.manage'));
+  const appointments = new Map(member.memberships?.map((post) => [post.id, post]));
+  assert.equal(appointments.get('current-primary')?.effectiveTo, effectiveFrom);
+  assert.equal(appointments.get('current-exchange')?.effectiveTo, effectiveFrom);
+  assert.equal(appointments.get('future-affairs')?.effectiveTo, addDays(today, 2));
+  assert.equal(appointments.get('former-director')?.effectiveTo, formerEnd);
+  assert.deepEqual(present(await users.find('20261002')).authorizedCampuses, ['南湖']);
+  assert.equal((await staff.memberDetail(root, elderId)).actions.resetPassword, true);
+  assert.equal((await staff.memberDetail(root, present(root.memberId))).actions.resetPassword, false);
+
+  await staff.setRetiredElder(root, elderId, { enabled: false, revision: member.revision });
+  await staff.setRetiredElder(root, elderId, { enabled: true, effectiveFrom: today, revision: member.revision + 1 });
+  const immediate = await staff.memberDetail(root, elderId);
+  assert.deepEqual(immediate.member.specialIdentities, ['retired_elder']);
+  assert.ok(immediate.account?.permissionCodes.includes('members.manage'));
+  assert.ok(!immediate.account?.permissionCodes.includes('repair.start'));
 });
 
 test('grant and revoke preserve historical appointments, check-ins and calculated volunteer hours without adding current leader credit', async (t) => {

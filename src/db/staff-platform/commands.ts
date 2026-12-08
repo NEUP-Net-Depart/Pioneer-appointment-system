@@ -28,6 +28,20 @@ import { parseJson } from '../../platform/contracts.ts';
 import { nowIso } from '../../platform/time.ts';
 import { rows, json } from './shared.ts';
 
+function membershipDateChanges(beforeJson: string | null, afterJson: string | null) {
+  type Dates = { effectiveFrom?: string; effectiveTo?: string | null };
+  const before = parseJson<Dates>(beforeJson, {});
+  const after = parseJson<Dates>(afterJson, {});
+  return (
+    [
+      ['effectiveFrom', '生效日期'],
+      ['effectiveTo', '结束日期（不含）']
+    ] as const
+  )
+    .filter(([key]) => before[key] !== after[key])
+    .map(([key, label]) => `${label} ${before[key] ?? '未设置'} → ${after[key] ?? '未设置'}`);
+}
+
 export function commandsDomain({ db }: { db: Database }) {
   async function createReceipt(
     actorMemberId: string,
@@ -168,7 +182,7 @@ export function commandsDomain({ db }: { db: Database }) {
     if (record?.authVersion === undefined) return { sql: '', args: [] };
     const sql = [
       `AND EXISTS(SELECT 1 FROM staff_accounts account JOIN members actor ON actor.id=account.member_id
-      WHERE account.account=? AND account.member_id=? AND account.auth_version=? AND account.status='enabled' AND actor.status='active')`
+      WHERE account.account=? AND account.member_id=? AND account.auth_version=? AND actor.status='active')`
     ];
     const args: unknown[] = [record.actorAccount, record.actorMemberId, record.authVersion];
     if (record.roleVersions) {
@@ -250,8 +264,10 @@ export function commandsDomain({ db }: { db: Database }) {
         await db
           .prepare(
             `SELECT actor_account,action,occurred_at,reason,
+          CASE WHEN action='organization.membership.corrected' THEN before_json END AS membership_before,
+          CASE WHEN action='organization.membership.corrected' THEN after_json END AS membership_after,
           CASE WHEN action='authorization.account.updated' THEN after_json END AS account_changes FROM audit_events
-        WHERE (action IN ('identity.member.created','identity.member.imported','identity.member.updated','identity.retired_elder.granted','identity.retired_elder.revoked','identity.qualification.granted','identity.qualification.ended','identity.qualification.archived','organization.membership.updated','organization.membership.ended','authorization.member_roles.updated','authorization.member_activation.updated')
+        WHERE (action IN ('identity.member.created','identity.member.imported','identity.member.updated','identity.retired_elder.granted','identity.retired_elder.revoked','identity.qualification.granted','identity.qualification.ended','identity.qualification.archived','organization.membership.updated','organization.membership.ended','organization.membership.corrected','authorization.member_roles.updated','authorization.member_activation.updated')
         AND (json_extract(source_ref,'$.id')=?
           OR json_extract(source_ref,'$.id') IN (SELECT id FROM member_department_memberships WHERE member_id=?)
           OR json_extract(source_ref,'$.id') IN (SELECT json_extract(before_json,'$.id') FROM audit_events WHERE action='identity.qualification.archived' AND json_extract(source_ref,'$.id')=?)))
@@ -260,7 +276,13 @@ export function commandsDomain({ db }: { db: Database }) {
         ORDER BY occurred_at DESC,id DESC LIMIT 50`
           )
           .bind(memberId, memberId, memberId, memberId)
-          .all<AuditRow & { account_changes: string | null }>()
+          .all<
+            AuditRow & {
+              account_changes: string | null;
+              membership_before: string | null;
+              membership_after: string | null;
+            }
+          >()
       ).map((row) => ({
         actorAccount: row.actor_account,
         action: row.action,
@@ -282,6 +304,11 @@ export function commandsDomain({ db }: { db: Database }) {
                   return label ? [label] : [];
                 }
               )
+            }
+          : {}),
+        ...(row.action === 'organization.membership.corrected'
+          ? {
+              changes: membershipDateChanges(row.membership_before, row.membership_after)
             }
           : {})
       }));

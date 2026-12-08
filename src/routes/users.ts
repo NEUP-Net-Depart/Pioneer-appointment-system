@@ -8,8 +8,8 @@ export const userRoutes: Route[] = [
     return json(await context.services.users.assignees(assigneeQuery(context.query), actor));
   }],
   ['GET', /^\/api\/users$/, async context => {
-    const actor=await context.permission('accounts.manage');
-    return json(await context.services.users.list(actor));
+    const actor = await context.role('technician');
+    return json(await context.services.users.list(actor, context.query));
   }],
   ['GET', /^\/api\/users\/([^/]+)$/, async (context, match: string[]) => {
     const actor = await context.permission('accounts.manage');

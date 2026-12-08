@@ -20,9 +20,22 @@ import { dutyCampusName } from '../../shared/duty.ts';
 interface MemberListItem extends MemberDto {
   primaryDepartment?: string;
   role?: StaffRole | '';
+  activationStatus?: string;
 }
 
-export function Members({ user }: { user: StaffProfileDto }) {
+const activationLabels: Record<string, string> = {
+  pending: '待审核',
+  awaiting: '待申请',
+  revoked: '激活资格已撤销'
+};
+
+export function Members({
+  user,
+  onReview
+}: {
+  user: StaffProfileDto;
+  onReview?: (studentId: string) => void;
+}) {
   const active = useContext(ActivityContext);
   const client = useQueryClient();
   const [q, setQ] = useState('');
@@ -37,7 +50,11 @@ export function Members({ user }: { user: StaffProfileDto }) {
     '/api/members',
     allParams
   ]);
-  const localFilters = !search && complete && !complete.pages.at(-1)?.nextCursor;
+  const localFilters =
+    !search &&
+    (!status || status === 'active' || status === 'inactive') &&
+    complete &&
+    !complete.pages.at(-1)?.nextCursor;
   const params = localFilters ? allParams : { q: search, homeCampusId: campus, status };
   const [selected, setSelected] = useState<
     (Pick<MemberListItem, 'memberId' | 'name'> & Partial<MemberListItem>) | null
@@ -51,7 +68,7 @@ export function Members({ user }: { user: StaffProfileDto }) {
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor || undefined,
     staleTime: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? 120000 : 30000),
-    refetchInterval: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? 120000 : 30000)
+    refetchInterval: false
   });
   const error = list.error?.message;
   const busy = list.isPending;
@@ -149,13 +166,15 @@ export function Members({ user }: { user: StaffProfileDto }) {
           <div className="members-list-actions">
             {staffPermission(user, 'members.manage') && (
               <>
-                <button
-                  data-track="staff.members.button.4"
-                  className="react-primary"
-                  onClick={() => setCreating(true)}
-                >
-                  新增人员
-                </button>
+                {staffPermission(user, 'accounts.manage') && (
+                  <button
+                    data-track="staff.members.button.4"
+                    className="react-primary"
+                    onClick={() => setCreating(true)}
+                  >
+                    新增人员
+                  </button>
+                )}
                 <button data-track="staff.members.button.5" onClick={() => setImporting(true)}>
                   批量导入
                 </button>
@@ -182,10 +201,11 @@ export function Members({ user }: { user: StaffProfileDto }) {
             查找成员
             <input
               data-track="staff.members.input.1"
+              type="search"
               aria-label="搜索成员"
               value={q}
               onChange={(event) => setQ(event.target.value)}
-              placeholder="姓名、学号或部门"
+              placeholder="姓名、学号、账号或部门"
             />
           </label>
           <label>
@@ -205,16 +225,20 @@ export function Members({ user }: { user: StaffProfileDto }) {
             </Select>
           </label>
           <label>
-            成员状态
+            人员状态
             <Select
               data-track="staff.members.select.3"
-              aria-label="筛选成员状态"
+              aria-label="筛选人员状态"
               value={status}
               onChange={(event) => setStatus(event.target.value)}
             >
               <option value="">全部状态</option>
-              <option value="active">正常</option>
-              <option value="inactive">停用</option>
+              <option value="pending">待审核</option>
+              <option value="awaiting">待申请</option>
+              <option value="enabled">正常</option>
+              <option value="suspended">已停用</option>
+              <option value="revoked">激活资格已撤销</option>
+              <option value="unset">待开通</option>
             </Select>
           </label>
         </div>
@@ -227,7 +251,14 @@ export function Members({ user }: { user: StaffProfileDto }) {
             <span>操作</span>
           </div>
           {items.map((item) => (
-            <div data-motion-item={item.memberId} className="react-row" key={item.memberId}>
+            <div
+              data-motion-item={item.memberId}
+              className="react-row"
+              key={item.memberId}
+              onClick={(event) => {
+                if (!(event.target as HTMLElement).closest('button,a')) setSelected(item);
+              }}
+            >
               <span className="react-member-identity">
                 <strong data-motion-value="text">{item.name}</strong>
                 <StaffIdentity identities={item.identities} />
@@ -243,12 +274,32 @@ export function Members({ user }: { user: StaffProfileDto }) {
                     : '未设校区'}
               </span>
               <span data-label="状态">
-                <span
-                  data-motion-value="text"
-                  className={`react-member-status ${item.status === 'active' ? 'is-active' : ''}`}
-                >
-                  {item.status === 'active' ? '正常' : '停用'}
-                </span>
+                {onReview &&
+                item.studentId &&
+                item.status === 'active' &&
+                !item.account &&
+                item.activationStatus === 'pending' ? (
+                  <button
+                    data-track="staff.members.open-activation-review"
+                    type="button"
+                    className="react-member-status member-review-link"
+                    aria-label={`审核 ${item.name} 的激活申请`}
+                    onClick={() => onReview(item.studentId!)}
+                  >
+                    <span>待审核</span>
+                  </button>
+                ) : (
+                  <span
+                    data-motion-value="text"
+                    className={`react-member-status ${item.status === 'active' && item.account ? 'is-active' : ''}`}
+                  >
+                    {item.status === 'inactive'
+                      ? '已停用'
+                      : item.account
+                        ? '正常'
+                        : activationLabels[item.activationStatus || ''] || '待开通'}
+                  </span>
+                )}
               </span>
               <span className="member-organization" data-label="部门 / 学院">
                 <span data-motion-value="text">{item.primaryDepartment || '未设部门'}</span>
@@ -295,11 +346,6 @@ export function Members({ user }: { user: StaffProfileDto }) {
         <MemberEditor
           user={user}
           member={selected}
-          canManageRoles={
-            staffPermission(user, 'roles.manage') &&
-            selected.memberId !== user.memberId &&
-            selected.role !== 'superadmin'
-          }
           onClose={() => setSelected(null)}
           onSaved={() => load()}
         />

@@ -116,7 +116,7 @@ function coverRecipientGuard({
     WHERE mm.member_id=m.id AND d.enabled=1 AND mm.effective_from<=${day}
       AND (mm.effective_to IS NULL OR mm.effective_to>${day})`;
   return `EXISTS(SELECT 1 FROM members m JOIN staff_accounts s ON s.member_id=m.id JOIN staff_access_campuses g ON g.account=s.account
-    WHERE m.id=${member} AND m.home_campus_id=${campus} AND m.status='active' AND s.status='enabled'
+    WHERE m.id=${member} AND m.home_campus_id=${campus} AND m.status='active'
       AND NOT ${activeRetiredElderSql('m.id')}
       AND g.campus=(SELECT name FROM campuses WHERE id=m.home_campus_id)
       AND NOT EXISTS(${effectivePosts} AND mm.position_code IN (SELECT value FROM json_each(?)))
@@ -192,7 +192,7 @@ export function scheduleRepository({
   async function schedulePeople(campus: string | null) {
     return list<SchedulePerson>(
       `SELECT m.id AS memberId,m.name,m.student_id AS studentId,m.home_campus_id AS homeCampusId,s.account,s.auth_version AS authVersion FROM members m JOIN staff_accounts s ON s.member_id=m.id
-      WHERE m.status='active' AND s.status='enabled' AND NOT ${activeRetiredElderSql('m.id')}
+      WHERE m.status='active' AND NOT ${activeRetiredElderSql('m.id')}
       AND m.home_campus_id=? AND EXISTS(SELECT 1 FROM staff_access_campuses g JOIN campuses c ON c.name=g.campus WHERE g.account=s.account AND c.id=m.home_campus_id) ORDER BY m.name,m.id`,
       campus
     );
@@ -303,7 +303,7 @@ export function scheduleRepository({
       weekIds = JSON.stringify(weeks.map((row) => row.before.id));
     const guard = `NOT EXISTS(SELECT 1 FROM json_each(?) n WHERE COALESCE((SELECT revision FROM roster_weeks WHERE id=json_extract(n.value,'$.id')),-1)<>json_extract(n.value,'$.revision'))
       AND NOT EXISTS(SELECT 1 FROM json_each(?) n WHERE NOT EXISTS(SELECT 1 FROM members m JOIN staff_accounts s ON s.member_id=m.id JOIN staff_access_campuses g ON g.account=s.account
-        WHERE m.id=json_extract(n.value,'$.memberId') AND m.home_campus_id=json_extract(n.value,'$.campusId') AND m.status='active' AND s.status='enabled' AND NOT ${activeRetiredElderSql('m.id')} AND g.campus=(SELECT name FROM campuses WHERE id=m.home_campus_id)))
+        WHERE m.id=json_extract(n.value,'$.memberId') AND m.home_campus_id=json_extract(n.value,'$.campusId') AND m.status='active' AND NOT ${activeRetiredElderSql('m.id')} AND g.campus=(SELECT name FROM campuses WHERE id=m.home_campus_id)))
       AND NOT EXISTS(SELECT 1 FROM json_each(?) n JOIN duty_assignments a ON a.member_id=json_extract(n.value,'$.memberId') AND a.active=1 AND NOT ${pausedShift('a')} AND a.week_id NOT IN (SELECT value FROM json_each(?))
         AND a.business_date=json_extract(n.value,'$.businessDate') AND a.start_at<json_extract(n.value,'$.endAt') AND json_extract(n.value,'$.startAt')<a.end_at)
       ${snapshotGuard ? `AND (${snapshotGuard.sql})` : ''}`;
@@ -525,15 +525,15 @@ export function scheduleRepository({
       const [members, access, shifts, posts] = await db.batch([
         db
           .prepare(
-            `SELECT m.id,m.name,m.student_id,m.status,m.home_campus_id,MAX(sa.status='enabled') AS enabled,
-          (SELECT role FROM staff_accounts WHERE member_id=m.id AND status='enabled' ORDER BY account LIMIT 1) AS role
+            `SELECT m.id,m.name,m.student_id,m.status,m.home_campus_id,MAX(CASE WHEN sa.account IS NOT NULL THEN m.status='active' END) AS enabled,
+          (SELECT role FROM staff_accounts WHERE member_id=m.id ORDER BY account LIMIT 1) AS role
           FROM members m LEFT JOIN staff_accounts sa ON sa.member_id=m.id WHERE m.id IN (${placeholders}) GROUP BY m.id`
           )
           .bind(...ids),
         db
           .prepare(
             `SELECT DISTINCT sa.member_id,g.campus FROM staff_accounts sa JOIN staff_access_campuses g ON g.account=sa.account
-          WHERE sa.member_id IN (${placeholders}) AND sa.status='enabled'`
+          JOIN members m ON m.id=sa.member_id WHERE sa.member_id IN (${placeholders}) AND m.status='active'`
           )
           .bind(...ids),
         db
@@ -588,7 +588,7 @@ export function scheduleRepository({
     attendanceCorrectionPeople: (memberId?: string) =>
       list<{ memberId: string; name: string; studentId: string | null }>(
         `SELECT m.id AS memberId,m.name,m.student_id AS studentId FROM members m
-         WHERE m.status='active' AND EXISTS (SELECT 1 FROM staff_accounts account WHERE account.member_id=m.id AND account.status='enabled')
+         WHERE m.status='active' AND EXISTS (SELECT 1 FROM staff_accounts account WHERE account.member_id=m.id)
          ${memberId ? 'AND m.id=?' : 'ORDER BY m.name,m.id'}`,
         ...(memberId ? [memberId] : [])
       ),

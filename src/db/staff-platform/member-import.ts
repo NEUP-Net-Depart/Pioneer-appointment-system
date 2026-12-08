@@ -13,7 +13,6 @@ interface ImportSnapshot {
     | 'home_campus'
     | 'role'
     | 'protected'
-    | 'status'
     | 'auth_version'
     | 'revision'
   > & { campuses: string })[];
@@ -93,7 +92,7 @@ const records = (table: string, columns: string[], condition: string) =>
 const snapshotSql = `SELECT json_object(
   'members',${records(`(SELECT ${memberColumns} FROM members m)`, ['id', 'name', 'student_id', 'home_campus_id', 'college', 'major', 'status', 'revision', 'retired_effective_from', 'retired_effective_to'], `student_id IN (${students})`)},
   'accounts',${records(
-    `(SELECT a.account,a.member_id,a.name,a.home_campus,a.role,a.protected,a.status,a.auth_version,a.revision,
+    `(SELECT a.account,a.member_id,a.name,a.home_campus,a.role,a.protected,a.auth_version,a.revision,
     CAST((SELECT json_group_array(campus) FROM (SELECT campus FROM staff_campus_grants WHERE account=a.account ORDER BY campus)) AS TEXT) AS campuses FROM staff_accounts a)`,
     [
       'account',
@@ -102,7 +101,6 @@ const snapshotSql = `SELECT json_object(
       'home_campus',
       'role',
       'protected',
-      'status',
       'auth_version',
       'revision',
       'campuses'

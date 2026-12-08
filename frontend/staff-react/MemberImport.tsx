@@ -23,12 +23,25 @@ import { useQuery } from '@tanstack/react-query';
 import { useContext, useRef, useState } from 'react';
 import { request } from './request.ts';
 import { ActivityContext, Modal, Notice } from './field/ui';
-import { staffPermission } from '../../shared/staff-access.ts';
-import { MemberSetup, newMemberSetup, memberDefaults } from './MemberSetup.tsx';
+import { MemberSetup, newMemberSetup } from './MemberSetup.tsx';
 
-const basicHeader = 'studentId,name,college';
-const advancedHeader =
-  'studentId,name,homeCampusId,college,major,departmentId,positionCode,exchangeParticipation,maintenanceParticipation,authorizedCampuses,effectiveFrom,effectiveTo';
+const templates = {
+  basic: { label: '基础名单', header: '学号,姓名' },
+  education: { label: '含校区和学籍', header: '学号,姓名,校区,学院,专业' },
+  appointments: { label: '含部门和任职', header: '学号,姓名,校区,部门,职位' },
+  complete: {
+    label: '完整导入',
+    header: '学号,姓名,校区,学院,专业,部门,职位'
+  },
+  roster: {
+    label: '原始成员名单',
+    header:
+      '序号,校区,部门,职位,姓名,性别,民族,政治面貌,学号,学院,专业,手机号,QQ号,Github用户名,Github绑定邮箱'
+  }
+};
+type Template = keyof typeof templates;
+const isTemplateOnly = (text: string) =>
+  !text.trim() || Object.values(templates).some(({ header }) => text.trim() === header);
 const statusLabels = { created: '新增', updated: '更新', skipped: '跳过', conflict: '冲突' };
 const display = (value?: string) => dutyCampusName(value) || value || '未设置';
 
@@ -44,13 +57,16 @@ export function MemberImport({
   onSaved: () => unknown;
 }) {
   const [setup, setSetup] = useState(() => newMemberSetup(user));
-  const [csv, setCsv] = useState(initialCsv),
-    [advanced, setAdvanced] = useState(false),
-    [replaceHomeCampus, setReplaceHomeCampus] = useState(false),
-    [accountCampusAction, setAccountCampusAction] = useState('preserve');
+  const [csv, setCsv] = useState(initialCsv || `${templates.basic.header}\n`),
+    [template, setTemplate] = useState<Template>('basic'),
+    [showTemplateHeader, setShowTemplateHeader] = useState(false),
+    [showDefaults, setShowDefaults] = useState(false),
+    [fileName, setFileName] = useState(''),
+    [replaceHomeCampus, setReplaceHomeCampus] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const departmentsQuery = useQuery<ItemsResponse<OrganizationUnitDto>>({
     queryKey: ['/api/organization/departments'],
-    enabled: useContext(ActivityContext),
+    enabled: useContext(ActivityContext) && showDefaults,
     staleTime: 5 * 60000,
     refetchInterval: false
   });
@@ -72,9 +88,14 @@ export function MemberImport({
         method: 'POST',
         body: {
           csv,
-          defaults: memberDefaults(setup),
-          homeCampusAction: replaceHomeCampus ? 'replace' : 'preserve',
-          accountCampusAction,
+          defaults: showDefaults
+            ? {
+                homeCampusId: setup.homeCampusId,
+                departmentId: setup.departmentId,
+                positionCode: setup.positionCode
+              }
+            : { homeCampusId: newMemberSetup(user).homeCampusId },
+          homeCampusAction: showDefaults && replaceHomeCampus ? 'replace' : 'preserve',
           confirm,
           ...(confirm ? { previewToken: preview?.previewToken } : {}),
           requestId: requestId.current
@@ -96,13 +117,13 @@ export function MemberImport({
   function download() {
     const link = document.createElement('a'),
       url = URL.createObjectURL(
-        new Blob(['\uFEFF' + (advanced ? advancedHeader : basicHeader) + '\r\n'], {
+        new Blob(['\uFEFF' + templates[template].header + '\r\n'], {
           type: 'text/csv;charset=utf-8'
         })
       );
     link.setAttribute('data-track', 'staff.memberimport.dynamic.download');
     link.href = url;
-    link.download = advanced ? 'members-advanced.csv' : 'members.csv';
+    link.download = `members-${template}.csv`;
     link.click();
     track('flow.result', { control: 'staff.memberimport.dynamic.download', result: 'ok' });
     URL.revokeObjectURL(url);
@@ -134,96 +155,133 @@ export function MemberImport({
         </>
       ) : !preview ? (
         <div className="member-import-form">
-          <MemberSetup
-            value={setup}
-            onChange={setSetup}
-            departments={departments}
-            disabled={busy}
-            canAuthorize={staffPermission(user, 'accounts.manage')}
-          />
-          <label className="workspace-check">
-            <input
-              data-track="staff.memberimport.input.2"
-              type="checkbox"
-              checked={replaceHomeCampus}
-              disabled={busy}
-              onChange={(event) => setReplaceHomeCampus(event.target.checked)}
-            />
-            <span>将所选校区同时用于已有人员</span>
-          </label>
-          {staffPermission(user, 'accounts.manage') && (
-            <label>
-              已有账号校区
-              <Select
-                data-track="staff.memberimport.select.3"
-                value={accountCampusAction}
-                disabled={busy}
-                onChange={(event) => setAccountCampusAction(event.target.value)}
-              >
-                <option value="preserve">保留现有授权</option>
-                <option value="replace">按非空授权校区列替换</option>
-              </Select>
-            </label>
-          )}
           <div className="member-import-file-tools">
-            <label>
-              CSV 模板
-              <Select
-                data-track="staff.memberimport.select.4"
-                value={advanced ? 'advanced' : 'basic'}
-                disabled={busy}
-                onChange={(event) => setAdvanced(event.target.value === 'advanced')}
-              >
-                <option value="basic">基础模板</option>
-                <option value="advanced">高级模板</option>
-              </Select>
-            </label>
+            <Select
+              aria-label="CSV 模板"
+              data-track="staff.memberimport.select.4"
+              value={template}
+              disabled={busy}
+              onChange={(event) => {
+                const next = event.target.value as Template;
+                setTemplate(next);
+                const canFill = !fileName && isTemplateOnly(csv);
+                setShowTemplateHeader(!canFill);
+                if (canFill) setCsv(`${templates[next].header}\n`);
+              }}
+            >
+              {Object.entries(templates).map(([id, item]) => (
+                <option value={id} key={id}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
             <button data-track="staff.memberimport.button.5" disabled={busy} onClick={download}>
               下载 CSV 模板
             </button>
-            <label className="member-import-file">
-              读取 CSV
+            <button
+              data-track="staff.memberimport.choose-file"
+              type="button"
+              disabled={busy}
+              onClick={() => fileInput.current?.click()}
+            >
+              选择 CSV 文件
+            </button>
+            <input
+              ref={fileInput}
+              hidden
+              data-track="staff.memberimport.input.6"
+              type="file"
+              accept=".csv,text/csv"
+              disabled={busy}
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (!file) return;
+                if (file.size > 1024 * 1024) {
+                  setError('CSV 文件不能超过 1 MB');
+                  return;
+                }
+                try {
+                  setCsv(await file.text());
+                  setFileName(file.name);
+                  setError('');
+                } catch {
+                  setError('文件读取失败，请重新选择');
+                }
+              }}
+            />
+          </div>
+          {showTemplateHeader && (
+            <label>
+              模板表头
               <input
-                data-track="staff.memberimport.input.6"
-                type="file"
-                accept=".csv,text/csv"
-                disabled={busy}
-                onChange={async (event) => {
-                  const file = event.target.files?.[0];
-                  if (!file) return;
-                  if (file.size > 1024 * 1024) {
-                    setError('CSV 文件不能超过 1 MB');
-                    return;
-                  }
-                  try {
-                    setCsv(await file.text());
-                    setError('');
-                  } catch {
-                    setError('文件读取失败，请重新选择');
-                  }
-                }}
+                data-track="staff.memberimport.template-header"
+                readOnly
+                value={templates[template].header}
+                onFocus={(event) => event.target.select()}
               />
             </label>
-          </div>
+          )}
           <label>
-            名单内容
+            {fileName || '粘贴 Excel 或 CSV 名单'}
             <textarea
               data-track="staff.memberimport.textarea.7"
               rows={8}
               value={csv}
               disabled={busy}
-              placeholder={basicHeader}
-              onChange={(event) => setCsv(event.target.value)}
+              placeholder={templates[template].header}
+              onChange={(event) => {
+                setCsv(event.target.value);
+                setFileName('');
+              }}
             />
           </label>
-          <button
-            data-track="staff.memberimport.button.8"
-            className="react-primary"
-            disabled={busy || !csv.trim()}
-            onClick={() => submit()}
-          >
-            {busy ? '正在校验…' : '预览并核对'}
-          </button>
+          {showDefaults && (
+            <section
+              className="member-import-defaults"
+              id="member-import-defaults"
+              aria-label="批量默认值"
+            >
+              <p>逐行填写优先，留空时使用默认值。</p>
+              <MemberSetup
+                bulkImport
+                value={setup}
+                onChange={setSetup}
+                departments={departments}
+                disabled={busy}
+              />
+              <label className="workspace-check">
+                <input
+                  data-track="staff.memberimport.input.2"
+                  type="checkbox"
+                  checked={replaceHomeCampus}
+                  disabled={busy}
+                  onChange={(event) => setReplaceHomeCampus(event.target.checked)}
+                />
+                <span>空白校区也覆盖已有档案</span>
+              </label>
+            </section>
+          )}
+          <div className="field-actions">
+            <button
+              data-track="staff.memberimport.defaults"
+              type="button"
+              aria-expanded={showDefaults}
+              aria-controls="member-import-defaults"
+              disabled={busy}
+              onClick={() => setShowDefaults(!showDefaults)}
+            >
+              {showDefaults ? '不使用批量设置' : '设置批量默认值'}
+            </button>
+            <button
+              data-track="staff.memberimport.button.8"
+              className="react-primary"
+              disabled={busy || isTemplateOnly(csv)}
+              onClick={() => submit()}
+            >
+              {busy ? '正在校验…' : '预览并核对'}
+            </button>
+          </div>
         </div>
       ) : (
         <>
@@ -232,24 +290,29 @@ export function MemberImport({
             {preview.summary.skipped} 人 · 冲突 {preview.summary.conflict} 人
           </p>
           <div className="member-import-preview">
-            {preview.items.map((item) => (
-              <article className="react-binding" key={item.studentId}>
-                <strong>
-                  {item.name} · {item.studentId} · {statusLabels[item.status]}
-                </strong>
-                {item.changes.map((change, index: number) => (
-                  <p key={index}>
-                    {change.label}：{display(change.before)} → {display(change.after)}
-                  </p>
-                ))}
-                {item.conflicts.map((conflict) => (
-                  <p className="react-error" key={conflict}>
-                    {conflict}
-                  </p>
-                ))}
-                {item.status === 'skipped' && <p>资料、任职和授权均无变化</p>}
-              </article>
-            ))}
+            {[...preview.items]
+              .sort(
+                (first, second) =>
+                  Number(second.status === 'conflict') - Number(first.status === 'conflict')
+              )
+              .map((item) => (
+                <article className="react-binding" key={item.studentId}>
+                  <strong>
+                    {item.name} · {item.studentId} · {statusLabels[item.status]}
+                  </strong>
+                  {item.changes.map((change, index: number) => (
+                    <p key={index}>
+                      {change.label}：{display(change.before)} → {display(change.after)}
+                    </p>
+                  ))}
+                  {item.conflicts.map((conflict) => (
+                    <p className="react-error" key={conflict}>
+                      {conflict}
+                    </p>
+                  ))}
+                  {item.status === 'skipped' && <p>资料、任职和授权均无变化</p>}
+                </article>
+              ))}
           </div>
           <div className="field-actions">
             <button

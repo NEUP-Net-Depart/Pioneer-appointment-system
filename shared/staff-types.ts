@@ -151,6 +151,7 @@ export interface MemberDto {
   account?: string;
   accountStatus?: string;
   specialIdentities?: string[];
+  retiredEffectiveFrom?: string | null;
   retiredEffectiveTo?: string | null;
 }
 

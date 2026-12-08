@@ -240,7 +240,7 @@ test('current memberships and campuses enforce reception and repair capabilities
   await assert.rejects(service.receive('elsewhere',{revision:0,requestId:crypto.randomUUID(),photosCaptured:true,uploadTimedOut:true},actor),{status:403});
   db.sqlite.exec("UPDATE departments SET enabled=0 WHERE id='dept-hardware'");
   await assert.rejects(start(),{status:403});
-  db.sqlite.exec("UPDATE departments SET enabled=1 WHERE id='dept-hardware'; UPDATE staff_accounts SET status='disabled' WHERE account='20260001'");
+  db.sqlite.exec("UPDATE departments SET enabled=1 WHERE id='dept-hardware'; UPDATE members SET status='inactive' WHERE id='member-20260001'");
   await assert.rejects(start(),{status:401});
 });
 
