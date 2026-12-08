@@ -42,6 +42,8 @@ import {
   DUTY_END,
   DUTY_TYPES,
   DUTY_WEEKDAYS,
+  DUTY_COVER_CUTOFF,
+  firstCoverableDutyDate,
   dutyTypeLabels,
   isDutyExempt,
   canAssignDuty,
@@ -309,14 +311,16 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
   async function rosterMine(actor: StaffAccountDto, query: WeekQuery = {}) {
     const context = await contextFor(actor),
       weekStart = week(query.weekStart || dutyWeekKey());
+    const items =
+      query.upcoming === '1'
+        ? await repository.upcomingAssignments(context.actor.memberId, dateKey())
+        : await repository.listAssignments(context.actor.memberId, weekStart);
+    const firstCoverableDate = firstCoverableDutyDate();
     return {
       weekStart,
-      items: (query.upcoming === '1'
-        ? await repository.upcomingAssignments(context.actor.memberId, dateKey())
-        : await repository.listAssignments(context.actor.memberId, weekStart)
-      )
+      items: items
         .filter((row) => evaluate(context, 'roster.read', { campusId: row.campusId }).allowed)
-        .map((row) => ({ ...row, canRequestCover: row.businessDate > dateKey() }))
+        .map((row) => ({ ...row, canRequestCover: row.businessDate >= firstCoverableDate }))
     };
   }
 
@@ -679,7 +683,8 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
     return done(repository.createCover(item, input.toMemberId, note, cmd.record), cmd.record);
   }
   async function assertCoverDay(item: StaffDutyAssignment) {
-    if (item.businessDate <= dateKey()) fail(409, '调岗须在值班日期前发起和同意');
+    if (item.businessDate < firstCoverableDutyDate())
+      fail(409, `请在值班当天 ${DUTY_COVER_CUTOFF}（北京时间）前发起并确认调班`);
     const days = await repository.serviceDays(item.businessDate, item.businessDate);
     if (days.some((row) => row.campusId === item.campusId && row.paused))
       fail(409, '该日期已暂停维修，原班次不可调岗');
@@ -687,6 +692,7 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
   async function covers(actor: StaffAccountDto) {
     const context = await contextFor(actor),
       rows = await repository.covers(context.actor.memberId),
+      firstCoverableDate = firstCoverableDutyDate(),
       items = [];
     for (const row of rows) {
       const item = await repository.assignmentById(row.assignment_id);
@@ -702,7 +708,7 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
       const expired =
         row.status === 'pending' &&
         [item, exchangeAssignment].some(
-          (assignment) => assignment && assignment.businessDate <= dateKey()
+          (assignment) => assignment && assignment.businessDate < firstCoverableDate
         );
       items.push({
         id: row.id,

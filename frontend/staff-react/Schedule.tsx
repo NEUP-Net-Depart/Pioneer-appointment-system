@@ -32,6 +32,8 @@ import {
   DUTY_START,
   DUTY_END,
   DUTY_WEEKDAYS,
+  DUTY_COVER_CUTOFF,
+  firstCoverableDutyDate,
   dutyTypeLabels,
   dutyCampusName,
   availableForDuty,
@@ -228,6 +230,7 @@ export function Schedule({
   }
   const run = (...args: Parameters<typeof mutate>) => void mutate(...args).catch(() => {});
   const today = dateKey(),
+    firstCoverableDate = firstCoverableDutyDate(),
     todayRecord = live?.campusId === campusId ? campusAttendance(live) : null,
     todayDuties = data?.upcoming?.filter((row) => row.businessDate === today) || [];
   const next = data?.upcoming?.find((row) => row.businessDate > today);
@@ -514,6 +517,7 @@ export function Schedule({
                   onSubmit={(event) => void saveAction(event).catch(() => {})}
                 >
                   <fieldset disabled={busy}>
+                    <p>请在值班当天 {DUTY_COVER_CUTOFF}（北京时间）前由对方确认接替。</p>
                     <label>
                       接替成员
                       <Select
@@ -543,7 +547,7 @@ export function Schedule({
                       <button
                         data-track="staff.schedule.button.15"
                         type="submit"
-                        disabled={!item.canRequestCover || item.businessDate <= today}
+                        disabled={!item.canRequestCover || item.businessDate < firstCoverableDate}
                       >
                         发送接替邀请
                       </button>
@@ -557,7 +561,7 @@ export function Schedule({
                     </div>
                   </fieldset>
                 </form>
-              ) : !retired && item.canRequestCover && item.businessDate > today ? (
+              ) : !retired && item.canRequestCover && item.businessDate >= firstCoverableDate ? (
                 <div className="schedule-actions">
                   <button
                     data-track="staff.schedule.button.19"

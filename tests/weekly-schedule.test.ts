@@ -8,6 +8,7 @@ import { staffServices } from './fixtures/staff-services.ts';
 import { userRepository } from '../src/db/users.ts';
 import { staffPlatformRepository } from '../src/db/staff-platform.ts';
 const weekStart='2026-11-02',campusId='campus-nanhu',dutyType='repair';
+const coverCutoff = Date.parse(`${weekStart}T18:30:00+08:00`);
 const query={weekStart,campusId,dutyType};
 const request=()=>crypto.randomUUID();
 beforeEach(() => mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-01T12:00:00Z') }));
@@ -96,7 +97,7 @@ test('cover agreement immediately updates the published roster without republish
  const {db,staff,head,one,two}=await setup();try{
  const published=await staff.saveRosterWeek(head,{...query,revision:-1,assignments:[shift(one.memberId)],requestId:request()});
  const original=published.assignments[0];
- mock.timers.setTime(Date.parse('2026-11-01T15:59:59.999Z'));
+ mock.timers.setTime(coverCutoff - 1);
  const invite=await staff.requestCover(one,original.id,{revision:original.revision,toMemberId:two.memberId,requestId:request()});
  const accepted={revision:0,decision:'accepted',requestId:request()};
  await staff.respondCover(two,invite.id,accepted);
@@ -108,27 +109,50 @@ test('cover agreement immediately updates the published roster without republish
  assert.equal((await staff.rosterMine(one,{weekStart})).items.length,0);
  assert.equal((await staff.rosterMine(two,{weekStart})).items[0].id,original.id);
  assert.equal(present(db.sqlite.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='rosters.week.published'").get()).n,1);
- mock.timers.setTime(Date.parse('2026-11-01T16:00:00Z'));
+ mock.timers.setTime(coverCutoff);
  assert.deepEqual(await staff.respondCover(two,invite.id,accepted),{status:'accepted'});
  }finally{db.sqlite.close();}
 });
 
-test('Shanghai duty-date midnight blocks both new requests and pending acceptance without changing the roster', async () => {
- const {db,staff,head,one,two}=await setup();try{
- const published=await staff.saveRosterWeek(head,{...query,revision:-1,assignments:[shift(one.memberId)],requestId:request()});
- const original=published.assignments[0];
- const invite=await staff.requestCover(one,original.id,{revision:original.revision,toMemberId:two.memberId,requestId:request()});
- mock.timers.setTime(Date.parse('2026-11-01T16:00:00Z'));
- assert.equal((await staff.rosterMine(one,{weekStart})).items[0].canRequestCover,false);
- await rejectWithoutWrite(db,()=>staff.requestCover(one,original.id,{revision:original.revision,toMemberId:two.memberId,requestId:request()}),{status:409});
- await assert.rejects(staff.coverCandidates(one,original.id),{status:409});
- await rejectWithoutWrite(db,()=>staff.respondCover(two,invite.id,{revision:0,decision:'accepted',requestId:request()}),{status:409});
- assert.equal((await staff.covers(two)).items[0].status,'expired');
- assert.equal((await staff.covers(two)).items[0].canRespond,false);
- assert.equal((await staff.rosterWeek(head,query)).revision,published.revision);
- assert.equal((await staff.rosterWeek(head,query)).assignments[0].memberId,one.memberId);
- assert.equal(await staffPlatformRepository(db).pendingCoverInvitations(two.memberId),0);
- }finally{db.sqlite.close();}
+test('Shanghai 18:30 expires same-day cover invitations and blocks changes to the roster', async (t) => {
+  const { db, staff, head, one, two } = await setup();
+  t.after(() => db.sqlite.close());
+  const published = await staff.saveRosterWeek(head, {
+    ...query,
+    revision: -1,
+    assignments: [shift(one.memberId)],
+    requestId: request()
+  });
+  const original = published.assignments[0];
+  const requestCover = () =>
+    staff.requestCover(one, original.id, {
+      revision: original.revision,
+      toMemberId: two.memberId,
+      requestId: request()
+    });
+  const repository = staffPlatformRepository(db);
+  mock.timers.setTime(coverCutoff - 1);
+  assert.equal((await staff.rosterMine(one, { weekStart })).items[0].canRequestCover, true);
+  const candidates = await staff.coverCandidates(one, original.id);
+  assert.ok(candidates.items.some((item) => item.memberId === two.memberId));
+  const invite = await requestCover();
+  assert.equal((await staff.covers(two)).items[0].canRespond, true);
+  assert.equal(await repository.pendingCoverInvitations(two.memberId), 1);
+
+  mock.timers.setTime(coverCutoff);
+  const expired = { status: 409, message: /18:30/ };
+  assert.equal((await staff.rosterMine(one, { weekStart })).items[0].canRequestCover, false);
+  await rejectWithoutWrite(db, requestCover, expired);
+  await assert.rejects(staff.coverCandidates(one, original.id), expired);
+  await rejectWithoutWrite(
+    db,
+    () => staff.respondCover(two, invite.id, { revision: 0, decision: 'accepted', requestId: request() }),
+    expired
+  );
+  const [expiredInvite] = (await staff.covers(two)).items;
+  assert.equal(expiredInvite.status, 'expired');
+  assert.equal(expiredInvite.canRespond, false);
+  assert.equal(await repository.pendingCoverInvitations(two.memberId), 0);
 });
 
 test('expired legacy exchanges do not block a new cover for the later shift', async () => {
@@ -136,21 +160,22 @@ test('expired legacy exchanges do not block a new cover for the later shift', as
  seedStaff(db,'20261005');
  db.sqlite.exec("INSERT INTO member_department_memberships(id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at) VALUES('third-exchange','member-20261005','dept-hardware','member','exchange',0,'2026-01-01','2026-01-01')");
  const third=present(await userRepository(db).find('20261005'));
- const published=await staff.saveRosterWeek(head,{...query,revision:-1,assignments:[shift(one.memberId),shift(two.memberId,'2026-11-05')],requestId:request()});
+ const published=await staff.saveRosterWeek(head,{...query,revision:-1,assignments:[shift(one.memberId,'2026-11-05'),shift(two.memberId)],requestId:request()});
  const original=published.assignments.find(row=>row.memberId===one.memberId);
  const other=published.assignments.find(row=>row.memberId===two.memberId);
  db.sqlite.prepare("INSERT INTO roster_covers(id,assignment_id,exchange_assignment_id,from_member_id,to_member_id,assignment_revision,exchange_revision,status,created_at) VALUES('swap',?,?,?,?,?,?,'pending','2026-11-01')")
   .run(present(original).id,present(other).id,one.memberId,two.memberId,present(original).revision,present(other).revision);
- const replacement=()=>staff.requestCover(two,present(other).id,{revision:present(other).revision,toMemberId:third.memberId,requestId:request()});
+ const replacement=()=>staff.requestCover(one,present(original).id,{revision:present(original).revision,toMemberId:third.memberId,requestId:request()});
+ mock.timers.setTime(coverCutoff - 1);
  await rejectWithoutWrite(db,replacement,{status:409});
- mock.timers.setTime(Date.parse('2026-11-01T16:00:00Z'));
+ mock.timers.setTime(coverCutoff);
  await rejectWithoutWrite(db,()=>staff.respondCover(two,'swap',{revision:0,decision:'accepted',requestId:request()}),{status:409});
  assert.equal((await staff.covers(two)).items[0].status,'expired');
  assert.equal(await staffPlatformRepository(db).pendingCoverInvitations(two.memberId),0);
  const invite=await replacement();
  assert.equal(present(db.sqlite.prepare("SELECT status FROM roster_covers WHERE id='swap'").get()).status,'pending');
  await staff.respondCover(third,invite.id,{revision:0,decision:'accepted',requestId:request()});
- assert.equal(present(db.sqlite.prepare('SELECT member_id FROM duty_assignments WHERE id=?').get(present(other).id)).member_id,third.memberId);
+ assert.equal(present(db.sqlite.prepare('SELECT member_id FROM duty_assignments WHERE id=?').get(present(original).id)).member_id,third.memberId);
  }finally{db.sqlite.close();}
 });
 
