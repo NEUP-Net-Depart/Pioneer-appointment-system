@@ -471,7 +471,9 @@ export function scheduleRepository({
     const shiftIds = JSON.stringify([item.id, target.id]);
     return write(
       record,
-      `EXISTS(SELECT 1 ${exchangePair} AND target.id=? AND target.revision=? AND target.member_id=? AND ${noPendingExchange})`,
+      `EXISTS(SELECT 1 ${exchangePair} AND target.id=? AND target.revision=? AND target.member_id=?)
+       AND NOT EXISTS(SELECT 1 ${pendingExchange(`CROSS JOIN (${boundsSql}) bounds`)}
+       AND (r.assignment_id IN (SELECT value FROM json_each(?)) OR r.exchange_assignment_id IN (SELECT value FROM json_each(?))))`,
       [
         ...bounds,
         item.id,
@@ -479,7 +481,10 @@ export function scheduleRepository({
         item.memberId,
         target.id,
         target.revision,
-        target.memberId
+        target.memberId,
+        ...bounds,
+        shiftIds,
+        shiftIds
       ],
       (gate, marker) => [
         db
