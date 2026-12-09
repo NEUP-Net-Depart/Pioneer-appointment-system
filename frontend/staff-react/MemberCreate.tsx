@@ -8,7 +8,7 @@ import { useContext, useRef, useState } from 'react';
 import { ActivityContext, Modal, Notice } from './field/ui';
 import { request } from './request.ts';
 import { staffPermission } from '../../shared/staff-access.ts';
-import { NEU_COLLEGES } from '../../shared/neu-colleges.ts';
+import { NEU_COLLEGES, suggestedCollegeCampus } from '../../shared/neu-colleges.ts';
 import { MemberSetup, newMemberSetup, memberDefaults } from './MemberSetup.tsx';
 
 export function MemberCreate({
@@ -24,6 +24,8 @@ export function MemberCreate({
 }) {
   const [profile, setProfile] = useState({ studentId: '', name: '', college: '', major: '' });
   const [setup, setSetup] = useState(() => newMemberSetup(user));
+  const [campusEdited, setCampusEdited] = useState(false);
+  const canAuthorize = staffPermission(user, 'accounts.manage');
   const departmentsQuery = useQuery<ItemsResponse<OrganizationUnitDto>>({
     queryKey: ['/api/organization/departments'],
     enabled: useContext(ActivityContext),
@@ -46,7 +48,11 @@ export function MemberCreate({
     try {
       const data = await request<{ member: MemberDto }>('/api/members', {
         method: 'POST',
-        body: { ...profile, ...memberDefaults(setup), requestId: crypto.randomUUID() }
+        body: {
+          ...profile,
+          ...memberDefaults(setup),
+          requestId: crypto.randomUUID()
+        }
       });
       onSaved(data.member);
       onClose();
@@ -91,7 +97,12 @@ export function MemberCreate({
               <Select
                 data-track="staff.membercreate.select.4"
                 value={profile.college}
-                onChange={(event) => setProfile({ ...profile, college: event.target.value })}
+                onChange={(event) => {
+                  const college = event.target.value;
+                  setProfile({ ...profile, college });
+                  const suggestion = suggestedCollegeCampus(college);
+                  if (suggestion && !campusEdited) setSetup({ ...setup, homeCampusId: suggestion });
+                }}
               >
                 <option value="">待补充</option>
                 {NEU_COLLEGES.map((college) => (
@@ -112,10 +123,13 @@ export function MemberCreate({
         </fieldset>
         <MemberSetup
           value={setup}
-          onChange={setSetup}
+          onChange={(value) => {
+            if (value.homeCampusId !== setup.homeCampusId) setCampusEdited(true);
+            setSetup(value);
+          }}
           departments={departments}
           disabled={busy}
-          canAuthorize={staffPermission(user, 'accounts.manage')}
+          canAuthorize={canAuthorize}
         />
         <Notice>{error || departmentsQuery.error?.message}</Notice>
         {existing && (

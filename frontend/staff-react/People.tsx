@@ -5,18 +5,28 @@ import { WorkspaceHeader } from './WorkspaceHeader';
 import { WorkspaceSections } from './WorkspaceSections';
 import { staffPermission } from '../../shared/staff-access.ts';
 import { Members } from './Members.tsx';
-import { Accounts } from './Accounts.tsx';
+import { Accounts, ActivationReview } from './Accounts.tsx';
 
 export function People({ user }: { user: StaffProfileDto }) {
   const active = useContext(ActivityContext);
   const canManageMembers = staffPermission(user, 'members.manage');
+  const canManageAccounts = staffPermission(user, 'accounts.manage');
   const sections = [
     ...(canManageMembers ? [{ id: 'members', label: '人员列表' }] : []),
-    ...(staffPermission(user, 'accounts.manage') ? [{ id: 'accounts', label: '激活与账号' }] : [])
+    ...(canManageAccounts
+      ? canManageMembers
+        ? [{ id: 'review', label: '激活审核' }]
+        : [{ id: 'accounts', label: '激活与账号' }]
+      : [])
   ];
   const [selected, setSelected] = useState(sections[0]?.id),
     [visited, setVisited] = useState([sections[0]?.id]);
+  const [reviewTarget, setReviewTarget] = useState('');
   const section = sections.some((item) => item.id === selected) ? selected : sections[0]?.id;
+  function openSection(id: string) {
+    setSelected(id);
+    setVisited((current) => [...new Set([...current, id])]);
+  }
   return (
     <section className="react-page people-workspace">
       <WorkspaceHeader group="人员权限" title="人员管理" />
@@ -25,8 +35,8 @@ export function People({ user }: { user: StaffProfileDto }) {
         items={sections}
         value={section}
         onChange={(id) => {
-          setSelected(id);
-          setVisited((current) => [...new Set([...current, id])]);
+          if (id !== section) setReviewTarget('');
+          openSection(id);
         }}
       />
       {sections
@@ -34,7 +44,28 @@ export function People({ user }: { user: StaffProfileDto }) {
         .map((item) => (
           <ActivityContext.Provider key={item.id} value={active && section === item.id}>
             <div hidden={section !== item.id}>
-              {item.id === 'members' ? <Members user={user} /> : <Accounts user={user} embedded />}
+              {item.id === 'members' ? (
+                <Members
+                  user={user}
+                  onReview={
+                    canManageAccounts
+                      ? (studentId) => {
+                          setReviewTarget(studentId);
+                          openSection('review');
+                        }
+                      : undefined
+                  }
+                />
+              ) : item.id === 'review' ? (
+                <ActivationReview
+                  key={reviewTarget}
+                  user={user}
+                  includeInvitations
+                  initialSearch={reviewTarget}
+                />
+              ) : (
+                <Accounts user={user} />
+              )}
             </div>
           </ActivityContext.Provider>
         ))}

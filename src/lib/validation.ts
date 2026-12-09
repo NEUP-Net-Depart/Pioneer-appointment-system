@@ -362,10 +362,14 @@ export function campusGrants(value: unknown): string[] {
   return [...value].sort();
 }
 export function userPatch(input: Input) {
-  const patch: Partial<Pick<StaffAccountDto, 'name' | 'status' | 'role' | 'homeCampus' | 'authorizedCampuses'>> & { password?: string } = {};
+  const patch: Partial<Pick<StaffAccountDto, 'name' | 'status' | 'role' | 'homeCampus' | 'authorizedCampuses'>> & { password?: string; revision?: number } = {};
+  if (input.revision !== undefined) {
+    if (typeof input.revision !== 'number' || !Number.isInteger(input.revision) || input.revision < 0) fail(400, '账号版本不正确');
+    patch.revision = input.revision;
+  }
   if (input.password !== undefined) patch.password = passwordInput(input.password);
   if (input.status !== undefined) {
-    if (input.status !== 'enabled' && input.status !== 'disabled') fail(400, '账号状态不正确');
+    if (input.status !== 'enabled' && input.status !== 'disabled') fail(400, '人员状态不正确');
     patch.status = input.status;
   }
   if (input.name !== undefined) {

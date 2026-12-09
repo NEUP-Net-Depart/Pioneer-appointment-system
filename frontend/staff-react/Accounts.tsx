@@ -1,20 +1,20 @@
-import type { Query } from '@tanstack/react-query';
-import type { ItemsResponse } from '../../shared/api-types.ts';
+import type { InfiniteData, Query } from '@tanstack/react-query';
+import type { PageResponse } from '../../shared/api-types.ts';
 import type { StaffAccountDto, StaffProfileDto, StaffRole } from '../../shared/staff-types.ts';
 
 export type AccountItem = StaffAccountDto & {
-  actions?: { edit?: boolean; changeStatus?: boolean; resetPassword?: boolean };
+  revision?: number;
+  actions?: { edit?: boolean; resetPassword?: boolean };
 };
 
-interface AccountEditorProps {
-  user: StaffProfileDto;
-  item: AccountItem;
-  onClose: () => void;
+type AccountEditorProps = {
   onSaved: () => unknown;
-  embedded?: boolean;
   onDirty?: (dirty: boolean) => void;
   onBusy?: (busy: boolean) => void;
-}
+} & (
+  | { embedded?: false; item: AccountItem; onClose: () => void }
+  | { embedded: true; item: Pick<AccountItem, 'account' | 'revision'>; onClose?: never }
+);
 interface InvitationItem {
   studentId: string;
   expectedName?: string;
@@ -28,23 +28,27 @@ interface ActivationReviewItem extends InvitationItem {
   name: string;
   status: 'pending' | 'approved' | 'rejected';
   reviewNote?: string;
+  memberId?: string | null;
+  memberName?: string | null;
+  memberCollege?: string | null;
+  memberCampus?: string | null;
 }
 import { failureFrom } from '../../shared/api-types.ts';
-import { Select } from './SelectionControls.tsx';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { roleLabels, CAMPUSES } from '../../shared/constants.ts';
 import { request } from './request.ts';
 import { ActivityContext, Modal, Notice } from './field/ui';
-import { WorkspaceHeader } from './WorkspaceHeader';
 import { WorkspaceSections } from './WorkspaceSections';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { StaffIdentity } from './StaffIdentity';
-import { RefreshButton, WorkspaceToolbar } from './WorkspaceToolbar.tsx';
+import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { MemberEditor } from './MemberEditor.tsx';
+import { staffPermission } from '../../shared/staff-access.ts';
 
 const enrollmentLabels = {
-  open: '待激活',
-  revoked: '已撤销',
+  open: '待申请',
+  revoked: '资格已撤销',
   activated: '已激活',
   pending: '待审核',
   approved: '已通过',
@@ -53,55 +57,65 @@ const enrollmentLabels = {
 const sections = [
   { id: 'accounts', label: '账号列表' },
   { id: 'review', label: '激活审核' },
-  { id: 'invites', label: '加入资格' }
+  { id: 'invites', label: '激活资格' }
 ];
 
-export function Accounts({
-  user,
-  embedded = false
+function useStaffSearch(initial = '') {
+  const [query, setQuery] = useState(initial);
+  const [search, setSearch] = useState(initial.trim());
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(query.trim()), query.trim() ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [query]);
+  return { query, setQuery, search, changing: query.trim() !== search };
+}
+
+const staffListOptions = {
+  initialPageParam: '',
+  getNextPageParam: (page: PageResponse<unknown>) => page.nextCursor || undefined,
+  refetchOnWindowFocus: false as const
+};
+
+function StaffListMore({
+  list,
+  disabled
 }: {
-  user: StaffProfileDto;
-  embedded?: boolean;
+  list: Pick<
+    ReturnType<typeof useInfiniteQuery>,
+    'hasNextPage' | 'isFetching' | 'isFetchingNextPage' | 'fetchNextPage'
+  >;
+  disabled?: boolean;
 }) {
+  if (!list.hasNextPage) return null;
+  return (
+    <footer className="members-list-footer" aria-busy={list.isFetchingNextPage}>
+      <button
+        data-track="staff.accounts.load-more"
+        type="button"
+        disabled={disabled || list.isFetching}
+        onClick={() => list.fetchNextPage({ cancelRefetch: false })}
+      >
+        {list.isFetchingNextPage ? '加载中…' : '加载更多'}
+      </button>
+    </footer>
+  );
+}
+
+export function Accounts({ user }: { user: StaffProfileDto }) {
   const active = useContext(ActivityContext);
   const [section, setSection] = useState('accounts'),
     [visited, setVisited] = useState(['accounts']);
-  const [copyMessage, setCopyMessage] = useState('');
-  const activationUrl = new URL('/staff/?activate=1', location.origin).href;
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(activationUrl);
-      setCopyMessage('激活网址已复制，可发给已获得加入资格的成员。');
-    } catch {
-      setCopyMessage(`请复制激活网址：${activationUrl}`);
-    }
-  }
   return (
     <section className="accounts-workspace">
-      {!embedded && (
-        <WorkspaceHeader group="人员权限" title="人员管理">
-          <button data-track="staff.accounts.button.2" onClick={copy}>
-            复制激活网址
-          </button>
-        </WorkspaceHeader>
-      )}
-      <Notice>{copyMessage}</Notice>
-      <div className="accounts-section-heading">
-        <WorkspaceSections
-          label="账号管理功能"
-          items={sections}
-          value={section}
-          onChange={(id) => {
-            setSection(id);
-            setVisited((current) => (current.includes(id) ? current : [...current, id]));
-          }}
-        />
-        {embedded && (
-          <button data-track="staff.accounts.button.1" onClick={copy}>
-            复制激活网址
-          </button>
-        )}
-      </div>
+      <WorkspaceSections
+        label="账号管理功能"
+        items={sections}
+        value={section}
+        onChange={(id) => {
+          setSection(id);
+          setVisited((current) => (current.includes(id) ? current : [...current, id]));
+        }}
+      />
       {sections.map(
         (item) =>
           visited.includes(item.id) && (
@@ -110,9 +124,9 @@ export function Accounts({
                 {item.id === 'accounts' ? (
                   <AccountList user={user} />
                 ) : item.id === 'review' ? (
-                  <ActivationReview />
+                  <ActivationReview user={user} />
                 ) : (
-                  <Invitations />
+                  <ActivationReview user={user} qualificationsOnly />
                 )}
               </div>
             </ActivityContext.Provider>
@@ -123,17 +137,23 @@ export function Accounts({
 }
 
 function AccountList({ user }: { user: StaffProfileDto }) {
-  const active = useContext(ActivityContext),
-    list = useQuery<ItemsResponse<AccountItem>>({ queryKey: ['/api/users'], enabled: active });
-  const [query, setQuery] = useState(''),
-    [selected, setSelected] = useState<AccountItem | null>(null),
+  const active = useContext(ActivityContext);
+  const client = useQueryClient();
+  const { query, setQuery, search, changing } = useStaffSearch();
+  const [selected, setSelected] = useState<AccountItem | null>(null),
     [message, setMessage] = useState('');
-  const items = (list.data?.items || []).filter((item) =>
-    [item.account, item.name, item.homeCampus, ...(item.authorizedCampuses || [])]
-      .join(' ')
-      .toLowerCase()
-      .includes(query.toLowerCase().trim())
-  );
+  const queryKey = ['/api/users', { q: search }];
+  const list = useInfiniteQuery<PageResponse<AccountItem>>({
+    ...staffListOptions,
+    queryKey,
+    enabled: active,
+    refetchInterval: false
+  });
+  const items = [
+    ...new Map(
+      list.data?.pages.flatMap((page) => page.items).map((item) => [item.account, item])
+    ).values()
+  ];
   return (
     <>
       <div className="workspace-list-tools">
@@ -144,18 +164,18 @@ function AccountList({ user }: { user: StaffProfileDto }) {
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="姓名、学号或校区"
+            placeholder="姓名或登录账号"
           />
         </label>
         <RefreshButton
           data-track="staff.accounts.button.4"
-          disabled={list.isPending}
-          onRefresh={() => list.refetch({ throwOnError: true })}
+          disabled={changing || list.isFetching}
+          onRefresh={() => client.resetQueries({ queryKey, exact: true }, { throwOnError: true })}
           label="刷新账号"
           compactOnMobile
         />
         <span data-motion-value="number" role="status">
-          {`${items.length} 个账号`}
+          {`${list.hasNextPage ? '已加载 ' : ''}${items.length} 个账号`}
         </span>
       </div>
       <Notice>{list.error?.message || message}</Notice>
@@ -186,13 +206,17 @@ function AccountList({ user }: { user: StaffProfileDto }) {
             </div>
             <div>
               <span data-motion-value="text" className="account-state" data-state={item.status}>
-                {item.status === 'enabled' ? '已启用' : '已停用'}
+                {item.status === 'disabled' ? '已停用' : '正常'}
               </span>
               <small data-motion-value="number">{item.workload || 0} 条维修记录</small>
             </div>
             <div className="account-actions">
               {item.actions?.edit ? (
-                <button data-track="staff.accounts.button.5" onClick={() => setSelected(item)}>
+                <button
+                  data-track="staff.accounts.button.5"
+                  disabled={changing}
+                  onClick={() => setSelected(item)}
+                >
                   管理账号
                 </button>
               ) : (
@@ -207,20 +231,20 @@ function AccountList({ user }: { user: StaffProfileDto }) {
             </div>
           </article>
         ))}
-        {!items.length && !list.isPending && !list.error && (
+        {!items.length && !changing && !list.isPending && !list.error && (
           <div className="field-empty">
             <strong data-motion-value="text">{query ? '没有匹配的账号' : '暂无可见账号'}</strong>
             {query && (
               <button data-track="staff.accounts.button.6" onClick={() => setQuery('')}>
-                清除搜索
+                清除筛选
               </button>
             )}
           </div>
         )}
       </section>
+      <StaffListMore list={list} disabled={changing} />
       {selected && (
         <AccountEditor
-          user={user}
           item={selected}
           onClose={() => setSelected(null)}
           onSaved={() => {
@@ -233,40 +257,18 @@ function AccountList({ user }: { user: StaffProfileDto }) {
   );
 }
 
-export function AccountEditor({
-  user,
-  item,
-  onClose,
-  onSaved,
-  embedded = false,
-  onDirty,
-  onBusy
-}: AccountEditorProps) {
+export function AccountEditor(props: AccountEditorProps) {
+  const { item, onSaved, onDirty, onBusy } = props;
   const client = useQueryClient();
   const active = useContext(ActivityContext);
-  const [draft, setDraft] = useState({
-    name: item.name,
-    homeCampus: item.homeCampus,
-    authorizedCampuses: [...item.authorizedCampuses],
-    status: item.status
-  });
   const [password, setPassword] = useState(''),
     [reset, setReset] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const lock = useRef(false);
-  const dirty =
-    embedded &&
-    (reset ||
-      (['name', 'homeCampus', 'status'] as const).some((key) => draft[key] !== item[key]) ||
-      JSON.stringify(draft.authorizedCampuses) !== JSON.stringify(item.authorizedCampuses));
+  const [message, setMessage] = useState('');
+  const dirty = props.embedded ? !!password : reset;
   function discard() {
-    setDraft({
-      name: item.name,
-      homeCampus: item.homeCampus,
-      authorizedCampuses: [...item.authorizedCampuses],
-      status: item.status
-    });
     setPassword('');
     setReset(false);
   }
@@ -283,16 +285,31 @@ export function AccountEditor({
   }, [active]);
   async function save(event: { preventDefault(): void }) {
     event.preventDefault();
-    if (lock.current) return;
+    if (lock.current || !reset || !password) return;
     lock.current = true;
     setBusy(true);
     onBusy?.(true);
     setError('');
+    setMessage('');
     try {
       await request(`/api/users/${encodeURIComponent(item.account)}`, {
         method: 'PATCH',
-        body: { ...draft, ...(reset ? { password } : {}) }
+        body: {
+          revision: item.revision,
+          password
+        }
       });
+      discard();
+      setMessage('密码已重置，旧登录会话已注销。');
+      if (props.embedded) {
+        void client.invalidateQueries({ queryKey: ['/api/users'] });
+        try {
+          await onSaved();
+        } catch {
+          setError('账号详情刷新失败，请手动刷新。');
+        }
+        return true;
+      }
       const affected = {
         predicate: (query: Query) =>
           String(query.queryKey[0]).startsWith('/api/users') ||
@@ -317,10 +334,64 @@ export function AccountEditor({
       onBusy?.(false);
     }
   }
+  if (props.embedded) {
+    return (
+      <>
+        {!reset ? (
+          <button
+            data-track="staff.accounts.input.12"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setMessage('');
+              setError('');
+              setReset(true);
+            }}
+          >
+            重置密码
+          </button>
+        ) : (
+          <form data-track="staff.accounts.form.7" ref={form} onSubmit={save}>
+            <fieldset disabled={busy} className="workspace-form-fields">
+              <label>
+                新登录密码
+                <input
+                  data-track="staff.accounts.input.13"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </label>
+              <p className="field-muted">重置后，此账号需要重新登录。</p>
+              <div className="field-actions">
+                <button data-track="staff.accounts.button.14" type="button" onClick={discard}>
+                  取消
+                </button>
+                <button
+                  data-track="staff.accounts.button.15"
+                  className="field-primary"
+                  disabled={!dirty}
+                >
+                  {busy ? '正在重置…' : '确认重置'}
+                </button>
+              </div>
+            </fieldset>
+          </form>
+        )}
+        <Notice>{error}</Notice>
+        {message && <p role="status">{message}</p>}
+      </>
+    );
+  }
+  const { item: accountItem, onClose } = props;
   const content = (
     <>
       <p data-motion-value="text" className="field-muted">
-        {item.account} · {roleLabels[item.role]} · 保存后撤销此账号已有会话。
+        {accountItem.account} · {roleLabels[accountItem.role]} · 保存后撤销此账号已有会话。
       </p>
       <form
         data-track="staff.accounts.form.7"
@@ -329,71 +400,25 @@ export function AccountEditor({
         onSubmit={save}
       >
         <fieldset disabled={busy} className="workspace-form-fields">
-          <label>
-            姓名
-            <input
-              data-track="staff.accounts.input.8"
-              required
-              maxLength={80}
-              value={draft.name}
-              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-            />
-          </label>
           <p data-motion-value="text" className="field-muted">
-            额外系统授权：{item.roleNames?.join('、') || '无'}
+            额外系统授权：{accountItem.roleNames?.join('、') || '无'}
           </p>
-          <StaffIdentity identities={item.identities} />
-          <p className="field-muted">任职与独立身份在人员详情的“基本资料与任职身份”中管理。</p>
-          <label>
-            所属校区
-            <Select
-              data-track="staff.accounts.select.9"
-              value={draft.homeCampus}
-              onChange={(event) => setDraft({ ...draft, homeCampus: event.target.value })}
-            >
-              {CAMPUSES.map((campus) => (
-                <option key={campus}>{campus}</option>
-              ))}
-            </Select>
-          </label>
-          <fieldset className="workspace-checks">
+          <StaffIdentity identities={accountItem.identities} />
+          <fieldset className="workspace-campus-options workspace-campus-readonly" disabled>
             <legend>授权校区</legend>
             {CAMPUSES.map((campus) => (
               <label className="workspace-check" key={campus}>
                 <input
                   data-track="staff.accounts.input.10"
                   type="checkbox"
-                  disabled={!user.authorizedCampuses.includes(campus)}
-                  checked={draft.authorizedCampuses.includes(campus)}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      authorizedCampuses: event.target.checked
-                        ? [...draft.authorizedCampuses, campus]
-                        : draft.authorizedCampuses.filter((value) => value !== campus)
-                    })
-                  }
+                  disabled
+                  checked={accountItem.authorizedCampuses.includes(campus)}
                 />
                 <span>{campus}</span>
               </label>
             ))}
           </fieldset>
-          {item.actions?.changeStatus && (
-            <label>
-              账号状态
-              <Select
-                data-track="staff.accounts.select.11"
-                value={draft.status}
-                onChange={(event) =>
-                  setDraft({ ...draft, status: event.target.value as AccountItem['status'] })
-                }
-              >
-                <option value="enabled">启用</option>
-                <option value="disabled">停用</option>
-              </Select>
-            </label>
-          )}
-          {item.actions?.resetPassword && (
+          {accountItem.actions?.resetPassword && (
             <>
               <label className="workspace-check">
                 <input
@@ -431,14 +456,14 @@ export function AccountEditor({
             data-track="staff.accounts.button.14"
             type="button"
             disabled={busy}
-            onClick={embedded ? discard : onClose}
+            onClick={onClose}
           >
             取消
           </button>
           <button
             data-track="staff.accounts.button.15"
             className="field-primary"
-            disabled={busy || !draft.authorizedCampuses.length}
+            disabled={busy || !dirty}
           >
             {busy ? '正在保存…' : '保存账号'}
           </button>
@@ -446,40 +471,134 @@ export function AccountEditor({
       </form>
     </>
   );
-  return embedded ? (
-    content
-  ) : (
-    <Modal title={`管理账号 · ${item.name}`} dismissible={!busy} onClose={onClose} sidePanel>
+  return (
+    <Modal title={`管理账号 · ${accountItem.name}`} dismissible={!busy} onClose={onClose} sidePanel>
       {content}
     </Modal>
   );
 }
 
-function ActivationReview() {
+export function ActivationReview({
+  user,
+  includeInvitations = false,
+  qualificationsOnly = false,
+  initialSearch = ''
+}: {
+  user: StaffProfileDto;
+  includeInvitations?: boolean;
+  qualificationsOnly?: boolean;
+  initialSearch?: string;
+}) {
+  const [selectedMember, setSelectedMember] = useState<{ memberId: string; name: string } | null>(
+    null
+  );
   const client = useQueryClient();
-  const active = useContext(ActivityContext),
-    list = useQuery<ItemsResponse<ActivationReviewItem>>({
-      queryKey: ['/api/activation-requests'],
-      enabled: active
-    });
+  const [view, setView] = useState<'pending' | 'history' | 'invites'>('pending');
+  const search = useStaffSearch(initialSearch);
+  const invitationSearch = useStaffSearch();
+  const history = view === 'history';
+  const showInvitations = qualificationsOnly || view === 'invites';
+  const active = useContext(ActivityContext);
   const [selected, setSelected] = useState<string[]>([]),
+    [reviewOpen, setReviewOpen] = useState(false),
     [verified, setVerified] = useState(false),
     [note, setNote] = useState(''),
     [busy, setBusy] = useState(false),
-    [message, setMessage] = useState(''),
-    [history, setHistory] = useState(false);
-  const lock = useRef(false),
-    pending = (list.data?.items || []).filter((item) => item.status === 'pending');
-  const items = history
-    ? (list.data?.items || []).filter((item) => item.status !== 'pending')
-    : pending;
-  const ids = selected.filter((id) => pending.some((item) => item.id === id));
-  async function review(status: string) {
-    if (lock.current || !ids.length) return;
+    [message, setMessage] = useState('');
+  const lock = useRef(false);
+  const exactStudent = search.search === initialSearch && /^\d{6,20}$/.test(initialSearch);
+  const requestKey = [
+    '/api/activation-requests',
+    {
+      view: history ? 'history' : 'pending',
+      ...(exactStudent ? { studentId: initialSearch } : { q: search.search })
+    }
+  ];
+  const invitationKey = ['/api/staff-whitelist', { q: invitationSearch.search }];
+  const list = useInfiniteQuery<PageResponse<ActivationReviewItem>>({
+    ...staffListOptions,
+    queryKey: requestKey,
+    enabled: active && !showInvitations,
+    refetchInterval: (query) =>
+      view === 'pending' &&
+      !showInvitations &&
+      !search.query.trim() &&
+      !selected.length &&
+      !selectedMember &&
+      !busy &&
+      (query.state.data?.pages.length ?? 0) <= 1
+        ? 30000
+        : false
+  });
+  const invitations = useInfiniteQuery<PageResponse<InvitationItem>>({
+    ...staffListOptions,
+    queryKey: invitationKey,
+    enabled: active && showInvitations,
+    refetchInterval: false
+  });
+  const currentList = showInvitations ? invitations : list;
+  const changing = showInvitations ? invitationSearch.changing : search.changing;
+  const items = [
+    ...new Map(
+      list.data?.pages.flatMap((page) => page.items).map((item) => [item.id, item])
+    ).values()
+  ];
+  const ids = selected.filter((id) =>
+    items.some((item) => item.id === id && item.status === 'pending')
+  );
+
+  function closeReview() {
+    setReviewOpen(false);
+    setVerified(false);
+    setNote('');
+  }
+
+  function clearSelection() {
+    setSelected([]);
+    closeReview();
+  }
+
+  function refresh(throwOnError = true) {
+    clearSelection();
+    return client.resetQueries(
+      { queryKey: showInvitations ? invitationKey : requestKey, exact: true },
+      { throwOnError }
+    );
+  }
+
+  async function update(operation: () => Promise<string>) {
+    if (lock.current) return;
     lock.current = true;
     setBusy(true);
     setMessage('');
     try {
+      const feedback = await operation();
+      const lists = {
+        predicate: (query: Query) =>
+          ['/api/activation-requests', '/api/staff-whitelist'].includes(String(query.queryKey[0]))
+      };
+      await client.cancelQueries(lists);
+      client.setQueriesData<InfiniteData<PageResponse<ActivationReviewItem | InvitationItem>>>(
+        lists,
+        (data) => data && { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) }
+      );
+      await Promise.all([
+        client.invalidateQueries(lists),
+        client.invalidateQueries({ queryKey: ['/api/users'] }),
+        client.invalidateQueries({ queryKey: ['/api/members'] })
+      ]);
+      setMessage(feedback);
+    } catch (failureValue) {
+      const failure = failureFrom(failureValue);
+      setMessage(failure.message);
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  function review(status: 'approved' | 'rejected') {
+    if (changing || !ids.length || (status === 'approved' && !verified)) return;
+    return update(async () => {
       const result = await request<{ applied: string[]; conflicts: string[] }>(
         '/api/activation-requests/review',
         {
@@ -487,240 +606,352 @@ function ActivationReview() {
           body: { ids, status, identityVerified: verified, reviewNote: note.trim() }
         }
       );
-      setSelected([]);
-      setVerified(false);
-      setNote('');
-      await Promise.all(
-        ['/api/activation-requests', '/api/users', '/api/staff-whitelist', '/api/members'].map(
-          (path) => client.invalidateQueries({ queryKey: [path] })
-        )
-      );
-      setMessage(
-        `已处理 ${result.applied.length} 条申请。${result.conflicts.length ? '部分申请已被更新，请核对最新结果。' : ''}`
-      );
-    } catch (failureValue) {
-      const failure = failureFrom(failureValue);
-      setMessage(failure.message);
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+      clearSelection();
+      return `已处理 ${result.applied.length} 条申请。${result.conflicts.length ? '部分申请已被更新，请核对最新结果。' : ''}`;
+    });
+  }
+  function changeView(next: typeof view) {
+    if (next === view) return;
+    clearSelection();
+    if (showInvitations !== (next === 'invites')) setMessage('');
+    setView(next);
   }
   return (
-    <>
-      <WorkspaceToolbar title="激活审核">
-        <div className="workspace-segmented-control" role="group" aria-label="申请处理状态">
-          <button
-            data-track="staff.accounts.button.26"
-            type="button"
-            aria-pressed={!history}
+    <section
+      className="activation-review"
+      aria-label={qualificationsOnly ? '激活资格' : '激活审核'}
+    >
+      <div className="activation-review-toolbar">
+        {showInvitations ? (
+          <input
+            data-track="staff.accounts.input.23"
+            className="activation-review-search"
+            type="search"
+            aria-label="查找激活资格"
+            value={invitationSearch.query}
+            onChange={(event) => invitationSearch.setQuery(event.target.value)}
+            placeholder="姓名或学号"
+          />
+        ) : (
+          <input
+            className="activation-review-search"
+            data-track="staff.accounts.search-activation"
+            type="search"
+            aria-label="查找申请"
+            value={search.query}
             disabled={busy}
-            onClick={() => setHistory(false)}
-          >
-            待审核
-          </button>
-          <button
-            data-track="staff.accounts.button.27"
-            type="button"
-            aria-pressed={history}
-            disabled={busy}
-            onClick={() => setHistory(true)}
-          >
-            已处理
-          </button>
-        </div>
+            placeholder="姓名或学号"
+            onChange={(event) => {
+              search.setQuery(event.target.value);
+              clearSelection();
+            }}
+          />
+        )}
         <RefreshButton
           data-track="staff.accounts.button.16"
-          disabled={busy || list.isPending}
-          key={String(history)}
-          onRefresh={() => list.refetch({ throwOnError: true })}
-          label="刷新申请"
+          disabled={busy || changing || currentList.isFetching}
+          key={String(showInvitations)}
+          onRefresh={() => refresh()}
+          label="刷新"
+          compactOnMobile
         />
-      </WorkspaceToolbar>
-      <Notice>{list.error?.message || message}</Notice>
-      <div data-motion-list="reveal" className="account-list" aria-busy={list.isPending}>
-        {items.map((item) => (
-          <article data-motion-item="" className="field-card account-row review-row" key={item.id}>
-            <div className="account-identity">
-              {item.status === 'pending' ? (
+        {!qualificationsOnly && (
+          <div className="activation-review-tabs" role="group" aria-label="激活审核视图">
+            <button
+              data-track="staff.accounts.button.26"
+              type="button"
+              aria-pressed={view === 'pending'}
+              disabled={busy}
+              onClick={() => changeView('pending')}
+            >
+              待审核
+            </button>
+            <button
+              data-track="staff.accounts.button.27"
+              type="button"
+              aria-pressed={history}
+              disabled={busy}
+              onClick={() => changeView('history')}
+            >
+              已处理
+            </button>
+            {includeInvitations && (
+              <button
+                data-track="staff.accounts.activation-qualifications"
+                type="button"
+                aria-pressed={view === 'invites'}
+                disabled={busy}
+                onClick={() => changeView('invites')}
+              >
+                激活资格
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      <Notice>{currentList.error?.message || (!reviewOpen ? message : '')}</Notice>
+      {showInvitations ? (
+        <InvitationList
+          items={[
+            ...new Map(
+              invitations.data?.pages
+                .flatMap((page) => page.items)
+                .map((item) => [item.studentId, item])
+            ).values()
+          ]}
+          query={invitationSearch.search}
+          busy={busy || changing}
+          loading={changing || invitations.isPending}
+          failed={invitations.isError}
+          onToggle={(item) =>
+            update(async () => {
+              await request(`/api/staff-whitelist/${encodeURIComponent(item.studentId)}`, {
+                method: 'PATCH',
+                body: { status: item.status === 'open' ? 'revoked' : 'open' }
+              });
+              return '激活资格已更新。';
+            })
+          }
+        />
+      ) : (
+        <>
+          {!history && ids.length > 0 && (
+            <section className="review-selection-bar" aria-label="处理选中申请">
+              <strong role="status" data-motion-value="number">
+                {ids.length === 100 ? '本批已选满 100 人' : `已选 ${ids.length} 人`}
+              </strong>
+              <button
+                data-track="staff.accounts.open-review"
+                type="button"
+                className="field-primary"
+                disabled={busy || changing}
+                onClick={() => {
+                  setMessage('');
+                  setReviewOpen(true);
+                }}
+              >
+                审核所选
+              </button>
+            </section>
+          )}
+          <div
+            data-motion-list="reveal"
+            className="activation-review-list"
+            aria-busy={list.isPending}
+          >
+            {items.map((item) => {
+              const isPending = item.status === 'pending';
+              const checked = ids.includes(item.id);
+              const Identity = isPending ? 'label' : 'div';
+              const { memberId } = item;
+              const name = item.memberName || item.name;
+              const canReviewMember = memberId && staffPermission(user, 'members.manage');
+              const summary = (
+                <>
+                  <span className="activation-review-details">
+                    <span data-motion-value="text">{item.memberCollege || '学院待补充'}</span>
+                    <span className="activation-review-meta" data-motion-value="text">
+                      所属 {item.memberCampus || '未设置'} · 授权{' '}
+                      {item.authorizedCampuses.join('、') || '无'}
+                    </span>
+                    {item.memberCampus && item.memberCampus !== item.homeCampus && (
+                      <span className="activation-review-difference">
+                        申请校区为{item.homeCampus}
+                      </span>
+                    )}
+                    {item.memberName && item.memberName !== item.name && (
+                      <span className="activation-review-difference">申请姓名为{item.name}</span>
+                    )}
+                    {item.reviewNote && (
+                      <span className="activation-review-meta" data-motion-value="text">
+                        审核说明 · {item.reviewNote}
+                      </span>
+                    )}
+                  </span>
+                  <span className="activation-review-actions">
+                    {history && (
+                      <span
+                        data-motion-value="text"
+                        className="account-state"
+                        data-state={item.status}
+                      >
+                        {enrollmentLabels[item.status] || '状态已更新'}
+                      </span>
+                    )}
+                    {canReviewMember && <strong>核对资料</strong>}
+                  </span>
+                </>
+              );
+              return (
+                <article
+                  data-motion-item=""
+                  className="activation-review-row activation-review-request"
+                  data-selected={checked}
+                  key={item.id}
+                >
+                  <Identity className="activation-review-identity">
+                    {isPending && (
+                      <input
+                        data-track="staff.accounts.input.18"
+                        type="checkbox"
+                        aria-label={`选择 ${item.studentId}`}
+                        disabled={busy || changing || (!checked && ids.length >= 100)}
+                        checked={checked}
+                        onChange={(event) => {
+                          setVerified(false);
+                          setSelected(
+                            event.target.checked
+                              ? [...ids, item.id]
+                              : ids.filter((id) => id !== item.id)
+                          );
+                        }}
+                      />
+                    )}
+                    <span className="activation-review-identity-text">
+                      <strong data-motion-value="text">{name}</strong>
+                      <span className="activation-review-meta" data-motion-value="text">
+                        {item.studentId}
+                      </span>
+                    </span>
+                  </Identity>
+                  {canReviewMember ? (
+                    <button
+                      className="activation-review-summary"
+                      data-track="staff.accounts.review-member"
+                      type="button"
+                      aria-label={`核对资料 · ${name}`}
+                      disabled={busy || changing}
+                      onClick={() => setSelectedMember({ memberId, name })}
+                    >
+                      {summary}
+                    </button>
+                  ) : (
+                    <div className="activation-review-summary">{summary}</div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+          {selectedMember && (
+            <MemberEditor
+              user={user}
+              member={selectedMember}
+              onClose={() => setSelectedMember(null)}
+              onSaved={() => refresh(false)}
+            />
+          )}
+          {!items.length && !changing && !list.isPending && !list.error && (
+            <div className="field-empty">
+              <strong data-motion-value="text">
+                {search.search ? '没有匹配的申请' : history ? '暂无已处理申请' : '暂无待审核申请'}
+              </strong>
+            </div>
+          )}
+          <StaffListMore list={list} disabled={busy || changing} />
+          {!history && reviewOpen && ids.length > 0 && (
+            <Modal
+              title={`审核 ${ids.length} 条申请`}
+              compact
+              dismissible={!busy}
+              onClose={closeReview}
+              footer={
+                <div className="review-decision-actions">
+                  <button
+                    data-track="staff.accounts.button.21"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => review('rejected')}
+                  >
+                    拒绝申请
+                  </button>
+                  <button
+                    data-track="staff.accounts.button.22"
+                    type="button"
+                    className="field-primary"
+                    disabled={busy || !verified}
+                    onClick={() => review('approved')}
+                  >
+                    {busy ? '正在处理…' : '批准申请'}
+                  </button>
+                </div>
+              }
+            >
+              <div className="review-decision">
                 <label className="workspace-check">
                   <input
-                    data-track="staff.accounts.input.18"
+                    data-track="staff.accounts.input.19"
                     type="checkbox"
-                    aria-label={`选择 ${item.studentId}`}
+                    checked={verified}
                     disabled={busy}
-                    checked={ids.includes(item.id)}
-                    onChange={(event) => {
-                      setVerified(false);
-                      setSelected(
-                        event.target.checked
-                          ? [...ids, item.id]
-                          : ids.filter((id) => id !== item.id)
-                      );
-                    }}
+                    onChange={(event) => setVerified(event.target.checked)}
                   />
-                  <strong data-motion-value="text">{item.name}</strong>
+                  我已逐一核实选中申请的本人身份
                 </label>
-              ) : (
-                <strong data-motion-value="text">{item.name}</strong>
-              )}
-              <span data-motion-value="text">{item.studentId}</span>
-            </div>
-            <div>
-              <span data-motion-value="text">{roleLabels[item.expectedRole] || '其他角色'}</span>
-              <small data-motion-value="text">
-                所属 {item.homeCampus} · 授权 {item.authorizedCampuses.join('、')}
-              </small>
-            </div>
-            <div>
-              <span data-motion-value="text" className="account-state" data-state={item.status}>
-                {enrollmentLabels[item.status] || '状态已更新'}
-              </span>
-              {item.reviewNote && <small data-motion-value="text">{item.reviewNote}</small>}
-            </div>
-          </article>
-        ))}
-      </div>
-      {!items.length && !list.isPending && !list.error && (
-        <div className="field-empty">
-          <strong data-motion-value="text">{history ? '暂无已处理申请' : '暂无待审核申请'}</strong>
-        </div>
+                <textarea
+                  data-track="staff.accounts.textarea.20"
+                  aria-label="审核说明（选填）"
+                  placeholder="审核说明（选填）"
+                  rows={2}
+                  maxLength={300}
+                  value={note}
+                  disabled={busy}
+                  onChange={(event) => setNote(event.target.value)}
+                />
+                <Notice>{message}</Notice>
+              </div>
+            </Modal>
+          )}
+        </>
       )}
-      {!history && pending.length > 0 && (
-        <section className="field-card review-decision">
-          <strong data-motion-value="number">已选 {ids.length} 人</strong>
-          <label className="workspace-check">
-            <input
-              data-track="staff.accounts.input.19"
-              type="checkbox"
-              checked={verified}
-              disabled={busy || !ids.length}
-              onChange={(event) => setVerified(event.target.checked)}
-            />
-            我已逐一核实选中申请的本人身份
-          </label>
-          <label>
-            审核说明（选填）
-            <textarea
-              data-track="staff.accounts.textarea.20"
-              rows={2}
-              maxLength={300}
-              value={note}
-              disabled={busy}
-              onChange={(event) => setNote(event.target.value)}
-            />
-          </label>
-          <div className="field-actions">
-            <button
-              data-track="staff.accounts.button.21"
-              disabled={busy || !ids.length}
-              onClick={() => review('rejected')}
-            >
-              拒绝申请
-            </button>
-            <button
-              data-track="staff.accounts.button.22"
-              className="field-primary"
-              disabled={busy || !ids.length || !verified}
-              onClick={() => review('approved')}
-            >
-              {busy ? '正在处理…' : '批准申请'}
-            </button>
-          </div>
-        </section>
-      )}
-    </>
+      {showInvitations && <StaffListMore list={invitations} disabled={busy || changing} />}
+    </section>
   );
 }
 
-function Invitations() {
-  const client = useQueryClient();
-  const active = useContext(ActivityContext),
-    list = useQuery<ItemsResponse<InvitationItem>>({
-      queryKey: ['/api/staff-whitelist'],
-      enabled: active
-    });
-  const [busy, setBusy] = useState(false),
-    [message, setMessage] = useState(''),
-    [query, setQuery] = useState('');
-  const lock = useRef(false);
-  async function run(operation: () => unknown) {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setMessage('');
-    try {
-      await operation();
-      await Promise.all(
-        ['/api/activation-requests', '/api/users', '/api/staff-whitelist', '/api/members'].map(
-          (path) => client.invalidateQueries({ queryKey: [path] })
-        )
-      );
-    } catch (failureValue) {
-      const failure = failureFrom(failureValue);
-      setMessage(failure.message);
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
-  }
-  const items = (list.data?.items || []).filter((item) =>
-    `${item.studentId} ${item.expectedName || ''}`.includes(query.trim())
-  );
+function InvitationList({
+  items,
+  query,
+  busy,
+  loading,
+  failed,
+  onToggle
+}: {
+  items: InvitationItem[];
+  query: string;
+  busy: boolean;
+  loading: boolean;
+  failed: boolean;
+  onToggle(item: InvitationItem): unknown;
+}) {
   return (
     <>
-      <div className="workspace-list-tools">
-        <label>
-          查找加入资格
-          <input
-            data-track="staff.accounts.input.23"
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="学号或姓名"
-          />
-        </label>
-        <RefreshButton
-          data-track="staff.accounts.button.24"
-          disabled={busy || list.isPending}
-          onRefresh={() => list.refetch({ throwOnError: true })}
-          label="刷新资格"
-          compactOnMobile
-        />
-      </div>
-      <Notice>{list.error?.message || message}</Notice>
-      <div data-motion-list="reveal" className="account-list" aria-busy={list.isPending}>
+      <div data-motion-list="reveal" className="activation-review-list" aria-busy={loading}>
         {items.map((item) => (
-          <article
-            data-motion-item=""
-            className="field-card account-row invite-row"
-            key={item.studentId}
-          >
-            <div className="account-identity">
-              <strong data-motion-value="text">{item.expectedName || '待核实姓名'}</strong>
-              <span data-motion-value="text">{item.studentId}</span>
+          <article data-motion-item="" className="activation-review-row" key={item.studentId}>
+            <div className="activation-review-identity">
+              <span className="activation-review-identity-text">
+                <strong data-motion-value="text">{item.expectedName || '待核实姓名'}</strong>
+                <span className="activation-review-meta" data-motion-value="text">
+                  {item.studentId}
+                </span>
+              </span>
             </div>
-            <div>
+            <div className="activation-review-details">
               <span data-motion-value="text">{roleLabels[item.expectedRole] || '其他角色'}</span>
-              <small data-motion-value="text">授权 {item.authorizedCampuses.join('、')}</small>
+              <span className="activation-review-meta" data-motion-value="text">
+                授权 {item.authorizedCampuses.join('、') || '无'}
+              </span>
             </div>
-            <span data-motion-value="text" className="account-state" data-state={item.status}>
-              {enrollmentLabels[item.status] || '状态已更新'}
-            </span>
-            <div>
+            <div className="activation-review-actions">
+              <span data-motion-value="text" className="account-state" data-state={item.status}>
+                {enrollmentLabels[item.status] || '状态已更新'}
+              </span>
               {item.status !== 'activated' && (
                 <button
                   data-track="staff.accounts.button.25"
+                  type="button"
                   disabled={busy}
-                  onClick={() =>
-                    run(async () => {
-                      await request(`/api/staff-whitelist/${encodeURIComponent(item.studentId)}`, {
-                        method: 'PATCH',
-                        body: { status: item.status === 'open' ? 'revoked' : 'open' }
-                      });
-                      setMessage('加入资格已更新。');
-                    })
-                  }
+                  onClick={() => onToggle(item)}
                 >
                   {item.status === 'open' ? '撤销资格' : '恢复资格'}
                 </button>
@@ -729,10 +960,10 @@ function Invitations() {
           </article>
         ))}
       </div>
-      {!items.length && !list.isPending && !list.error && (
+      {!items.length && !loading && !failed && (
         <div className="field-empty">
           <strong data-motion-value="text">
-            {query ? '没有匹配的加入资格' : '还没有加入名单'}
+            {query ? '没有匹配的激活资格' : '暂无激活资格记录'}
           </strong>
         </div>
       )}

@@ -23,7 +23,8 @@ import {
   businessIdentityEligible,
   periodsOverlap
 } from '../../modules/identity/public.ts';
-import { nextYearDate } from '../../../shared/time.ts';
+import { academicYear, nextYearDate } from '../../../shared/time.ts';
+import { suggestedCollegeCampus } from '../../../shared/neu-colleges.ts';
 import { campusId } from '../../modules/authorization/scopes.ts';
 import {
   positionsFor,
@@ -83,7 +84,10 @@ function normalizeMember(
     positionCode: (value('positionCode') || 'member') as PositionCode,
     exchangeParticipation: boolean('exchangeParticipation'),
     maintenanceParticipation: boolean('maintenanceParticipation'),
-    effectiveFrom: value('effectiveFrom') || businessDate,
+    explicitDates: Boolean(row.effectiveFrom || row.effectiveTo),
+    effectiveFrom:
+      value('effectiveFrom') ||
+      (value('departmentId') ? academicYear(businessDate).effectiveFrom : businessDate),
     authorizedCampuses: sorted(list(value('authorizedCampuses')).map((campus) => campusId(campus)))
   };
   if (
@@ -92,21 +96,41 @@ function normalizeMember(
   )
     fail(400, '学号或所属校区不正确');
   if (!validDate(item.effectiveFrom)) fail(400, '生效日期不正确');
-  const effectiveTo = value('effectiveTo') || nextYearDate(item.effectiveFrom);
+  const effectiveTo =
+    value('effectiveTo') ||
+    (item.departmentId
+      ? academicYear(item.effectiveFrom).effectiveTo
+      : nextYearDate(item.effectiveFrom));
   if (!validDate(effectiveTo) || effectiveTo <= item.effectiveFrom)
     fail(400, '结束日期必须晚于生效日期');
   if (item.authorizedCampuses.some((id) => !isDutyCampusId(id))) fail(400, '授权校区不正确');
   return { ...item, effectiveFrom: item.effectiveFrom, effectiveTo };
 }
 
-function parseImport(input: ImportInput, businessDate: string) {
+const importHeaders = new Map([
+  ['学号', 'studentId'],
+  ['姓名', 'name'],
+  ['校区', 'homeCampusId'],
+  ['所属校区', 'homeCampusId'],
+  ['学院', 'college'],
+  ['专业', 'major'],
+  ['部门', 'departmentId'],
+  ['正式部门', 'departmentId'],
+  ['职位', 'positionCode'],
+  ['职务', 'positionCode']
+]);
+
+function parseImport(
+  input: ImportInput,
+  businessDate: string,
+  departments: { id: string; code: string; name: string }[]
+) {
   if (typeof input.csv !== 'string' || input.csv.length > 1024 * 1024)
     fail(400, '成员导入内容不正确');
-  const rows = csvRows(input.csv.replace(/^\uFEFF/, ''));
+  const content = input.csv.replace(/^\uFEFF/, '');
+  const header = content.split(/\r?\n/, 1)[0];
+  const rows = csvRows(content, header.includes('\t') ? '\t' : ',');
   if (rows.length < 2 || rows.length > 201) fail(400, '每次请导入 1 至 200 名成员');
-  const headers = (rows.shift() ?? []).map((header) => header.trim());
-  if (headers.includes('accountTargets'))
-    fail(400, '一个成员只允许一个登录账号，请移除 accountTargets 列');
   const known = [
     'studentId',
     'name',
@@ -115,25 +139,56 @@ function parseImport(input: ImportInput, businessDate: string) {
     'major',
     'departmentId',
     'positionCode',
-    'exchangeParticipation',
-    'maintenanceParticipation',
     'configureActivation',
-    'effectiveFrom',
-    'effectiveTo',
     'authorizedCampuses'
   ];
-  if (new Set(headers).size !== headers.length || headers.some((header) => !known.includes(header)))
-    fail(400, '导入表头包含重复或未知字段');
-  for (const key of ['studentId', 'name'])
-    if (!headers.includes(key)) fail(400, `缺少导入列：${key}`);
+  const headers = (rows.shift() ?? []).map(
+    (header) => importHeaders.get(header.trim()) || header.trim()
+  );
+  const columns = headers.flatMap((field, index) =>
+    known.includes(field) ? [{ field, index }] : []
+  );
+  const fields = new Set(columns.map(({ field }) => field));
+  if (fields.size !== columns.length) fail(400, '导入表头包含重复字段');
+  for (const [label, key] of [
+    ['学号', 'studentId'],
+    ['姓名', 'name']
+  ])
+    if (!fields.has(key)) fail(400, `缺少导入列：${label}`);
+  const defaults = { ...input.defaults };
+  for (const field of [
+    'exchangeParticipation',
+    'maintenanceParticipation',
+    'effectiveFrom',
+    'effectiveTo'
+  ])
+    delete defaults[field];
   const items = rows.map((cells, index) => {
     if (cells.length !== headers.length) fail(400, `第 ${index + 2} 行列数不正确`);
     try {
-      return normalizeMember(
-        Object.fromEntries(headers.map((header, column) => [header, cells[column].trim()])),
-        input.defaults || {},
-        businessDate
+      const row = Object.fromEntries(
+        columns.map(({ field, index }) => [field, cells[index].trim()])
       );
+      if (row.departmentId) {
+        const matches = departments.filter(({ id, code, name }) =>
+          [id, code, name].includes(row.departmentId)
+        );
+        if (matches.length !== 1) fail(400, `无法唯一识别部门「${row.departmentId}」`);
+        row.departmentId = matches[0].id;
+      }
+      if (row.homeCampusId === '南湖' || row.homeCampusId === '南湖校区')
+        row.homeCampusId = 'campus-nanhu';
+      if (row.homeCampusId === '浑南' || row.homeCampusId === '浑南校区')
+        row.homeCampusId = 'campus-hunnan';
+      const position = Object.entries(positionLabels).find(
+        ([, label]) => label === row.positionCode
+      );
+      if (position) row.positionCode = position[0];
+      if (row.positionCode && !Object.hasOwn(positionLabels, row.positionCode))
+        fail(400, `无法识别职位「${row.positionCode}」`);
+      if (row.positionCode && !row.departmentId && !defaults.departmentId)
+        fail(400, '填写职位时需要指定部门');
+      return normalizeMember(row, defaults, businessDate);
     } catch (error) {
       if (error instanceof HttpError && error.status === 400)
         fail(400, `第 ${index + 2} 行：${error.message}`);
@@ -165,26 +220,30 @@ export function memberImportDomain({
       input.homeCampusAction !== 'replace'
     )
       fail(400, '所属校区更新方式不正确');
+    const departments = await repository.listDepartments();
     const items = single
       ? [normalizeMember(input, {}, context.businessDate)]
-      : parseImport(input, context.businessDate);
-    const [snapshot, roles, departments] = await Promise.all([
+      : parseImport(input, context.businessDate, departments);
+    const [snapshot, roles] = await Promise.all([
       repository.memberImportSnapshot(items.map((item) => item.studentId)),
-      repository.listRoles(),
-      repository.listDepartments()
+      repository.listRoles()
     ]);
     const data = snapshot.data;
     const byStudent = new Map(data.members.map((member) => [member.student_id, member]));
     const byDepartment = new Map(departments.map((department) => [department.id, department]));
-    const plans = items.map((item) => {
+    const plans = items.map((item, index) => {
+      const rowPrefix = single ? '' : `第 ${index + 2} 行：`;
       const existing = byStudent.get(item.studentId);
       if (existing && !item.homeCampusProvided && input.homeCampusAction !== 'replace')
         item.homeCampusId = existing.home_campus_id;
-      if (!isDutyCampusId(item.homeCampusId)) fail(400, '请选择有效的所属校区');
+      if (!existing && !item.homeCampusProvided && item.college)
+        item.homeCampusId = suggestedCollegeCampus(item.college) || item.homeCampusId;
+      if (!isDutyCampusId(item.homeCampusId)) fail(400, `${rowPrefix}请选择有效的所属校区`);
       if (item.departmentId && !byDepartment.has(item.departmentId))
-        fail(400, '请选择启用的实际部门');
+        fail(400, `${rowPrefix}请选择启用的实际部门`);
       const unit = byDepartment.get(item.departmentId);
-      if (unit && !positionsFor(unit).includes(item.positionCode)) fail(400, '职位与组织不匹配');
+      if (unit && !positionsFor(unit).includes(item.positionCode))
+        fail(400, `${rowPrefix}职位与组织不匹配`);
       const memberId = existing?.id || `member-${item.studentId}`;
       const accounts = data.accounts.filter((account) => account.member_id === memberId);
       if (accounts.length > 1) fail(409, '成员关联多个登录账号，导入已停止');
@@ -192,10 +251,11 @@ export function memberImportDomain({
       const invitation = data.invitations.find(
         (invitation) => invitation.student_id === item.studentId
       );
-      if (!account && !item.authorizedCampuses.length) {
-        item.authorizedCampuses = invitation
-          ? sorted((JSON.parse(invitation.campuses) as string[]).map((campus) => campusId(campus)))
-          : [item.homeCampusId];
+      if (!existing) item.authorizedCampuses = [item.homeCampusId];
+      if (existing && !account && invitation && !item.authorizedCampuses.length) {
+        item.authorizedCampuses = sorted(
+          (JSON.parse(invitation.campuses) as string[]).map((campus) => campusId(campus))
+        );
       }
       const memberships = data.memberships.filter(
         (membership) => membership.member_id === memberId
@@ -304,14 +364,21 @@ export function memberImportDomain({
             (!old.effective_to || old.effective_from < old.effective_to) &&
             (post.assignmentType !== 'primary' || old.is_primary === 1)
         );
-        const exact = matches.some(
+        const exact = matches.find(
           (old) =>
             (post.assignmentType !== 'primary' || old.department_id === post.departmentId) &&
             old.position_code === post.positionCode &&
             old.effective_from <= item.effectiveFrom &&
             (!old.effective_to || item.effectiveFrom < old.effective_to)
         );
-        if (exact) continue;
+        if (exact) {
+          if (
+            item.explicitDates &&
+            (exact.effective_from !== item.effectiveFrom || exact.effective_to !== item.effectiveTo)
+          )
+            plan.conflicts.push('任职日期与现有记录不同，请在人员详情中修正日期');
+          continue;
+        }
         if (
           post.assignmentType === 'primary' &&
           existing?.retired_effective_from &&

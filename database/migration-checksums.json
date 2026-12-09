@@ -59,7 +59,12 @@
     "0056_remove_roster_leave.sql": "1ed55f7058e24541173349f3d2f9d54074d57f9137782f483edb7b9c87f2fabf",
     "0057_duty_assignment_source.sql": "df949d537015536c50570e9b646e0292fda81f5a2b5d0c9aa4804d76562492a9",
     "0058_staff_identity_lifecycle.sql": "e369aa720b8090f11b3dc1ab0a0007ea19ddfe1bae1e01df22af1aa369f24358",
-    "0059_product_series.sql": "7ed5340637922e39deef27329accb0c888349c86c79eeb79c51c72498e4f2cad"
+    "0059_product_series.sql": "7ed5340637922e39deef27329accb0c888349c86c79eeb79c51c72498e4f2cad",
+    "0060_activation_member_campus.sql": "40ae1a6834828eed919e0f60532e67b4a174b665ef39ee8c70cf6135daffde16",
+    "0061_unify_staff_status.sql": "e3af84c6ac2d9737a3248e02bacc353f5da347e15d193c5da85f59d01c5e1644",
+    "0062_retired_appointment_start.sql": "6ede89bc96789152b12d44d6f00ccb62a9efbc2374f0c7f4004f140b4155c857",
+    "0063_staff_list_indexes.sql": "078a0e122defe28f8d2fd4e6183fc9142df4c20c4b7bd588207f7048d85aa1bb",
+    "0064_staff_reporting_indexes.sql": "eb8dc2956ed7902afc117a2593b77c952550e076c76c5f8ecc252dad6a3affdc"
   },
   "database/staff-migrations": {
     "0001_initial.sql": "6f2b0cce7f26f98d82aff4cc2e2c4a213e3b58be436b0950906a53dc14f971dd",
@@ -118,6 +123,11 @@
     "0056_remove_roster_leave.sql": "1ed55f7058e24541173349f3d2f9d54074d57f9137782f483edb7b9c87f2fabf",
     "0057_duty_assignment_source.sql": "df949d537015536c50570e9b646e0292fda81f5a2b5d0c9aa4804d76562492a9",
     "0058_staff_identity_lifecycle.sql": "e369aa720b8090f11b3dc1ab0a0007ea19ddfe1bae1e01df22af1aa369f24358",
-    "0059_product_series.sql": "7ed5340637922e39deef27329accb0c888349c86c79eeb79c51c72498e4f2cad"
+    "0059_product_series.sql": "7ed5340637922e39deef27329accb0c888349c86c79eeb79c51c72498e4f2cad",
+    "0060_activation_member_campus.sql": "40ae1a6834828eed919e0f60532e67b4a174b665ef39ee8c70cf6135daffde16",
+    "0061_unify_staff_status.sql": "e3af84c6ac2d9737a3248e02bacc353f5da347e15d193c5da85f59d01c5e1644",
+    "0062_retired_appointment_start.sql": "6ede89bc96789152b12d44d6f00ccb62a9efbc2374f0c7f4004f140b4155c857",
+    "0063_staff_list_indexes.sql": "078a0e122defe28f8d2fd4e6183fc9142df4c20c4b7bd588207f7048d85aa1bb",
+    "0064_staff_reporting_indexes.sql": "eb8dc2956ed7902afc117a2593b77c952550e076c76c5f8ecc252dad6a3affdc"
   }
 }

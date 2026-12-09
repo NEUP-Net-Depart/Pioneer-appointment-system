@@ -7,6 +7,7 @@ import { database, seedStaff } from './helpers/database.ts';
 import { staffPlatformRepository } from '../src/db/staff-platform.ts';
 import { staffServices } from './fixtures/staff-services.ts';
 import { userRepository } from '../src/db/users.ts';
+import { userService } from '../src/services/users.ts';
 
 test('combined appointments validate together and advance the member revision once', async (t) => {
   let db: import("./helpers/database.ts").TestDatabase, repository: ReturnType<typeof staffPlatformRepository>, staff: ReturnType<typeof staffServices>, actor: import("../src/db/records.ts").AccountRecord, member: Awaited<ReturnType<typeof staff.createMember>>['member'], revision: number, input: { revision: number; effectiveFrom: string; requestId: string; memberships: Array<{ assignmentType: string; departmentId?: string; positionCode?: string }> }, result: Awaited<ReturnType<typeof staff.addMembership>>;
@@ -142,7 +143,7 @@ test('combined appointments validate together and advance the member revision on
           assert.equal(
             present((await repository.listMemberships(member.memberId)).find((item) => item.isPrimary))
               .effectiveTo,
-            '2027-01-01'
+            '2026-09-01'
           );
         }
       }
@@ -159,7 +160,10 @@ test('account and workbench identities contain only effective appointments for o
     "INSERT INTO member_department_memberships(id,member_id,department_id,assignment_type,is_primary,position_code,effective_from,created_at) VALUES('hardware','member-20261001','dept-hardware','primary',1,'member','2026-01-01','2026-01-01'),('exchange','member-20261001','dept-hardware','exchange',0,'member','2026-01-01','2026-01-01'),('affairs','member-20261001','dept-office','maintenance_affairs',0,'member','2026-01-01','2026-01-01'),('expired','member-20261001','dept-network','maintenance_affairs',0,'member','2025-01-01','2025-01-01'); UPDATE member_department_memberships SET effective_to='2026-01-01' WHERE id='expired';"
   );
   const users = userRepository(db);
-  const list = await users.list(['南湖']);
+  const list = await users.list({
+    actor: { account: 'root001', memberId: 'member-root001', role: 'superadmin', authorizedCampuses: ['南湖'] },
+    q: '', after: []
+  });
   const detail = present(await users.find('20261001', { withRoles: true }));
   assert.deepEqual(list.find(item => item.account === '20261001')?.identities, detail.identities);
   assert.deepEqual(
@@ -172,6 +176,38 @@ test('account and workbench identities contain only effective appointments for o
   const staff = staffServices(db, '00'.repeat(32));
   const home = await staff.field.home(ordinary);
   assert.deepEqual(home.identities, []);
+});
+
+test('account updates protect the actor and target authorization snapshots', async (t) => {
+  const db = database();
+  t.after(() => db.sqlite.close());
+  seedStaff(db, '20261001');
+  seedStaff(db, '20261002');
+  db.sqlite.exec(`INSERT INTO member_department_memberships
+    (id,member_id,department_id,assignment_type,is_primary,position_code,effective_from,created_at)
+    VALUES('head','member-20261001','dept-office','primary',1,'head','2000-01-01','2000-01-01')`);
+  const users = userRepository(db);
+  const staff = staffServices(db, '00'.repeat(32));
+  const service = userService(users, staff);
+  const actor = present(await users.find('20261001'));
+  const target = present(await users.find('20261002'));
+  const auditRecord = { actorAccount: actor.account, actorMemberId: actor.memberId,
+    authVersion: actor.authVersion, action: 'accounts.updated' };
+  function advanceAuthorization(account: string) {
+    db.sqlite.prepare('UPDATE staff_accounts SET auth_version=auth_version+1 WHERE account=?').run(account);
+  }
+  advanceAuthorization(target.account);
+  assert.equal(await users.update(target, { passwordHash: 'uncommitted' }, { auditRecord }), null);
+  const currentTarget = present(await users.find(target.account));
+  advanceAuthorization(actor.account);
+  assert.equal(await users.update(currentTarget, { passwordHash: 'uncommitted' }, { auditRecord }), null);
+  assert.deepEqual(await users.find(target.account), currentTarget);
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM audit_events WHERE action='authorization.account.updated'").get()?.count, 0);
+  await service.update(target.account, { password: 'LocalTest+2026', revision: target.revision }, actor);
+  const updated = present(await users.find(target.account));
+  assert.notEqual(updated.passwordHash, target.passwordHash);
+  assert.equal(updated.tokenVersion, target.tokenVersion + 1);
+  assert.equal(updated.revision, target.revision + 1);
 });
 
 test('independent identities work without selecting a department and cannot overlap or duplicate through import', async (t) => {

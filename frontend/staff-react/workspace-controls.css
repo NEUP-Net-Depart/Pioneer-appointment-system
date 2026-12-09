@@ -740,8 +740,7 @@
   transform: translateY(1px);
   box-shadow: inset 0 1px 3px #0008;
 }
-.workspace-panel-toolbar,
-.accounts-section-heading {
+.workspace-panel-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -791,8 +790,7 @@
     .workspace-panel-actions,
     .field-actions,
     .schedule-actions,
-    .members-list-actions,
-    .accounts-section-heading
+    .members-list-actions
   )
   > button,
 .week-picker > div > button {
@@ -910,10 +908,6 @@
     transform: rotate(360deg);
   }
 }
-.accounts-section-heading > .workspace-section-nav {
-  margin: 0;
-  flex: 1;
-}
 .workspace-segmented-control {
   display: inline-flex;
   align-items: center;
@@ -994,12 +988,6 @@
     margin-left: 0;
     justify-content: space-between;
     gap: 8px;
-  }
-  .accounts-section-heading > .workspace-section-nav {
-    flex-basis: 100%;
-  }
-  .accounts-section-heading > button {
-    margin-left: auto;
   }
 }
 @media (prefers-reduced-motion: reduce) {

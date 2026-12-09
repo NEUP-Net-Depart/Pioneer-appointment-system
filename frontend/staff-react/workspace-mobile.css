@@ -277,16 +277,6 @@
     padding-inline: 8px;
     overflow-wrap: anywhere;
   }
-  .field-app .accounts-section-heading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-  .field-app .accounts-section-heading > .workspace-section-nav,
-  .field-app .accounts-section-heading > button {
-    width: 100%;
-    margin: 0;
-  }
   .field-app .accounts-workspace .workspace-list-tools {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 44px;

@@ -56,7 +56,7 @@ export function statsRepository(db: Database) {
           SELECT assigned_to AS account,COUNT(*) AS started,COUNT(CASE WHEN ${finished} THEN 1 END) AS completed
           FROM appointments WHERE ${where} AND assigned_to IS NOT NULL AND status IN ('in_progress','completed')
           GROUP BY assigned_to
-        ) w LEFT JOIN staff_accounts s ON s.account=w.account AND s.status='enabled'
+        ) w LEFT JOIN staff_accounts s ON s.account=w.account AND EXISTS(SELECT 1 FROM members m WHERE m.id=s.member_id AND m.status='active')
         LEFT JOIN members m ON m.id=s.member_id
         ORDER BY w.completed DESC,w.account`).bind(identityDate,identityDate,...args);
       const [summary, daily, faults, campuses, technicians] = await db.batch([

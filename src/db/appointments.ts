@@ -99,7 +99,7 @@ function rowEntries(row: AppointmentRow) {
 
 
 const assigneeName =
-  "(SELECT trim(name) FROM staff_accounts WHERE account=appointments.assigned_to AND status='enabled') AS assigned_to_name";
+  "(SELECT trim(s.name) FROM staff_accounts s JOIN members m ON m.id=s.member_id WHERE s.account=appointments.assigned_to AND m.status='active') AS assigned_to_name";
 const memberIdentity =
   '(SELECT member_id FROM staff_accounts WHERE account=appointments.assigned_to) AS assigned_member_id';
 const select = `SELECT appointments.*,(SELECT trim(name) FROM staff_accounts WHERE account=appointments.received_by) AS received_by_name,(SELECT paused FROM service_day_overrides s JOIN campuses c ON c.id=s.campus_id WHERE s.business_date=appointments.date AND c.name=appointments.campus) AS service_paused,${assigneeName},${memberIdentity} FROM appointments`;
@@ -400,7 +400,7 @@ export function appointmentRepository(db: Database) {
         FROM appointments WHERE id LIKE ? OR id LIKE ? OR id LIKE ?
         HAVING 1 ${request ? 'AND NOT EXISTS(SELECT 1 FROM booking_requests WHERE request_key=?)' : ''}
         ${onsite ? `AND EXISTS(SELECT 1 FROM staff_accounts s JOIN members m ON m.id=s.member_id JOIN staff_access_campuses g ON g.account=s.account
-         WHERE s.account=? AND s.auth_version=? AND s.status='enabled' AND m.status='active' AND g.campus=?)` : ''}
+         WHERE s.account=? AND s.auth_version=? AND m.status='active' AND g.campus=?)` : ''}
         ON CONFLICT(registered_by,registration_key) DO UPDATE SET registration_key=excluded.registration_key RETURNING *`
         )
         .bind(
@@ -441,7 +441,7 @@ export function appointmentRepository(db: Database) {
       const keys=writable.filter(key=>patch[key]!==undefined);
       if (!keys.length) return null;
       const guard=workflow ? ` AND EXISTS(SELECT 1 FROM staff_accounts sa JOIN members m ON m.id=sa.member_id
-        WHERE sa.account=? AND sa.auth_version=? AND sa.status='enabled' AND m.status='active')
+        WHERE sa.account=? AND sa.auth_version=? AND m.status='active')
         AND EXISTS(SELECT 1 FROM staff_access_campuses g WHERE g.account=? AND g.campus=appointments.campus)` : '';
       const statement=db.prepare(`UPDATE appointments SET ${keys.map(key=>columns[key]+'=?').join(',')},revision=revision+1
         WHERE id=? AND revision=?${guard} RETURNING *`)

@@ -567,6 +567,26 @@
 .member-detail-editor {
   min-width: 0;
 }
+.member-detail-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+.member-detail-summary > .staff-identities {
+  flex: 1 1 8rem;
+}
+.member-detail-summary .workspace-refresh-control {
+  min-width: 0;
+}
+.member-detail-summary .workspace-refresh-state {
+  position: static;
+}
+.member-detail-summary .workspace-refresh-state:empty {
+  display: none;
+}
 .member-detail-editor > .field-muted {
   margin-top: 0;
 }
@@ -725,9 +745,53 @@
   justify-content: space-between;
   gap: 16px;
 }
-.member-memberships-heading h3 {
+.member-memberships-heading {
+  flex-wrap: wrap;
+}
+.member-membership-actions {
+  display: flex;
+  gap: 12px;
+  margin-left: auto;
+}
+.member-membership-actions > button {
+  white-space: nowrap;
+}
+.member-memberships-heading h3,
+.member-account h3 {
   margin: 0;
   font-size: 17px;
+}
+.member-account-security,
+.member-account-permissions {
+  display: grid;
+  gap: 16px;
+  align-items: center;
+}
+.member-account-security {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-bottom: 20px;
+}
+.member-account-security > :not(:first-child):not(button) {
+  grid-column: 1 / -1;
+}
+.member-account p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.member-account-security > form > fieldset {
+  margin: 0;
+}
+.member-account-permissions {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.member-account-permissions ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
+  gap: 10px 18px;
+  margin: 0;
+  padding-inline-start: 1.25em;
+  overflow-wrap: anywhere;
 }
 .member-membership-list {
   display: grid;
@@ -736,21 +800,41 @@
   padding: 16px 0;
   border-bottom: 1px solid var(--line, #dce0e6);
 }
-.member-membership-row > div {
+.membership-row-content {
   min-width: 0;
+}
+.membership-row-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.membership-row-heading > span {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
 }
 .member-membership-row p {
   margin: 6px 0 0;
   color: var(--muted, #657080);
   font-variant-numeric: tabular-nums;
 }
-.member-membership-row > button {
-  flex-shrink: 0;
+.membership-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.membership-row-actions:empty {
+  display: none;
+}
+.membership-row-actions > button {
+  white-space: nowrap;
 }
 .member-detail-editor .member-membership-editor {
   padding: 20px;
   border: 1px solid var(--line, #dce0e6);
   border-radius: 12px;
+  scroll-margin-block-start: 12px;
 }
 .member-detail-editor .member-membership-editor > fieldset {
   margin: 0;
@@ -770,13 +854,101 @@
   font-size: inherit;
   font-weight: 400;
 }
-@media (max-width: 480px) {
+@media (max-width: 700px) {
+  .field-modal.member-detail-dialog > header > button,
+  .member-detail-summary .workspace-refresh-control > button {
+    min-height: 44px;
+    padding: 0 8px;
+    border-color: transparent;
+    border-radius: 6px;
+    background: transparent;
+    font-size: 13px;
+  }
+  .field-modal.member-detail-dialog > header > button:not(:disabled):is(:hover, :active),
+  .member-detail-summary .workspace-refresh-control > button:not(:disabled):is(:hover, :active) {
+    background: var(--workspace-subtle, #f7f8fa);
+  }
+  .field-modal.member-detail-dialog .workspace-section-nav {
+    grid-template-columns: repeat(var(--workspace-section-count), minmax(0, 1fr));
+    gap: 4px;
+    padding-bottom: 0;
+    margin-bottom: 12px;
+  }
+  .field-modal.member-detail-dialog .workspace-section-nav > button {
+    min-height: 44px;
+    padding-inline: 0;
+    font-size: 13px;
+  }
+  .member-memberships {
+    gap: 16px;
+  }
+  .member-memberships-heading:not(:has(.member-membership-actions)),
+  .member-memberships-heading h3 {
+    display: none;
+  }
+  .member-membership-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    width: 100%;
+    gap: 8px;
+    margin: 0;
+  }
+  .member-membership-actions > button {
+    min-height: 44px;
+    padding: 0 8px;
+    border-radius: 6px;
+  }
+  .member-membership-actions > button:only-child {
+    justify-self: end;
+    min-width: calc((100% - 8px) / 2);
+  }
   .member-detail-editor .member-membership-editor {
     padding: 14px;
   }
   .member-membership-row {
-    flex-wrap: wrap;
-    gap: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .member-membership-list {
+    border-block-start: 1px solid var(--line);
+  }
+  .membership-row-heading {
+    justify-content: space-between;
+  }
+  .membership-row-actions {
+    flex-wrap: nowrap;
+    justify-content: start;
+    justify-self: start;
+    max-width: 100%;
+    gap: 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--workspace-subtle);
+  }
+  .membership-row-actions > button {
+    inline-size: 5.25rem;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font-size: 13px;
+  }
+  .membership-row-actions > button + button {
+    border-inline-start: 1px solid var(--line);
+  }
+  .membership-row-actions > button:first-child {
+    border-start-start-radius: 5px;
+    border-end-start-radius: 5px;
+  }
+  .membership-row-actions > button:last-child {
+    border-start-end-radius: 5px;
+    border-end-end-radius: 5px;
+  }
+  .membership-row-actions > button:not(:disabled):is(:hover, :active) {
+    background: var(--line);
   }
 }
 .workspace-checks label,
@@ -807,20 +979,274 @@
   padding: 12px;
   background: white;
 }
-.review-row {
-  grid-template-columns: minmax(140px, 1fr) minmax(160px, 1.2fr) minmax(100px, 1fr);
+.activation-review,
+.members-workspace {
+  padding-inline: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--workspace-surface, #fff);
 }
-.invite-row {
-  grid-template-columns: minmax(140px, 1fr) minmax(160px, 1.2fr) minmax(90px, 0.7fr) auto;
+.activation-review {
+  margin-block: 20px;
+  padding-block: 20px;
+}
+.activation-review-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 280px) auto minmax(max-content, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  margin-block-end: 16px;
+}
+.activation-review-toolbar > .workspace-refresh-control {
+  min-width: 0;
+}
+#staff-react-root .activation-review-search {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding-block: 0;
+}
+.activation-review-toolbar .workspace-refresh-state {
+  top: auto;
+  bottom: calc(100% + 2px);
+  inset-inline: 0 auto;
+}
+.activation-review-tabs {
+  display: flex;
+  justify-self: end;
+  gap: 4px;
+}
+#staff-react-root .activation-review-tabs > button {
+  min-width: 76px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  white-space: nowrap;
+}
+#staff-react-root
+  .activation-review-tabs
+  > button:is([aria-pressed='true'], :hover:not(:disabled)) {
+  background: var(--workspace-subtle);
+  color: var(--ink);
+}
+.activation-review-list:not(:empty) {
+  border-block: 1px solid var(--line);
+}
+.field-app .activation-review .field-empty {
+  padding: 20px 0 4px;
+}
+.activation-review-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.6fr) minmax(0, 1.4fr) auto;
+  grid-template-areas: 'identity details actions';
+  align-items: center;
+  gap: 8px 20px;
+  padding: 14px 12px;
+  overflow-wrap: anywhere;
+}
+.activation-review-row + .activation-review-row {
+  border-top: 1px solid var(--line);
+}
+.activation-review-row.activation-review-request {
+  grid-template-columns: minmax(120px, 0.6fr) minmax(0, 1.4fr);
+  grid-template-areas: 'identity summary';
+  gap: 0 12px;
+  padding-block: 4px;
+}
+.activation-review-request .activation-review-identity {
+  align-self: stretch;
+}
+#staff-react-root .activation-review-summary {
+  grid-area: summary;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'details actions';
+  align-self: stretch;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  font-weight: inherit;
+  text-align: start;
+}
+#staff-react-root button.activation-review-summary:hover:not(:disabled) {
+  background: var(--workspace-subtle);
+}
+#staff-react-root
+  .activation-review-request[data-selected='true']
+  button.activation-review-summary:hover:not(:disabled) {
+  background: #e9edf0;
+}
+.activation-review-row[data-selected='true'] {
+  position: relative;
+  isolation: isolate;
+}
+.activation-review-row[data-selected='true']::before {
+  position: absolute;
+  z-index: -1;
+  inset: 4px 0;
+  border-radius: 8px;
+  background: var(--workspace-subtle);
+  content: '';
+}
+.activation-review-identity {
+  grid-area: identity;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 44px;
+}
+label.activation-review-identity {
+  cursor: pointer;
+}
+#staff-react-root .activation-review-identity > input[type='checkbox'] {
+  flex: none;
+  margin: 0;
+}
+.activation-review-identity-text,
+.activation-review-details {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.activation-review-identity-text > strong {
+  font-size: 16px;
+}
+.activation-review-details {
+  grid-area: details;
+}
+.activation-review-meta {
+  color: var(--muted);
+  font-size: 13px;
+}
+.activation-review-identity-text > .activation-review-meta {
+  font-variant-numeric: tabular-nums;
+}
+.activation-review-difference {
+  font-size: 13px;
+  font-weight: 600;
+}
+.activation-review-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+#staff-react-root .activation-review-actions .account-state {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--workspace-subtle, #f3f5f7);
+  color: var(--muted);
+  white-space: nowrap;
+}
+#staff-react-root
+  .activation-review-actions
+  .account-state:is([data-state='approved'], [data-state='activated']) {
+  background: #e7ebef;
+  color: var(--ink);
+}
+#staff-react-root .activation-review-actions > button {
+  min-height: 44px;
+  padding-inline: 8px;
+  border-color: transparent;
+  background: transparent;
+  white-space: nowrap;
+}
+#staff-react-root .activation-review-actions > button:hover:not(:disabled) {
+  border-color: var(--line);
+  background: #fff;
+}
+@media (max-width: 700px) {
+  .activation-review {
+    margin-block: 16px;
+    padding: 12px;
+  }
+  .activation-review-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    margin-block-end: 12px;
+  }
+  .activation-review-toolbar .workspace-refresh-state {
+    inset-inline: auto 0;
+  }
+  .activation-review-tabs {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+  }
+  #staff-react-root .activation-review-tabs > button {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 8px;
+  }
+  .activation-review-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'identity actions'
+      'details details';
+    gap: 6px 8px;
+    padding: 12px;
+  }
+  .activation-review-identity,
+  .activation-review-actions {
+    gap: 6px;
+  }
+  .activation-review-row.activation-review-request {
+    grid-template-columns: minmax(90px, 0.7fr) minmax(0, 1.3fr);
+    grid-template-areas: 'identity summary';
+    gap: 0 8px;
+  }
+  #staff-react-root .activation-review-summary {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'details' 'actions';
+    padding-inline-end: 0;
+  }
+}
+.review-selection-bar {
+  position: sticky;
+  top: 8px;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-block-end: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--workspace-surface, #fff);
+  box-shadow: 0 2px 8px #22283112;
+}
+.review-selection-bar button {
+  flex-shrink: 0;
+}
+.activation-review-row :is(input, button) {
+  scroll-margin-block-start: 78px;
 }
 .review-decision {
-  margin-top: 24px;
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
-.review-decision > label:not(.workspace-check) {
+.review-decision textarea {
+  min-height: 56px;
+  resize: vertical;
+}
+.review-decision-actions {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+.review-decision-actions > button {
+  min-height: 44px;
 }
 @media (max-width: 1100px) {
   .account-row {
@@ -989,10 +1415,6 @@
 }
 .members-workspace {
   container-type: inline-size;
-  border: 1px solid #e6e8ec;
-  border-radius: 16px;
-  background: white;
-  overflow: hidden;
 }
 .member-import-preview {
   max-height: 55vh;
@@ -1004,7 +1426,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 16px;
-  padding: 20px;
+  padding-block: 20px 16px;
 }
 .members-panel-heading:has(.workspace-refresh-control) {
   padding-bottom: 28px;
@@ -1021,8 +1443,7 @@
   grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
   align-items: end;
   gap: 16px;
-  padding: 0 20px 20px;
-  border-bottom: 1px solid #e6e8ec;
+  padding-block-end: 16px;
 }
 .members-filter-grid > label {
   display: grid;
@@ -1050,11 +1471,10 @@
 @container (max-width: 640px) {
   .members-panel-heading {
     grid-template-columns: minmax(0, 1fr);
-    padding: 16px;
+    padding-block: 16px;
   }
   .members-filter-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 0 16px 16px;
     gap: 12px;
   }
   .members-filter-grid > label:first-child {
@@ -1070,9 +1490,11 @@
 }
 .members-workspace .members-results {
   border: 0;
+  border-block: 1px solid var(--line);
   box-shadow: none;
   border-radius: 0;
-  padding: 0 20px;
+  background: transparent;
+  padding: 0;
 }
 .members-results .react-row {
   min-height: 76px;
@@ -1080,6 +1502,34 @@
 }
 .members-results .react-row-head {
   min-height: 48px;
+}
+.members-results .react-row:not(.react-row-head) {
+  cursor: pointer;
+}
+#staff-react-root .members-results .member-review-link {
+  position: relative;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: inherit;
+  line-height: inherit;
+  text-underline-offset: 3px;
+}
+.member-review-link::after {
+  position: absolute;
+  inset: -12px -4px;
+  content: '';
+}
+.member-review-link > span {
+  text-decoration: underline;
+}
+.members-results [data-label='状态'] > small {
+  display: block;
+  margin-top: 4px;
 }
 .members-results .members-row-action {
   text-align: right;
@@ -1089,7 +1539,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
+  padding-block: 12px;
   color: #596575;
   font-size: 13px;
 }
@@ -1157,6 +1607,9 @@
   box-shadow: 0 4px 20px #2228310a;
 }
 @media (max-width: 767px) {
+  .members-workspace {
+    padding-inline: 12px;
+  }
   .members-workspace .members-tools {
     gap: 12px;
     padding: 16px;
@@ -1170,9 +1623,6 @@
   }
   .members-result-count {
     padding-bottom: 0;
-  }
-  .members-workspace .members-results {
-    padding: 0 16px;
   }
   .field-app .members-results .react-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1205,7 +1655,6 @@
   }
   .members-list-footer {
     flex-wrap: wrap;
-    padding: 16px;
   }
 }
 @media (max-width: 700px) {

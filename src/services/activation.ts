@@ -18,6 +18,7 @@ import { requireGrantScope } from './permissions.ts';
 import { businessIdentityEligible } from '../modules/identity/public.ts';
 import { stableJson } from '../platform/contracts.ts';
 import { tokenDigest } from './staff-platform/shared.ts';
+import { staffListPage, staffListQuery } from '../lib/staff-list-page.ts';
 
 export function activationService(
   repository: ReturnType<typeof activationRepository>,
@@ -33,13 +34,6 @@ export function activationService(
     // A scoped accounts.manage grant is the source of truth for ordinary
     // activation work. Keep only the protected top-level identity boundary.
     if (item.expectedRole === 'superadmin') fail(403, '不能管理系统管理员激活资格');
-  }
-  function inScope(actor: StaffAccountDto, item: InvitationScope) {
-    return (
-      item.expectedRole !== 'superadmin' &&
-      item.authorizedCampuses.length > 0 &&
-      item.authorizedCampuses.every((campus) => actor.authorizedCampuses.includes(campus))
-    );
   }
   async function memberState(id: string, actor: StaffAccountDto) {
     const context = await staff.contextFor(actor);
@@ -117,13 +111,7 @@ export function activationService(
       const { context, member, snapshot, roleVersions, view, eligible } = await memberState(id, actor);
       if (input.stateToken !== view.stateToken) fail(409, '成员授权或激活资格已变化，请刷新后重试');
       if (!view.canConfigure) fail(409, '请确认成员有效且已设置授权校区');
-      if (
-        !Array.isArray(input.authorizedCampuses) ||
-        !input.authorizedCampuses.length ||
-        input.authorizedCampuses.some((campus: unknown) => !CAMPUSES.some(value => value === campus))
-      )
-        fail(400, '请选择激活授权校区');
-      const campuses = [...new Set(input.authorizedCampuses as (typeof CAMPUSES)[number][])].sort();
+      const campuses = [...view.authorizedCampuses].sort();
       requireGrantScope(actor, campuses);
       if (!eligible(campuses)) fail(409, '所选校区没有有效业务身份或授权');
       const previous = snapshot.data.invitations[0];
@@ -159,9 +147,10 @@ export function activationService(
       }
       return (await memberState(id, actor)).view;
     },
-    async whitelist(actor: StaffAccountDto) {
+    async whitelist(actor: StaffAccountDto, input: ActivationInput = {}) {
       actor = await authorized(actor);
-      return { items: (await repository.listWhitelist()).filter((item) => inScope(actor, item)) };
+      const rows = await repository.listWhitelist({ ...staffListQuery(input, 2), campuses: actor.authorizedCampuses });
+      return staffListPage(rows, (item) => [item.createdAt, item.studentId]);
     },
     async changeWhitelist(id: string, input: ActivationInput, actor: StaffAccountDto) {
       actor = await authorized(actor);
@@ -217,10 +206,14 @@ export function activationService(
       if (!item) fail(404, '申请不存在或回执无效');
       return item;
     },
-    async requests(actor: StaffAccountDto) {
+    async requests(actor: StaffAccountDto, input: ActivationInput = {}) {
       actor = await authorized(actor);
-      const items = (await repository.listRequests()).filter((item) => inScope(actor, item));
-      return { items };
+      const view = input.view ?? 'pending';
+      if (view !== 'pending' && view !== 'history') fail(400, '审核视图不正确');
+      const studentId = stringField(input.studentId, '学号', 20);
+      if (studentId && !/^\d{6,20}$/.test(studentId)) fail(400, '学号不正确');
+      const rows = await repository.listRequests({ ...staffListQuery(input, 2), campuses: actor.authorizedCampuses, view, studentId });
+      return staffListPage(rows, (item) => [item.createdAt, item.id]);
     },
     async review(input: ActivationInput, actor: StaffAccountDto) {
       actor = await authorized(actor);
@@ -259,7 +252,7 @@ export function activationService(
         const context = await staff.contextFor(actor);
         result = await repository.review(items, status, note, actor.account, nowIso(), guards, { memberId: context.actor.memberId, authVersion: context.authVersion });
       } catch (error) {
-        if (/integer overflow|ACTIVATION_CONFLICT/.test(String(isObject(error) ? error.message : undefined)))
+        if (/integer overflow|ACTIVATION_CONFLICT|ACTIVATION_MEMBER_CHANGED/.test(String(isObject(error) ? error.message : undefined)))
           fail(409, '申请、成员或授权已变化，请刷新后重试');
         if (String(isObject(error) ? error.message : undefined).includes('ACTIVATION_QUALIFICATION_CHANGED'))
           fail(409, '成员资格或授权已变化，请先在成员管理中核实，再审核激活');

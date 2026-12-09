@@ -8,7 +8,6 @@ import type {
   DutyShift,
   DutyType,
   MemberDto,
-  RoleBindingDto,
   StaffAccountDto,
   StaffRole
 } from '../../shared/staff-types.ts';
@@ -111,19 +110,20 @@ export interface ServiceDayViewDto {
 }
 
 export interface MemberDetailDto {
-  member: MemberDto & { memberships: MemberMembership[] };
-  account: Pick<
-    StaffAccountDto,
-    'account' | 'status' | 'protected' | 'role' | 'authorizedCampuses' | 'authVersion'
-  > | null;
-  bindings: RoleBindingDto[];
+  member: Omit<MemberDto, 'memberships'> & { memberships: MemberMembership[] };
+  account:
+    | (Pick<
+        StaffAccountDto,
+        'account' | 'protected' | 'role' | 'authorizedCampuses' | 'authVersion'
+      > & { revision?: number; permissionCodes: string[] })
+    | null;
   actions?: {
     edit?: boolean;
     editableHomeCampuses?: string[];
     assignGlobalLeadership?: boolean;
     editSpecialIdentities?: boolean;
     readAudit?: boolean;
-    editRoles?: boolean;
+    resetPassword?: boolean;
   };
   activation?: MemberActivationDto | null;
 }
