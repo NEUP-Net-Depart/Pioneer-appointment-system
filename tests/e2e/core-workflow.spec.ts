@@ -16,7 +16,7 @@ import {
 } from './support/staff.ts';
 import { chooseTime, fillDevice, goReview, submitStudent, PHOTO } from './support/student.ts';
 import { WORKFLOW_TIME } from '../fixtures/workflow-seed.ts';
-import { dateKey, weekRange, addDays } from '../../shared/time.ts';
+import { dateKey, weekRange, addDays, formatDate } from '../../shared/time.ts';
 
 const thisWeek = weekRange(dateKey(new Date(WORKFLOW_TIME))).start;
 const nextWeek = addDays(thisWeek, 7);
@@ -441,36 +441,71 @@ test('member availability produces a published shift visible after reloading', {
   await expect(personal.getByRole('article').filter({ hasText: nextWeek })).toContainText('维修');
 });
 
-test('a member invites a replacement on the day of duty and the recipient confirms without manager approval', async ({
-  page,
-  context
-}) => {
-  await loginStaff(page);
-  const dutyDate = dateKey(new Date(WORKFLOW_TIME));
-  await publishDuty(page, { weekStart: thisWeek, businessDate: dutyDate });
-  const worker = await context.newPage();
-  await loginStaff(worker, '20261003');
-  const personal = await dutyPage(worker, '我的值班');
-  await personal.getByRole('textbox', { name: '所在周', exact: true }).fill(thisWeek);
-  const shift = personal.getByRole('article').filter({ hasText: dutyDate });
-  await expect(personal.getByRole('button', { name: /请假/ })).toHaveCount(0);
-  await shift.getByRole('button', { name: '邀请接替', exact: true }).click();
-  await chooseOption(
-    worker,
-    personal.getByRole('combobox', { name: '接替成员', exact: true }),
-    'member-root001'
-  );
-  await shift.getByRole('button', { name: '发送接替邀请', exact: true }).click();
-  await expect(personal.getByText('待对方确认', { exact: false })).toBeVisible();
-  const recipient = await dutyPage(page, '我的值班');
-  await recipient.getByRole('textbox', { name: '所在周', exact: true }).fill(thisWeek);
-  await recipient.getByRole('button', { name: '确认接替', exact: true }).click();
-  await expect(
-    recipient
-      .getByRole('article')
-      .filter({ hasText: dutyDate })
-      .filter({ hasText: '周宁 → 预览负责人' })
-  ).toContainText('已接替');
+test.describe('member duty exchanges', () => {
+  test.use({ workflowTime: '2026-10-14T02:00:00Z' });
+
+  test('shows both shifts, exchanges once, and removes expired controls on an open page', { tag: ['@smoke', '@mobile-smoke'] }, async ({ page: manager, browser, workflowTime }, info) => {
+    const dutyDate = dateKey(new Date(workflowTime));
+    const targetDate = addDays(dutyDate, 1);
+    await loginStaff(manager);
+    await publishDuty(manager, {
+      weekStart: thisWeek, businessDate: dutyDate,
+      additionalShifts: [{ memberId: 'member-20261002', businessDate: targetDate }]
+    });
+    const options = {
+      ...info.project.use,
+      baseURL: new URL(manager.url()).origin
+    };
+    const workerContext = await browser.newContext(options);
+    const recipientContext = await browser.newContext(options);
+    try {
+      await workerContext.clock.install({ time: new Date(workflowTime) });
+      await recipientContext.clock.install({ time: new Date(workflowTime) });
+      const page = await workerContext.newPage();
+      await loginStaff(page, '20261003');
+      const personal = await dutyPage(page, '我的值班');
+      const recipientPage = await recipientContext.newPage();
+      await loginStaff(recipientPage, '20261002');
+      const send = async (originalDate: string, newDate: string) => {
+        const shift = personal.getByRole('article').filter({ hasText: originalDate });
+        await shift.getByRole('button', { name: '申请调换', exact: true }).click();
+        await shift.getByRole('combobox', { name: '对方班次' }).click();
+        await page.getByRole('option', { name: new RegExp(`陈宇.*${formatDate(newDate)}.*维修.*19:00`) }).click();
+        await expect(shift.locator('form dl > div').nth(0)).toContainText(`原班次${formatDate(originalDate)}`);
+        await expect(shift.locator('form dl > div').nth(1)).toContainText(`调换后${formatDate(newDate)}`);
+        await shift.getByRole('button', { name: '发送调换邀请', exact: true }).click();
+        await expect(personal.getByText('待对方确认', { exact: true })).toBeVisible();
+      };
+      await send(dutyDate, targetDate);
+      const recipient = await dutyPage(recipientPage, '我的值班');
+      const received = recipient.getByRole('article').filter({ hasText: '待你确认' });
+      await expect(received.locator('dl > div').nth(0)).toContainText(`原班次${formatDate(targetDate)}`);
+      await expect(received.locator('dl > div').nth(1)).toContainText(`调换后${formatDate(dutyDate)}`);
+      await expect(received).toContainText(`${formatDate(dutyDate)} 18:30 前确认`);
+      await received.getByRole('button', { name: '同意调换', exact: true }).click();
+      await expect(recipient.getByText('已调换', { exact: true })).toBeVisible();
+      await expect(recipient.getByRole('article').filter({ hasText: dutyDate }).getByRole('button', { name: '申请调换' })).toBeVisible();
+      await personal.getByRole('button', { name: '刷新我的值班' }).click();
+      await send(targetDate, dutyDate);
+      await recipient.getByRole('button', { name: '刷新我的值班' }).click();
+      await expect(received.getByRole('button', { name: '同意调换' })).toBeVisible();
+      const workbenchPage = await recipientContext.newPage();
+      const recipientToken = await recipientPage.evaluate(() => sessionStorage.getItem('pioneerToken'));
+      await workbenchPage.addInitScript((token) => sessionStorage.setItem('pioneerToken', token), present(recipientToken));
+      await workbenchPage.goto('/staff/');
+      const workbench = await staffPage(workbenchPage, '今日工作');
+      const pending = workbench.getByText('1 份调换邀请等待你确认', { exact: true });
+      await expect(pending).toBeVisible();
+      const cutoff = new Date(`${dutyDate}T18:30:00+08:00`);
+      await recipientContext.clock.fastForward(cutoff.getTime() - (await recipientPage.evaluate(() => Date.now())) + 1000);
+      await expect(recipient.getByText('已过调换期限', { exact: true })).toBeVisible();
+      await expect(recipient.getByRole('button', { name: '同意调换' })).toHaveCount(0);
+      await expect(pending).toHaveCount(0);
+    } finally {
+      await workerContext.close();
+      await recipientContext.close();
+    }
+  });
 });
 
 test('daytime supplementation explains its default time without changing attendance', async ({

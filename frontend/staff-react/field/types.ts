@@ -132,6 +132,7 @@ export interface Home {
   repairs: Appointment[];
   pendingPhotos: Appointment[];
   pendingCoverInvitations?: number;
+  pendingCoverDates?: string[];
   event?: { id: string; revision: number; startsAt: string; endsAt: string };
   todayDuties: {
     id: string;

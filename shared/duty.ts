@@ -1,6 +1,6 @@
 import type { AvailabilityPeriod, AvailabilityWindow, CampusId, DutyAssignmentSummary, DutyCandidate, DutyType, Membership } from './staff-types.ts';
 import { activeMemberships, leadershipPositions } from './staff-organization.ts';
-import { addDays, dateKey } from './time.ts';
+import { addDays, dateKey, weekRange } from './time.ts';
 
 export const DUTY_START = '19:00';
 export const DUTY_END = '21:00';
@@ -39,6 +39,15 @@ export function firstCoverableDutyDate(now = new Date()) {
   const day = dateKey(now);
   const cutoff = Date.parse(`${day}T${DUTY_COVER_CUTOFF}:00+08:00`);
   return now.getTime() < cutoff ? day : addDays(day, 1);
+}
+
+export function dutyExchangeWindow(now = new Date()) {
+  const { start, end } = weekRange(dateKey(now));
+  return { weekStart: start, weekEnd: end, firstDate: firstCoverableDutyDate(now) };
+}
+
+export function dutyExchangeDeadline(first: string, second: string) {
+  return `${first < second ? first : second}T${DUTY_COVER_CUTOFF}:00+08:00`;
 }
 
 export function availableForDuty(windows: readonly AvailabilityWindow[], weekday: number, campusId: string) {

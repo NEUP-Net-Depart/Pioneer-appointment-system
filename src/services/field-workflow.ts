@@ -235,12 +235,12 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
     const {campuses,selected} = campusScope(actor,query);
     const capability = Object.fromEntries(['repair.summary.read','repair.start','repair.transfer','repair.receive','onsite.create','attendance.self','attendance.session.manage','attendance.token.issue','members.manage','roles.manage'].map(code=>[code,allowed(context,code,{campusId:selected,memberId:context.actor.memberId})]));
     const businessDate = dateKey();
-    const [progress,pendingPhotos,directAttendance,event,pendingCoverInvitations,attendance] = await Promise.all([
+    const [progress,pendingPhotos,directAttendance,event,pendingCoverDates,attendance] = await Promise.all([
       providedRepairs || appointments.inProgress(actor.account),
       appointments.pendingPhotos(actor.account,names[selected]),
       staff.directAttendanceAction(actor,selected,context),
       repository.dutyEvent(dateKey(),selected),
-      context.permissions['roster.read'] ? repository.pendingCoverInvitations(context.actor.memberId) : Promise.resolve(0),
+      context.permissions['roster.read'] ? repository.pendingCoverDates(context.actor.memberId) : Promise.resolve([]),
       repository.findAttendanceByDedupe(`duty:${context.actor.memberId}:${businessDate}`)
     ]);
     const repairs = progress.filter(item=>item.campus===names[selected]);
@@ -253,7 +253,7 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
       repairs:await projectList(actor,repairs,context),pendingPhotos:await projectList(actor,pendingPhotos,context),
       todayDuties:context.todayDuties.filter(item=>item.campusId===selected),identities:staffIdentities(context),
       searchCapabilities:searchCapabilities(context),
-      event,pendingCoverInvitations,
+      event,pendingCoverDates,pendingCoverInvitations:pendingCoverDates.length,
       updatedAt:new Date().toISOString()};
   }
   async function board(actor: StaffAccountDto,query: CampusQuery = {}) {

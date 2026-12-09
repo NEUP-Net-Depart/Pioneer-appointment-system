@@ -325,14 +325,19 @@ test('retired elders accept historical attendance corrections while remaining ou
     (id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at)
     VALUES('elder-exchange',?,'dept-hardware','member','exchange',0,'2026-11-03','2026-11-03')`).run(elderId);
   const worker = present(await users.find('20261003'));
-  const roster = await publish(campuses[0], [shift(worker.memberId)]);
-  const assignment = present(roster.rosters.find((row) => row.dutyType === 'repair')).assignments[0];
-  t.mock.timers.setTime(Date.parse('2026-11-08T12:00:00Z'));
-  const invitation = await staff.requestCover(worker, assignment.id, {
-    toMemberId: elderId,
+  const roster = await publish(campuses[0], [
+    { ...shift(worker.memberId), businessDate: addDays(day, 1) },
+    { ...shift(elderId), businessDate: addDays(day, 2) }
+  ]);
+  const [assignment, target] = present(roster.rosters.find((row) => row.dutyType === 'repair')).assignments;
+  t.mock.timers.setTime(Date.parse(`${day}T02:00:00Z`));
+  const inviteInput = () => ({
+    exchangeAssignmentId: target.id,
+    exchangeRevision: target.revision,
     revision: assignment.revision,
     requestId: crypto.randomUUID()
   });
+  const invitation = await staff.requestCover(worker, assignment.id, inviteInput());
   t.mock.timers.setTime(Date.parse(`${day}T11:10:00Z`));
   await change(true);
   const campusId = campuses[0];
@@ -374,12 +379,8 @@ test('retired elders accept historical attendance corrections while remaining ou
       requestId: crypto.randomUUID()
   });
   await assert.rejects(
-    staff.requestCover(worker, assignment.id, {
-      toMemberId: elderId,
-      revision: assignment.revision,
-      requestId: crypto.randomUUID()
-    }),
-    { status: 400 }
+    staff.requestCover(worker, assignment.id, inviteInput()),
+    { status: 409 }
   );
   await assert.rejects(
     staff.respondCover(present(await users.find('20261002')), invitation.id, {

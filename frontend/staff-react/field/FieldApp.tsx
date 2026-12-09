@@ -11,6 +11,8 @@ import { PersonalScene } from './PersonalScene';
 import { AttendanceActions } from './AttendanceActions';
 import { CampusScope } from '../CampusScope.tsx';
 import { RefreshButton } from '../WorkspaceToolbar.tsx';
+import { useDutyExchangeClock } from '../useDutyExchangeClock.ts';
+import { dutyExchangeWindow } from '../../../shared/duty.ts';
 import './field.css';
 import { TodayWorkWindow } from './TodayWorkWindow';
 export function FieldApp({
@@ -62,6 +64,12 @@ export function FieldApp({
     onContextChange,
     active
   });
+  const exchangeClock = useDutyExchangeClock(active && Boolean(data?.pendingCoverDates?.length));
+  const { firstDate, weekEnd } = dutyExchangeWindow(exchangeClock);
+  const pendingExchanges =
+    data?.pendingCoverDates?.filter((date) => date >= firstDate && date <= weekEnd).length ??
+    data?.pendingCoverInvitations ??
+    0;
   return (
     <>
       <section className="field-content" aria-busy={result.isPending}>
@@ -137,22 +145,16 @@ export function FieldApp({
             onCheckIn={openAttendance}
           />
         )}
-        {!!data?.pendingCoverInvitations &&
-          workspaceLinks.some((entry) => entry.id === 'duties') && (
-            <section className="field-roster-todo" aria-label="待响应的换班邀请">
-              <div>
-                <strong data-motion-value="text">
-                  {data.pendingCoverInvitations} 份换班邀请等待你确认
-                </strong>
-              </div>
-              <button
-                data-track="staff.field.fieldapp.button.2"
-                onClick={() => onNavigate('duties')}
-              >
-                查看邀请
-              </button>
-            </section>
-          )}
+        {pendingExchanges > 0 && workspaceLinks.some((entry) => entry.id === 'duties') && (
+          <section className="field-roster-todo" aria-label="待响应的换班邀请">
+            <div>
+              <strong data-motion-value="text">{pendingExchanges} 份调换邀请等待你确认</strong>
+            </div>
+            <button data-track="staff.field.fieldapp.button.2" onClick={() => onNavigate('duties')}>
+              查看邀请
+            </button>
+          </section>
+        )}
         {scene === 'today' && (
           <TodayScene
             key={campus}

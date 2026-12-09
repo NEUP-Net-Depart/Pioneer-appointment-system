@@ -81,7 +81,7 @@ test('superadmins can retire a member with existing appointments and revoke the 
   const duties = await dutyPage(retired, '我的值班');
   await expect(duties.getByRole('button', { name: '到岗签到', exact: true })).toBeVisible();
   await expect(duties.getByRole('heading', { name: '填写空闲', exact: true })).toHaveCount(0);
-  await expect(duties.getByRole('button', { name: '确认接替', exact: true })).toHaveCount(0);
+  await expect(duties.getByRole('button', { name: '同意调换', exact: true })).toHaveCount(0);
   const hours = duties.getByRole('region', { name: '我的志愿时长', exact: true });
   await expect(hours).toContainText('退休老登仅按有效签到计入，未签到不计时长');
   await expect(hours).not.toContainText('负责人每周自动计入一次');

@@ -160,13 +160,16 @@ const workload: Record<string, (client: Http, profiler: ReturnType<typeof sqlPro
     const data = await send('/api/rosters/campus-week', admin, 'PUT', {
       campusId: nanhu, weekStart, sourceVersion: current.sourceVersion, requestId: requestId(),
       rosters: current.rosters.map((row: { dutyType: string }) => ({ ...row, assignments: row.dutyType === 'repair' ?
-        [{ memberId: `member-${technician}`, businessDate: addDays(day, 1), startAt: '19:00', endAt: '21:00' }] : [] }))
+        [technician, member].map((person) => ({ memberId: `member-${person}`, businessDate: day, startAt: '19:00', endAt: '21:00' })) : [] }))
     });
     assert.ok(data);
     const mine = await send(`/api/me/roster?weekStart=${weekStart}`, technician);
     const shift = present<{ id: string; revision: number }>(mine.items[0]);
-    await send(`/api/rosters/assignments/${shift.id}/cover-candidates`, technician);
-    const invite = await send(`/api/rosters/assignments/${shift.id}/cover`, technician, 'POST', { revision: shift.revision, toMemberId: `member-${member}`, requestId: requestId() });
+    const candidates = await send(`/api/rosters/assignments/${shift.id}/cover-candidates`, technician);
+    const targetShift = present<{ id: string; revision: number }>(candidates.items[0]);
+    const invite = await send(`/api/rosters/assignments/${shift.id}/cover`, technician, 'POST', {
+      revision: shift.revision, exchangeAssignmentId: targetShift.id, exchangeRevision: targetShift.revision, requestId: requestId()
+    });
     await send('/api/rosters/covers', member);
     await send(`/api/rosters/covers/${invite.id}/response`, member, 'POST', { revision: 0, decision: 'accepted', requestId: requestId() });
     await send(roster, admin);

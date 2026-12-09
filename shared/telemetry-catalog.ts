@@ -1684,6 +1684,7 @@ export const SOURCE_FILES = [
   "frontend/staff-react/staff-install.ts",
   "frontend/staff-react/useControlLabel.ts",
   "frontend/staff-react/useDataMotion.ts",
+  "frontend/staff-react/useDutyExchangeClock.ts",
   "frontend/staff-react/useStaffIdentity.ts",
   "frontend/staff-react/useUnsavedChanges.ts",
   "frontend/staff-react/web-update.ts",

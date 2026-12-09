@@ -1,5 +1,10 @@
 import type { Query } from '@tanstack/react-query';
-import type { AvailabilityWindow, StaffProfileDto } from '../../shared/staff-types.ts';
+import type {
+  AvailabilityWindow,
+  DutyExchangeCandidate,
+  DutyShift,
+  StaffProfileDto
+} from '../../shared/staff-types.ts';
 import type { ItemsResponse } from '../../shared/api-types.ts';
 import type { Home } from './field/types.ts';
 import type {
@@ -23,17 +28,19 @@ import { campusAttendance } from './field/attendance-state';
 import { CheckInDialog } from './field/CheckInDialog';
 import { ActivityContext, time } from './field/ui';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
+import { useDutyExchangeClock } from './useDutyExchangeClock.ts';
 import { CampusScope } from './CampusScope.tsx';
 import { RefreshButton } from './WorkspaceToolbar.tsx';
 import { Attendance } from './Attendance';
-import { addDays, dateKey, dutyWeekKey } from '../../shared/time.ts';
+import { addDays, dateKey, dutyWeekKey, formatDate } from '../../shared/time.ts';
 import { isRetiredElder } from '../../shared/staff-identities.ts';
 import {
   DUTY_START,
   DUTY_END,
   DUTY_WEEKDAYS,
   DUTY_COVER_CUTOFF,
-  firstCoverableDutyDate,
+  dutyExchangeDeadline,
+  dutyExchangeWindow,
   dutyTypeLabels,
   dutyCampusName,
   availableForDuty,
@@ -43,6 +50,40 @@ import {
 } from '../../shared/duty.ts';
 
 const days = ['周一', '周二', '周三', '周四'];
+
+function shiftLabel(shift: Pick<DutyShift, 'businessDate' | 'startAt' | 'endAt' | 'dutyType'>) {
+  return `${formatDate(shift.businessDate)} · ${dutyTypeLabels[shift.dutyType]} ${shift.startAt}–${shift.endAt}`;
+}
+
+function ExchangeShifts({
+  original,
+  target
+}: {
+  original: DutyShift;
+  target: DutyExchangeCandidate | DutyShift;
+}) {
+  return (
+    <dl className="duty-exchange-shifts">
+      <div>
+        <dt>原班次</dt>
+        <dd>{shiftLabel(original)}</dd>
+      </div>
+      <div>
+        <dt>调换后</dt>
+        <dd>{shiftLabel(target)}</dd>
+      </div>
+    </dl>
+  );
+}
+
+function ExchangeDeadline({ first, second }: { first: string; second: string }) {
+  return (
+    <p className="duty-exchange-deadline">
+      {formatDate(first < second ? first : second)} {DUTY_COVER_CUTOFF} 前确认
+    </p>
+  );
+}
+
 export function Schedule({
   user,
   campusId: initialCampus,
@@ -62,9 +103,13 @@ export function Schedule({
   const active = useContext(ActivityContext),
     lock = useRef(false);
   const [week, setWeek] = useState(() => dutyWeekKey());
+  const now = useDutyExchangeClock(active);
+  const today = dateKey(now);
+  const { firstDate, weekEnd } = dutyExchangeWindow(now);
+  const inExchangeWindow = (day: string) => day >= firstDate && day <= weekEnd;
   const retired = isRetiredElder(user);
-  const exempt = retired || isDutyExempt(user.memberships || [], dateKey());
-  const participates = !exempt && dutyCandidateTypes(user.memberships || [], dateKey()).length > 0;
+  const exempt = retired || isDutyExempt(user.memberships || [], today);
+  const participates = !exempt && dutyCandidateTypes(user.memberships || [], today).length > 0;
   const [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(false);
@@ -108,13 +153,20 @@ export function Schedule({
     [action, setAction] = useState<{ item: PublishedDutyShift } | null>(null),
     [reason, setReason] = useState(''),
     [recipient, setRecipient] = useState('');
-  const peopleQuery = useQuery<
-    ItemsResponse<{ memberId: string; name: string; studentId: string | null }>
-  >({
-    queryKey: [`/api/rosters/assignments/${action?.item.id}/cover-candidates`],
-    enabled: active && !!action
+  const candidateQuery = useQuery<ItemsResponse<DutyExchangeCandidate>>({
+    queryKey: [
+      `/api/rosters/assignments/${action?.item.id}/cover-candidates`,
+      { revision: action?.item.revision }
+    ],
+    enabled: active && !!action && inExchangeWindow(action.item.businessDate),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false
   });
-  const people = peopleQuery.data?.items || [];
+  const candidates = (candidateQuery.data?.items || []).filter((shift) =>
+    inExchangeWindow(shift.businessDate)
+  );
+  const target = candidates.find((shift) => shift.id === recipient);
   const campuses = (user.authorizedCampuses || []).map((value) => campusIds[value] || value);
   useEffect(() => {
     onDirtyChange(!!editor || !!action || busy);
@@ -133,25 +185,33 @@ export function Schedule({
       await request(path, { method, body: { ...body, requestId: crypto.randomUUID() } });
       setEditor(null);
       setAction(null);
-      setNotice(body.decision === 'accepted' ? '调岗已生效' : '已保存');
+      setNotice(
+        body.decision === 'accepted'
+          ? '班次已调换'
+          : path.endsWith('/cover')
+            ? '调换邀请已发出'
+            : '已保存'
+      );
       const affectedQueries = {
         predicate: (query: Query) =>
           (path === '/api/me/availability'
             ? ['/api/me/availability', '/api/rosters/campus-week']
-            : [
-                '/api/me/roster',
-                '/api/rosters/covers',
-                '/api/rosters/campus-week',
-                '/api/attendance/day',
-                '/api/attendance/staffing',
-                '/api/slot-capacities/actual',
-                '/api/field/home',
-                '/api/field/board',
-                '/api/me/volunteer-summary',
-                '/api/attendance/volunteer-report',
-                '/api/attendance/matrix',
-                '/api/attendance/weekly-summary'
-              ]
+            : body.decision !== 'accepted'
+              ? ['/api/rosters/covers', '/api/field/home']
+              : [
+                  '/api/me/roster',
+                  '/api/rosters/covers',
+                  '/api/rosters/campus-week',
+                  '/api/attendance/day',
+                  '/api/attendance/staffing',
+                  '/api/slot-capacities/actual',
+                  '/api/field/home',
+                  '/api/field/board',
+                  '/api/me/volunteer-summary',
+                  '/api/attendance/volunteer-report',
+                  '/api/attendance/matrix',
+                  '/api/attendance/weekly-summary'
+                ]
           ).includes(query.queryKey[0] as string)
       };
       await client.cancelQueries(affectedQueries);
@@ -184,11 +244,12 @@ export function Schedule({
   }
   async function saveAction(event: { preventDefault(): void }) {
     event.preventDefault();
-    if (!action) return;
+    if (!action || !target || !inExchangeWindow(action.item.businessDate)) return false;
     return mutate(`/api/rosters/assignments/${action.item.id}/cover`, {
       revision: action.item.revision,
       note: reason,
-      toMemberId: recipient
+      exchangeAssignmentId: target.id,
+      exchangeRevision: target.revision
     });
   }
   const formRef = useUnsavedChanges({
@@ -229,16 +290,14 @@ export function Schedule({
     setAction({ item });
   }
   const run = (...args: Parameters<typeof mutate>) => void mutate(...args).catch(() => {});
-  const today = dateKey(),
-    firstCoverableDate = firstCoverableDutyDate(),
-    todayRecord = live?.campusId === campusId ? campusAttendance(live) : null,
+  const todayRecord = live?.campusId === campusId ? campusAttendance(live) : null,
     todayDuties = data?.upcoming?.filter((row) => row.businessDate === today) || [];
   const next = data?.upcoming?.find((row) => row.businessDate > today);
   return (
     <div className="duty-personal">
-      {(failure || peopleQuery.error) && !scan && (
+      {failure && !scan && (
         <p role="alert" className="react-error">
-          {failure || peopleQuery.error?.message}
+          {failure}
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
@@ -516,41 +575,66 @@ export function Schedule({
                   ref={formRef}
                   onSubmit={(event) => void saveAction(event).catch(() => {})}
                 >
-                  <fieldset disabled={busy}>
-                    <p>请在值班当天 {DUTY_COVER_CUTOFF}（北京时间）前由对方确认接替。</p>
-                    <label>
-                      接替成员
-                      <Select
-                        data-track="staff.schedule.select.13"
-                        required
-                        value={recipient}
-                        onChange={(event) => setRecipient(event.target.value)}
-                      >
-                        <option value="">请选择</option>
-                        {people.map((person) => (
-                          <option key={person.memberId} value={person.memberId}>
-                            {person.name} · {person.studentId}
-                          </option>
-                        ))}
-                      </Select>
-                    </label>
-                    <label>
-                      给接替者的说明（可选）
-                      <input
-                        data-track="staff.schedule.input.14"
-                        maxLength={500}
-                        value={reason}
-                        onChange={(event) => setReason(event.target.value)}
-                      />
-                    </label>
+                  <fieldset className="duty-exchange-form" disabled={busy}>
+                    {!inExchangeWindow(item.businessDate) ? (
+                      <p>已过调换期限</p>
+                    ) : candidateQuery.isPending ? (
+                      <p role="status">正在查找可调换班次…</p>
+                    ) : candidateQuery.error ? (
+                      <p role="alert" className="react-error">
+                        {candidateQuery.error.message}
+                      </p>
+                    ) : !candidates.length ? (
+                      <p>本周暂无可调换班次</p>
+                    ) : (
+                      <>
+                        <label>
+                          对方班次
+                          <Select
+                            data-track="staff.schedule.select.13"
+                            required
+                            value={target?.id || ''}
+                            onChange={(event) => setRecipient(event.target.value)}
+                          >
+                            <option value="">选择班次</option>
+                            {candidates.map((shift) => (
+                              <option key={shift.id} value={shift.id}>
+                                {shift.memberName} · {shiftLabel(shift)}
+                              </option>
+                            ))}
+                          </Select>
+                        </label>
+                        {target && (
+                          <>
+                            <ExchangeShifts original={item} target={target} />
+                            <ExchangeDeadline
+                              first={item.businessDate}
+                              second={target.businessDate}
+                            />
+                            <label>
+                              说明（选填）
+                              <input
+                                data-track="staff.schedule.input.14"
+                                maxLength={500}
+                                value={reason}
+                                onChange={(event) => setReason(event.target.value)}
+                              />
+                            </label>
+                          </>
+                        )}
+                      </>
+                    )}
                     <div className="schedule-actions">
-                      <button
-                        data-track="staff.schedule.button.15"
-                        type="submit"
-                        disabled={!item.canRequestCover || item.businessDate < firstCoverableDate}
-                      >
-                        发送接替邀请
-                      </button>
+                      {target && (
+                        <button
+                          data-track="staff.schedule.button.15"
+                          className="field-primary"
+                          type="submit"
+                          disabled={!item.canRequestCover || !inExchangeWindow(item.businessDate)}
+                        >
+                          发送调换邀请
+                        </button>
+                      )}
                       <button
                         data-track="staff.schedule.button.16"
                         type="button"
@@ -561,14 +645,14 @@ export function Schedule({
                     </div>
                   </fieldset>
                 </form>
-              ) : !retired && item.canRequestCover && item.businessDate >= firstCoverableDate ? (
+              ) : !exempt && item.canRequestCover && inExchangeWindow(item.businessDate) ? (
                 <div className="schedule-actions">
                   <button
                     data-track="staff.schedule.button.19"
                     disabled={busy || !!editor || !!action}
                     onClick={() => openAction(item)}
                   >
-                    邀请接替
+                    申请调换
                   </button>
                 </div>
               ) : null}
@@ -577,63 +661,94 @@ export function Schedule({
         </section>
         {!retired && !!data.covers?.length && (
           <section className="schedule-card">
-            <h2>接替邀请</h2>
-            {data.covers?.map((item) => (
-              <article data-motion-item={item.id} key={item.id}>
-                <p>
-                  {item.fromName} → {item.toName} · {item.assignment.businessDate} ·{' '}
-                  {dutyCampusName(item.assignment.campusId)} {item.assignment.startAt}–
-                  {item.assignment.endAt}
-                </p>
-                <p>
-                  {
-                    {
-                      pending: '待对方确认',
-                      accepted: '已接替',
-                      declined: '已拒绝',
-                      cancelled: '已撤回',
-                      expired: '已过调岗期限',
-                      paused: '暂停维修'
-                    }[item.status]
-                  }
-                  {item.note ? ` · ${item.note}` : ''}
-                </p>
-                <div className="schedule-actions">
-                  {item.canRespond &&
-                    ['accepted', 'declined']
-                      .filter((decision) => decision !== 'accepted' || !exempt)
-                      .map((decision) => (
-                        <button
-                          data-track="staff.schedule.button.20"
-                          key={decision}
-                          disabled={busy}
-                          onClick={() =>
-                            run(`/api/rosters/covers/${item.id}/response`, {
-                              revision: item.revision,
-                              decision
-                            })
-                          }
-                        >
-                          {decision === 'accepted' ? '确认接替' : '拒绝'}
-                        </button>
-                      ))}
-                  {item.canCancel && (
-                    <button
-                      data-track="staff.schedule.button.21"
-                      disabled={busy}
-                      onClick={() =>
-                        run(`/api/rosters/covers/${item.id}/response`, {
-                          revision: item.revision,
-                          decision: 'cancelled'
-                        })
-                      }
-                    >
-                      撤回邀请
-                    </button>
+            <h2>调换邀请</h2>
+            {data.covers?.map((item) => {
+              const { assignment, exchangeAssignment } = item;
+              const status =
+                (item.status === 'pending' || item.status === 'paused') &&
+                exchangeAssignment &&
+                Date.parse(
+                  dutyExchangeDeadline(assignment.businessDate, exchangeAssignment.businessDate)
+                ) <= now.getTime()
+                  ? 'expired'
+                  : item.status;
+              const labels = {
+                pending: item.isRecipient ? '待你确认' : '待对方确认',
+                accepted: exchangeAssignment ? '已调换' : '已接替',
+                declined: '已拒绝',
+                cancelled: '已取消',
+                expired: '已过调换期限',
+                paused: '暂停维修',
+                invalidated: '已失效'
+              };
+              return (
+                <article data-motion-item={item.id} key={item.id}>
+                  <div className="duty-exchange-heading">
+                    <strong>
+                      {exchangeAssignment
+                        ? item.isRecipient
+                          ? `来自 ${item.fromName}`
+                          : `发给 ${item.toName}`
+                        : `${item.fromName} → ${item.toName}`}
+                    </strong>
+                    <span>{labels[status]}</span>
+                  </div>
+                  {exchangeAssignment ? (
+                    <>
+                      <ExchangeShifts
+                        original={item.isRecipient ? exchangeAssignment : assignment}
+                        target={item.isRecipient ? assignment : exchangeAssignment}
+                      />
+                      {status === 'pending' && (
+                        <ExchangeDeadline
+                          first={assignment.businessDate}
+                          second={exchangeAssignment.businessDate}
+                        />
+                      )}
+                    </>
+                  ) : (
+                    <p>{shiftLabel(assignment)}</p>
                   )}
-                </div>
-              </article>
-            ))}
+                  {item.note && <p>{item.note}</p>}
+                  <div className="schedule-actions">
+                    {status === 'pending' &&
+                      item.canRespond &&
+                      ['accepted', 'declined']
+                        .filter((decision) => decision !== 'accepted' || !exempt)
+                        .map((decision) => (
+                          <button
+                            data-track="staff.schedule.button.20"
+                            key={decision}
+                            className={decision === 'accepted' ? 'field-primary' : undefined}
+                            disabled={busy}
+                            onClick={() =>
+                              run(`/api/rosters/covers/${item.id}/response`, {
+                                revision: item.revision,
+                                decision
+                              })
+                            }
+                          >
+                            {decision === 'accepted' ? '同意调换' : '拒绝'}
+                          </button>
+                        ))}
+                    {status === 'pending' && item.canCancel && (
+                      <button
+                        data-track="staff.schedule.button.21"
+                        disabled={busy}
+                        onClick={() =>
+                          run(`/api/rosters/covers/${item.id}/response`, {
+                            revision: item.revision,
+                            decision: 'cancelled'
+                          })
+                        }
+                      >
+                        撤回邀请
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </section>
         )}
       </>

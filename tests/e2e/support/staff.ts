@@ -114,8 +114,8 @@ export function onsiteOrder(page: Page, values: Partial<ReturnType<typeof onsite
 // Arrange a roster through the real API without depending on the planner UI.
 export async function publishDuty(
   page: Page,
-  { weekStart, businessDate = weekStart, memberId = 'member-20261003', campusId = 'campus-nanhu' }:
-    { weekStart: string; businessDate?: string; memberId?: string; campusId?: string }
+  { weekStart, businessDate = weekStart, memberId = 'member-20261003', campusId = 'campus-nanhu', additionalShifts = [] }:
+    { weekStart: string; businessDate?: string; memberId?: string; campusId?: string; additionalShifts?: { memberId: string; businessDate: string }[] }
 ) {
   const current = await staffApi<StaffResult<'campusWeek'>>(
     page,
@@ -135,7 +135,7 @@ export async function publishDuty(
         ...row,
         assignments:
           row.dutyType === 'repair'
-            ? [{ memberId, businessDate, startAt: '19:00', endAt: '21:00' }]
+            ? [{ memberId, businessDate }, ...additionalShifts].map((shift) => ({ ...shift, startAt: '19:00', endAt: '21:00' }))
             : []
       }))
     },

@@ -1,11 +1,16 @@
 import type { D1Result } from '@cloudflare/workers-types';
-import type { AvailabilityWindow, DutyType, StaffRole } from '../../../shared/staff-types.ts';
+import type {
+  AvailabilityWindow,
+  DutyExchangeCandidate,
+  DutyType,
+  StaffRole
+} from '../../../shared/staff-types.ts';
 import type { CommandRecord, SqlGuard, MemberRow } from '../records.ts';
 import type { DutyAssignmentRow, MembershipRow, StaffDutyAssignment } from './shared.ts';
 import type { CommandRepository } from './commands.ts';
 import type { Database } from '../../platform/environment.ts';
-import { addDays } from '../../platform/time.ts';
-import { dutyWindow, firstCoverableDutyDate } from '../../../shared/duty.ts';
+import { addDays, dateKey } from '../../platform/time.ts';
+import { dutyWindow, dutyExchangeWindow } from '../../../shared/duty.ts';
 import { leadershipPositions } from '../../../shared/staff-organization.ts';
 import { rows, assignment, membership } from './shared.ts';
 import { parseJson } from '../../platform/contracts.ts';
@@ -82,6 +87,7 @@ interface CoverInvitationRow extends CoverRow {
   from_name: string;
   to_name: string;
   paused: number;
+  eligible: number;
 }
 
 interface RosterMemberRow
@@ -113,25 +119,76 @@ function coverRecipientGuard({
   day,
   type
 }: Record<'member' | 'campus' | 'day' | 'type', string>) {
-  const effectivePosts = `SELECT 1 FROM member_department_memberships mm JOIN departments d ON d.id=mm.department_id
-    WHERE mm.member_id=m.id AND d.enabled=1 AND mm.effective_from<=${day}
-      AND (mm.effective_to IS NULL OR mm.effective_to>${day})`;
-  return `EXISTS(SELECT 1 FROM members m JOIN staff_accounts s ON s.member_id=m.id JOIN staff_access_campuses g ON g.account=s.account
+  const posts = `SELECT 1 FROM member_department_memberships mm JOIN departments d ON d.id=mm.department_id
+    WHERE mm.member_id=m.id AND d.enabled=1`;
+  const effective = (date: string) =>
+    `(mm.effective_from<=${date} AND (mm.effective_to IS NULL OR mm.effective_to>${date}))`;
+  return `EXISTS(SELECT 1 FROM members m JOIN staff_accounts s ON s.member_id=m.id
     WHERE m.id=${member} AND m.home_campus_id=${campus} AND m.status='active'
       AND NOT ${activeRetiredElderSql('m.id')}
-      AND g.campus=(SELECT name FROM campuses WHERE id=m.home_campus_id)
-      AND NOT EXISTS(${effectivePosts} AND mm.position_code IN (SELECT value FROM json_each(?)))
-      AND EXISTS(${effectivePosts} AND mm.position_code='member' AND (
+      AND (SELECT name FROM campuses WHERE id=m.home_campus_id) IN (SELECT value FROM json_each(${campusArraySql('s')}))
+      AND NOT EXISTS(${posts} AND (${effective(day)} OR ${effective('bounds.today')}) AND mm.position_code IN (SELECT value FROM json_each(bounds.leaders)))
+      AND EXISTS(${posts} AND ${effective(day)} AND mm.position_code='member' AND (
         (${type}='repair' AND d.code='hardware' AND (mm.assignment_type='exchange' OR (mm.assignment_type='primary' AND mm.is_primary=1)))
         OR (${type}='office' AND mm.assignment_type='maintenance_affairs')
       )))`;
+}
+
+const currentShift = (alias: string) =>
+  `${alias}.active=1 AND ${alias}.business_date BETWEEN bounds.first_day AND bounds.week_end`;
+const swappableShift = (alias: string) => `${currentShift(alias)} AND NOT ${pausedShift(alias)}`;
+
+const pendingPair = (join = '') => `FROM roster_covers r
+  JOIN duty_assignments offered ON offered.id=r.assignment_id AND offered.member_id=r.from_member_id AND offered.revision=r.assignment_revision
+  JOIN duty_assignments requested ON requested.id=r.exchange_assignment_id AND requested.member_id=r.to_member_id AND requested.revision=r.exchange_revision
+  ${join}
+  WHERE r.status='pending' AND offered.campus_id=requested.campus_id
+  AND ${currentShift('offered')} AND ${currentShift('requested')}`;
+const pausedPair = `(${pausedShift('offered')} OR ${pausedShift('requested')})`;
+
+const noExchangeConflict = (shift: string, receiver: string) =>
+  `NOT EXISTS(SELECT 1 FROM duty_assignments occupied
+    WHERE occupied.member_id=${receiver}.member_id AND occupied.business_date=${shift}.business_date
+    AND occupied.active=1 AND occupied.id NOT IN (${shift}.id,${receiver}.id) AND NOT ${pausedShift('occupied')}
+    AND occupied.start_at<${shift}.end_at AND ${shift}.start_at<occupied.end_at)`;
+
+const eligiblePair = (original: string, target: string) => `
+  ${coverRecipientGuard({ member: `${target}.member_id`, campus: `${original}.campus_id`, day: `${original}.business_date`, type: `${original}.duty_type` })}
+  AND ${coverRecipientGuard({ member: `${original}.member_id`, campus: `${target}.campus_id`, day: `${target}.business_date`, type: `${target}.duty_type` })}
+  AND ${noExchangeConflict(original, target)} AND ${noExchangeConflict(target, original)}`;
+
+const eligiblePendingPair = `NOT ${pausedPair} AND ${eligiblePair('offered', 'requested')}`;
+const pendingExchange = (join?: string) => `${pendingPair(join)} AND ${eligiblePendingPair}`;
+const boundsSql = 'SELECT ? first_day,? week_end,? week_start,? leaders,? today';
+
+const exchangePair = `FROM duty_assignments original
+  JOIN roster_weeks original_week ON original_week.id=original.week_id AND original_week.published_at IS NOT NULL
+  JOIN roster_weeks target_week ON target_week.campus_id=original.campus_id AND target_week.week_start=original_week.week_start AND target_week.published_at IS NOT NULL
+  JOIN duty_assignments target ON target.week_id=target_week.id AND target.campus_id=original.campus_id
+  CROSS JOIN (${boundsSql}) bounds
+  WHERE original.id=? AND original.revision=? AND original.member_id=?
+  AND original_week.week_start=bounds.week_start AND original.member_id<>target.member_id
+  AND ${swappableShift('original')} AND ${swappableShift('target')}
+  AND ${eligiblePair('original', 'target')}`;
+
+const noPendingExchange = `NOT EXISTS(SELECT 1 ${pendingExchange()}
+  AND (r.assignment_id IN (original.id,target.id) OR r.exchange_assignment_id IN (original.id,target.id)))`;
+
+function exchangeBounds() {
+  const now = new Date();
+  const { firstDate, weekEnd, weekStart } = dutyExchangeWindow(now);
+  return [firstDate, weekEnd, weekStart, JSON.stringify(leadershipPositions), dateKey(now)];
+}
+
+function exchangeArgs(original: StaffDutyAssignment) {
+  return [...exchangeBounds(), original.id, original.revision, original.memberId];
 }
 
 export function scheduleRepository({
   db,
   writeCommand: write
 }: { db: Database } & Pick<CommandRepository, 'writeCommand'>) {
-  const list = async <T>(sql: string, ...args: (string | null)[]) =>
+  const list = async <T>(sql: string, ...args: (string | number | null)[]) =>
     rows(
       await db
         .prepare(sql)
@@ -285,7 +342,7 @@ export function scheduleRepository({
         ),
       db
         .prepare(
-          `UPDATE roster_covers SET status='cancelled',decided_at=?,revision=revision+1 WHERE status='pending' AND (assignment_id IN (SELECT id FROM duty_assignments WHERE week_id=? AND active=0) OR exchange_assignment_id IN (SELECT id FROM duty_assignments WHERE week_id=? AND active=0)) AND ${gate}`
+          `UPDATE roster_covers SET status='cancelled',decided_at=?,revision=revision+1 WHERE status='pending' AND exchange_assignment_id IS NOT NULL AND (assignment_id IN (SELECT id FROM duty_assignments WHERE week_id=? AND active=0) OR exchange_assignment_id IN (SELECT id FROM duty_assignments WHERE week_id=? AND active=0)) AND ${gate}`
         )
         .bind(record.at, before.id, before.id, marker)
     ];
@@ -381,9 +438,13 @@ export function scheduleRepository({
   }
   async function covers(memberId: string) {
     return list<CoverInvitationRow>(
-      `SELECT r.*,f.name AS from_name,t.name AS to_name,
-      EXISTS(SELECT 1 FROM duty_assignments a WHERE a.id IN (r.assignment_id,r.exchange_assignment_id) AND ${pausedShift('a')}) AS paused
-      FROM roster_covers r JOIN members f ON f.id=r.from_member_id JOIN members t ON t.id=r.to_member_id WHERE r.from_member_id=? OR r.to_member_id=? ORDER BY r.created_at DESC`,
+      `WITH bounds AS (${boundsSql})
+      SELECT invitation.*,f.name AS from_name,t.name AS to_name,
+      EXISTS(SELECT 1 FROM duty_assignments a WHERE a.id IN (invitation.assignment_id,invitation.exchange_assignment_id) AND ${pausedShift('a')}) AS paused,
+      CASE WHEN invitation.status='pending' THEN EXISTS(SELECT 1 ${pendingExchange('CROSS JOIN bounds')} AND r.id=invitation.id) ELSE 0 END AS eligible
+      FROM roster_covers invitation JOIN members f ON f.id=invitation.from_member_id JOIN members t ON t.id=invitation.to_member_id
+      WHERE invitation.from_member_id=? OR invitation.to_member_id=? ORDER BY invitation.created_at DESC,invitation.rowid DESC`,
+      ...exchangeBounds(),
       memberId,
       memberId
     );
@@ -391,48 +452,57 @@ export function scheduleRepository({
   async function cover(id: string) {
     return db.prepare('SELECT * FROM roster_covers WHERE id=?').bind(id).first<CoverRow>();
   }
+  async function exchangeCandidates(original: StaffDutyAssignment) {
+    return list<DutyExchangeCandidate>(
+      `SELECT target.id,(SELECT name FROM members WHERE id=target.member_id) AS memberName,
+        target.business_date AS businessDate,target.duty_type AS dutyType,
+        target.start_at AS startAt,target.end_at AS endAt,target.revision
+        ${exchangePair} AND ${noPendingExchange} ORDER BY target.business_date,target.start_at,memberName,target.id`,
+      ...exchangeArgs(original)
+    );
+  }
   async function createCover(
     item: StaffDutyAssignment,
-    toMemberId: string,
+    target: StaffDutyAssignment,
     note: string,
     record: CommandRecord & { result: { id: string } }
   ) {
-    const firstCoverableDate = firstCoverableDutyDate();
-    const recipient = coverRecipientGuard({
-      member: '?',
-      campus: 'a.campus_id',
-      day: 'a.business_date',
-      type: 'a.duty_type'
-    });
+    const bounds = exchangeBounds();
+    const shiftIds = JSON.stringify([item.id, target.id]);
     return write(
       record,
-      `EXISTS(SELECT 1 FROM duty_assignments a WHERE a.id=? AND a.revision=? AND a.member_id=? AND a.active=1 AND a.business_date>=? AND NOT ${pausedShift('a')} AND ${recipient})
-    AND NOT EXISTS(SELECT 1 FROM roster_covers r JOIN duty_assignments a ON a.id=r.assignment_id
-      WHERE (r.assignment_id=? OR r.exchange_assignment_id=?) AND r.status='pending' AND a.active=1 AND a.business_date>=?
-      AND (r.exchange_assignment_id IS NULL OR EXISTS(SELECT 1 FROM duty_assignments other WHERE other.id=r.exchange_assignment_id AND other.active=1 AND other.business_date>=? AND NOT ${pausedShift('other')})))`,
+      `EXISTS(SELECT 1 ${exchangePair} AND target.id=? AND target.revision=? AND target.member_id=? AND ${noPendingExchange})`,
       [
+        ...bounds,
         item.id,
         item.revision,
         item.memberId,
-        firstCoverableDate,
-        toMemberId,
-        JSON.stringify(leadershipPositions),
-        item.id,
-        item.id,
-        firstCoverableDate,
-        firstCoverableDate
+        target.id,
+        target.revision,
+        target.memberId
       ],
       (gate, marker) => [
         db
           .prepare(
-            `INSERT INTO roster_covers(id,assignment_id,from_member_id,to_member_id,assignment_revision,status,note,created_at) SELECT ?,?,?,?,?,'pending',?,? WHERE ${gate}`
+            `WITH bounds AS (${boundsSql})
+             UPDATE roster_covers SET status='cancelled',revision=revision+1,decided_at=?
+             WHERE id IN (SELECT r.id ${pendingPair('CROSS JOIN bounds')} AND NOT (${eligiblePendingPair})
+             AND (r.assignment_id IN (SELECT value FROM json_each(?)) OR r.exchange_assignment_id IN (SELECT value FROM json_each(?)))) AND ${gate}`
+          )
+          .bind(...bounds, record.at, shiftIds, shiftIds, marker),
+        db
+          .prepare(
+            `INSERT INTO roster_covers(id,assignment_id,exchange_assignment_id,from_member_id,to_member_id,assignment_revision,exchange_revision,status,note,created_at)
+             SELECT ?,?,?,?,?,?,?,'pending',?,? WHERE ${gate}`
           )
           .bind(
             record.result.id,
             item.id,
+            target.id,
             item.memberId,
-            toMemberId,
+            target.memberId,
             item.revision,
+            target.revision,
             note,
             record.at,
             marker
@@ -443,34 +513,37 @@ export function scheduleRepository({
   async function decideCover(
     cover: CoverRow,
     decision: CoverDecision,
-    changes: StaffDutyAssignment[],
+    exchange: [StaffDutyAssignment, StaffDutyAssignment] | null,
     record: CommandRecord
   ) {
-    const ids = changes.map((row) => row.id),
-      json = JSON.stringify(changes);
-    const recipient = coverRecipientGuard({
-      member: "json_extract(n.value,'$.memberId')",
-      campus: "json_extract(n.value,'$.campusId')",
-      day: "json_extract(n.value,'$.businessDate')",
-      type: "json_extract(n.value,'$.dutyType')"
-    });
-    const guard = `EXISTS(SELECT 1 FROM roster_covers WHERE id=? AND revision=? AND status='pending')
-      AND NOT EXISTS(SELECT 1 FROM json_each(?) n WHERE json_extract(n.value,'$.businessDate')<? OR NOT EXISTS(SELECT 1 FROM duty_assignments a WHERE a.id=json_extract(n.value,'$.id') AND a.revision=json_extract(n.value,'$.revision') AND a.active=1 AND NOT ${pausedShift('a')}))
-      AND NOT EXISTS(SELECT 1 FROM json_each(?) n WHERE NOT ${recipient})
-      AND NOT EXISTS(SELECT 1 FROM json_each(?) n JOIN duty_assignments a ON a.member_id=json_extract(n.value,'$.memberId') AND a.active=1 AND NOT ${pausedShift('a')} AND a.id NOT IN (SELECT value FROM json_each(?))
-        AND a.business_date=json_extract(n.value,'$.businessDate') AND a.start_at<json_extract(n.value,'$.endAt') AND json_extract(n.value,'$.startAt')<a.end_at)`;
+    const guard = `EXISTS(SELECT 1 FROM roster_covers WHERE id=? AND revision=? AND status='pending'
+      AND assignment_id=? AND exchange_assignment_id=? AND from_member_id=? AND to_member_id=?
+      AND assignment_revision=? AND exchange_revision=?)`;
+    const changes =
+      exchange?.map((item, index) => ({
+        ...item,
+        memberId: index === 0 ? cover.to_member_id : cover.from_member_id
+      })) ?? [];
     return write(
       record,
-      guard,
+      `${guard}${exchange ? ` AND EXISTS(SELECT 1 ${exchangePair} AND target.id=? AND target.revision=? AND target.member_id=?)` : ''}`,
       [
         cover.id,
         cover.revision,
-        json,
-        firstCoverableDutyDate(),
-        json,
-        JSON.stringify(leadershipPositions),
-        json,
-        JSON.stringify(ids)
+        cover.assignment_id,
+        cover.exchange_assignment_id,
+        cover.from_member_id,
+        cover.to_member_id,
+        cover.assignment_revision,
+        cover.exchange_revision,
+        ...(exchange
+          ? [
+              ...exchangeArgs(exchange[0]),
+              exchange[1].id,
+              exchange[1].revision,
+              exchange[1].memberId
+            ]
+          : [])
       ],
       (gate, marker) => [
         ...changes.map((item) =>
@@ -489,30 +562,21 @@ export function scheduleRepository({
         ),
         db
           .prepare(
-            `UPDATE roster_covers SET status='cancelled',revision=revision+1,decided_at=? WHERE id<>? AND status='pending' AND (assignment_id IN (SELECT value FROM json_each(?)) OR exchange_assignment_id IN (SELECT value FROM json_each(?))) AND ${gate}`
-          )
-          .bind(record.at, cover.id, JSON.stringify(ids), JSON.stringify(ids), marker),
-        db
-          .prepare(
             `UPDATE roster_covers SET status=?,revision=revision+1,decided_at=? WHERE id=? AND ${gate}`
           )
           .bind(decision, record.at, cover.id, marker)
       ]
     );
   }
-  async function pendingCoverInvitations(memberId: string) {
-    const firstCoverableDate = firstCoverableDutyDate();
-    const count = (
-      await db
-        .prepare(
-          `SELECT COUNT(*) n FROM roster_covers r JOIN duty_assignments a ON a.id=r.assignment_id
-          WHERE r.to_member_id=? AND r.status='pending' AND a.active=1 AND a.business_date>=? AND NOT ${pausedShift('a')}
-          AND (r.exchange_assignment_id IS NULL OR EXISTS(SELECT 1 FROM duty_assignments other WHERE other.id=r.exchange_assignment_id AND other.active=1 AND other.business_date>=? AND NOT ${pausedShift('other')}))`
-        )
-        .bind(memberId, firstCoverableDate, firstCoverableDate)
-        .first<{ n: number }>()
-    )?.n;
-    return count ?? 0;
+  async function pendingCoverDates(memberId: string) {
+    const dates = await list<{ day: string }>(
+      `WITH bounds AS (${boundsSql})
+       SELECT min(offered.business_date,requested.business_date) AS day
+       ${pendingExchange('CROSS JOIN bounds')} AND r.to_member_id=?`,
+      ...exchangeBounds(),
+      memberId
+    );
+    return dates.map(({ day }) => day);
   }
   async function rosterMemberFacts(
     memberIds: readonly string[],
@@ -596,9 +660,10 @@ export function scheduleRepository({
     saveAvailability,
     covers,
     cover,
+    exchangeCandidates,
     createCover,
     decideCover,
-    pendingCoverInvitations,
+    pendingCoverDates,
     rosterMemberFacts
   };
 }
