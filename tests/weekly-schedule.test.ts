@@ -75,7 +75,7 @@ test('request IDs bind the assignment and conflicting exchanges cannot replace a
  const mine=published.assignments.filter(row=>row.memberId===one.memberId);
  const targets=published.assignments.filter(row=>row.memberId===two.memberId);
  const input=exchange(mine[0],targets[0]);
- assert.deepEqual((await staff.coverCandidates(one,mine[0].id)).items.map(row=>row.id),[targets[0].id]);
+ assert.deepEqual((await staff.coverCandidates(one,mine[0].id,true)).exchanges?.map(row=>row.id),[targets[0].id]);
  await rejectWithoutWrite(db,()=>staff.requestCover(one,mine[0].id,exchange(mine[0],targets[1])),{status:409});
  await rejectWithoutWrite(db,()=>staff.requestCover(one,mine[1].id,exchange(mine[1],targets[0])),{status:409});
  const invite=await staff.requestCover(one,mine[0].id,input);
@@ -153,8 +153,8 @@ test('Shanghai 18:30 expires same-day cover invitations and blocks changes to th
   const requestCover = () => staff.requestCover(one, original.id, exchange(original, target));
   const repository = staffPlatformRepository(db);
   assert.equal((await staff.rosterMine(one, { weekStart: monday })).items[0].canRequestCover, true);
-  const candidates = await staff.coverCandidates(one, original.id);
-  assert.deepEqual(candidates.items.map(item => item.id), [target.id]);
+  const candidates = await staff.coverCandidates(one, original.id, true);
+  assert.deepEqual(candidates.exchanges?.map(item => item.id), [target.id]);
   const invite = await requestCover();
   assert.equal((await staff.covers(two)).items[0].canRespond, true);
   assert.deepEqual(await repository.pendingCoverDates(two.memberId), [monday]);
@@ -163,7 +163,11 @@ test('Shanghai 18:30 expires same-day cover invitations and blocks changes to th
   const expired = { status: 409, message: /18:30/ };
   assert.equal((await staff.rosterMine(one, { weekStart: monday })).items[0].canRequestCover, false);
   await rejectWithoutWrite(db, requestCover, expired);
+  await assert.rejects(staff.coverCandidates(one, original.id, true), expired);
   await assert.rejects(staff.coverCandidates(one, original.id), expired);
+  await rejectWithoutWrite(db, () => staff.requestCover(one, original.id, {
+    revision: original.revision, toMemberId: two.memberId, requestId: request()
+  }), expired);
   await rejectWithoutWrite(
     db,
     () => staff.respondCover(two, invite.id, { revision: 0, decision: 'accepted', requestId: request() }),
@@ -174,7 +178,7 @@ test('Shanghai 18:30 expires same-day cover invitations and blocks changes to th
   assert.equal(expiredInvite.canRespond, false);
   assert.deepEqual(await repository.pendingCoverDates(two.memberId), []);
   mock.timers.setTime(Date.parse(`${tuesday}T10:00:00+08:00`));
-  assert.deepEqual((await staff.coverCandidates(two, target.id)).items, []);
+  assert.deepEqual((await staff.coverCandidates(two, target.id, true)).exchanges, []);
   await rejectWithoutWrite(db, () => staff.requestCover(two, target.id, exchange(target, original)), expired);
 });
 
@@ -203,7 +207,7 @@ test('expired legacy exchanges do not block a new cover for the later shift', as
  }finally{db.sqlite.close();}
 });
 
-test('one-way invitations are invalidated without blocking exchanges or rewriting processed history', async (t) => {
+test('one-way invitations remain valid and reserve their assignment against an exchange', async (t) => {
   const { db, staff, head, one, two } = await setup();
   t.after(() => db.sqlite.close());
   const [original, target] = (await staff.saveRosterWeek(head, {
@@ -214,18 +218,56 @@ test('one-way invitations are invalidated without blocking exchanges or rewritin
   insert.run('old-pending', original.id, one.memberId, two.memberId, original.revision, 'pending');
   insert.run('old-accepted', original.id, one.memberId, two.memberId, original.revision, 'accepted');
   const history = (await staff.covers(two)).items;
-  assert.equal(present(history.find(row => row.id === 'old-pending')).status, 'invalidated');
+  assert.equal(present(history.find(row => row.id === 'old-pending')).status, 'pending');
   assert.equal(present(history.find(row => row.id === 'old-accepted')).status, 'accepted');
-  assert.deepEqual(await staffPlatformRepository(db).pendingCoverDates(two.memberId), []);
-  await rejectWithoutWrite(db, () => staff.respondCover(two, 'old-pending', {
-    revision: 0, decision: 'accepted', requestId: request()
-  }), { status: 409 });
+  assert.deepEqual(await staffPlatformRepository(db).pendingCoverDates(two.memberId), [original.businessDate]);
+  const pending = { status: 409, code: 'DUTY_COVER_PENDING' };
+  await assert.rejects(staff.coverCandidates(one, original.id, true), pending);
+  await rejectWithoutWrite(db, () => staff.requestCover(one, original.id, exchange(original, target)), pending);
+  await rejectWithoutWrite(db, () => staff.requestCover(one, original.id, {
+    revision: original.revision, toMemberId: two.memberId, requestId: request()
+  }), pending);
   const future = (await staff.saveRosterWeek(head, {
     ...query, weekStart: '2026-11-09', revision: -1, assignments: [shift(two.memberId, '2026-11-09')], requestId: request()
   })).assignments[0];
   await rejectWithoutWrite(db, () => staff.requestCover(one, original.id, exchange(original, future)), { status: 409 });
-  assert.deepEqual((await staff.coverCandidates(one, original.id)).items.map(row => row.id), [target.id]);
-  await staff.requestCover(one, original.id, exchange(original, target));
+  await staff.respondCover(two, 'old-pending', { revision: 0, decision: 'accepted', requestId: request() });
+  assert.equal((await staff.rosterMine(one, { weekStart })).items.length, 0);
+  assert.equal((await staff.rosterMine(two, { weekStart })).items.length, 2);
+});
+
+test('a qualified person without a shift can accept a takeover through the old contract', async (t) => {
+  const { db, staff, head, one, two } = await setup();
+  t.after(() => db.sqlite.close());
+  const [original] = (await staff.saveRosterWeek(head, {
+    ...query, revision: -1, assignments: [shift(one.memberId)], requestId: request()
+  })).assignments;
+  assert.equal((await staff.rosterMine(two, { weekStart })).items.length, 0);
+  const candidates = await staff.coverCandidates(one, original.id, true);
+  assert.ok(candidates.items.some(row => row.memberId === two.memberId));
+  assert.deepEqual(candidates.exchanges, []);
+  const invite = () => staff.requestCover(one, original.id, {
+    revision: original.revision, toMemberId: two.memberId, requestId: request()
+  });
+  db.sqlite.prepare("UPDATE member_department_memberships SET department_id='dept-office' WHERE member_id=?").run(two.memberId);
+  assert.ok(!(await staff.coverCandidates(one, original.id)).items.some(row => row.memberId === two.memberId));
+  await rejectWithoutWrite(db, invite, { status: 409 });
+  const exchangePost = db.sqlite.prepare(`INSERT INTO member_department_memberships(id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at)
+    VALUES('takeover-exchange',?,'dept-hardware','member','exchange',0,'2026-01-01','2026-01-01')`);
+  exchangePost.run(two.memberId);
+  assert.ok((await staff.coverCandidates(one, original.id)).items.some(row => row.memberId === two.memberId));
+  const firstInvite = await invite();
+  db.sqlite.exec("DELETE FROM member_department_memberships WHERE id='takeover-exchange'");
+  const [unqualified] = (await staff.covers(two)).items;
+  assert.equal(unqualified.status, 'invalidated');
+  assert.deepEqual(await staffPlatformRepository(db).pendingCoverDates(two.memberId), []);
+  await rejectWithoutWrite(db, () => staff.respondCover(two, firstInvite.id, {
+    revision: 0, decision: 'accepted', requestId: request()
+  }), { status: 409 });
+  await staff.respondCover(one, firstInvite.id, { revision: 0, decision: 'cancelled', requestId: request() });
+  exchangePost.run(two.memberId);
+  await staff.respondCover(two, (await invite()).id, { revision: 0, decision: 'accepted', requestId: request() });
+  assert.equal((await staff.rosterMine(two, { weekStart })).items[0].id, original.id);
 });
 
 test('a replacement invitation cannot revive a paused invitation when service resumes', async (t) => {
@@ -238,7 +280,7 @@ test('a replacement invitation cannot revive a paused invitation when service re
   const first = await staff.requestCover(one, original.id, exchange(original, paused));
   db.sqlite.prepare(`INSERT INTO service_day_overrides(business_date,campus_id,paused,reason,revision,updated_at)
     VALUES(?,?,1,'暂停',0,?)`).run(pauseDay, campusId, pauseDay);
-  assert.deepEqual((await staff.coverCandidates(one, original.id)).items.map(row => row.id), [available.id]);
+  assert.deepEqual((await staff.coverCandidates(one, original.id, true)).exchanges?.map(row => row.id), [available.id]);
   const second = await staff.requestCover(one, original.id, exchange(original, available));
   db.sqlite.prepare('UPDATE service_day_overrides SET paused=0 WHERE business_date=? AND campus_id=?').run(pauseDay, campusId);
   assert.deepEqual((await staff.covers(two)).items.filter(row => row.canRespond).map(row => row.id), [second.id]);
@@ -271,6 +313,106 @@ test('a successful exchange removes another invitation whose resulting shifts no
   assert.equal(invitation.canRespond, false);
   assert.deepEqual(await staffPlatformRepository(db).pendingCoverDates(third.memberId), []);
   await rejectWithoutWrite(db, () => staff.respondCover(third, secondInvitation.id, response()), { status: 409 });
+});
+
+test('only the acting member’s pending requests block sending or accepting an exchange', async (t) => {
+  const { db, staff, head, one, two } = await setup();
+  t.after(() => db.sqlite.close());
+  seedStaff(db, '20261005');
+  db.sqlite.exec(`INSERT INTO member_department_memberships(id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at)
+    VALUES('third','member-20261005','dept-hardware','member','primary',1,'2026-01-01','2026-01-01')`);
+  const third = present(await userRepository(db).find('20261005'));
+  const [first, second, thirdShift, unrelated] = (await staff.saveRosterWeek(head, {
+    ...query, revision: -1, requestId: request(), assignments: [
+      shift(one.memberId), shift(two.memberId, '2026-11-03'),
+      shift(third.memberId, '2026-11-04'), shift(two.memberId, '2026-11-05')
+    ]
+  })).assignments;
+  const response = (decision: string) => ({ revision: 0, decision, requestId: request() });
+  const outgoing = await staff.requestCover(two, second.id, exchange(second, thirdShift));
+  const candidates = await staff.coverCandidates(one, first.id, true);
+  assert.ok(candidates.exchanges?.some(row => row.id === second.id));
+  const incoming = await staff.requestCover(one, first.id, exchange(first, second));
+  const incomingBlock = { status: 409, code: 'DUTY_COVER_INCOMING' };
+  await assert.rejects(staff.coverCandidates(two, unrelated.id, true), incomingBlock);
+  await rejectWithoutWrite(db, () => staff.requestCover(two, unrelated.id, exchange(unrelated, thirdShift)), incomingBlock);
+  await rejectWithoutWrite(db, () => staff.respondCover(two, incoming.id, response('accepted')), {
+    status: 409, code: 'DUTY_COVER_OUTGOING'
+  });
+  await staff.respondCover(two, outgoing.id, response('cancelled'));
+  const competing = await staff.requestCover(third, thirdShift.id, exchange(thirdShift, second));
+  assert.equal((await staff.covers(two)).items.filter(row => row.canRespond).length, 2);
+  const outcomes = await Promise.allSettled([
+    staff.respondCover(two, incoming.id, response('accepted')),
+    staff.respondCover(two, competing.id, response('accepted'))
+  ]);
+  assert.equal(outcomes.filter(result => result.status === 'fulfilled').length, 1);
+  const received = (await staff.covers(two)).items.filter(row => row.isRecipient);
+  assert.deepEqual(received.map(row => row.status).sort(), ['accepted', 'invalidated']);
+  assert.deepEqual(await staffPlatformRepository(db).pendingCoverDates(two.memberId), []);
+  assert.equal((await staff.rosterMine(two, { weekStart })).items.length, 2);
+  await staff.coverCandidates(two, unrelated.id, true);
+});
+
+test('accepting a takeover cannot make the recipient’s outgoing exchange overlap', async (t) => {
+  const { db, staff, head, one, two } = await setup();
+  t.after(() => db.sqlite.close());
+  seedStaff(db, '20261005');
+  db.sqlite.exec(`INSERT INTO member_department_memberships(id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at)
+    VALUES('third','member-20261005','dept-hardware','member','primary',1,'2026-01-01','2026-01-01')`);
+  const third = present(await userRepository(db).find('20261005'));
+  const sharedDate = '2026-11-04';
+  const { assignments } = await staff.saveRosterWeek(head, {
+    ...query, revision: -1, requestId: request(), assignments: [
+      shift(one.memberId), shift(one.memberId, sharedDate),
+      shift(two.memberId, '2026-11-03'), shift(third.memberId, sharedDate)
+    ]
+  });
+  const unrelated = present(assignments.find(row => row.memberId === one.memberId && row.businessDate === weekStart));
+  const overlapping = present(assignments.find(row => row.memberId === one.memberId && row.businessDate === sharedDate));
+  const original = present(assignments.find(row => row.memberId === two.memberId));
+  const target = present(assignments.find(row => row.memberId === third.memberId));
+  const outgoing = await staff.requestCover(two, original.id, exchange(original, target));
+  const takeover = (item: typeof unrelated) => staff.requestCover(one, item.id, {
+    revision: item.revision, toMemberId: two.memberId, requestId: request()
+  });
+  const allowed = await takeover(unrelated);
+  const blocked = await takeover(overlapping);
+  const response = (decision: string) => ({ revision: 0, decision, requestId: request() });
+  await staff.respondCover(two, allowed.id, response('accepted'));
+  await rejectWithoutWrite(db, () => staff.respondCover(two, blocked.id, response('accepted')), {
+    status: 409, code: 'DUTY_COVER_OUTGOING'
+  });
+  await staff.respondCover(two, outgoing.id, response('cancelled'));
+  await staff.respondCover(two, blocked.id, response('accepted'));
+  assert.deepEqual((await staff.rosterMine(two, { weekStart })).items.map(row => row.id), [
+    unrelated.id, original.id, overlapping.id
+  ]);
+});
+
+test('simultaneous withdrawal and confirmation can only apply one decision', async (t) => {
+  const { db, staff, head, one, two } = await setup();
+  t.after(() => db.sqlite.close());
+  const [original, target] = (await staff.saveRosterWeek(head, {
+    ...query, revision: -1, requestId: request(), assignments: [
+      shift(one.memberId), shift(two.memberId, '2026-11-03')
+    ]
+  })).assignments;
+  const invitation = await staff.requestCover(one, original.id, exchange(original, target));
+  const outcomes = await Promise.allSettled([
+    staff.respondCover(one, invitation.id, { revision: 0, decision: 'cancelled', requestId: request() }),
+    staff.respondCover(two, invitation.id, { revision: 0, decision: 'accepted', requestId: request() })
+  ]);
+  assert.equal(outcomes.filter(result => result.status === 'fulfilled').length, 1);
+  const [result] = (await staff.covers(two)).items;
+  assert.equal(result.status, outcomes[0].status === 'fulfilled' ? 'cancelled' : 'accepted');
+  const exchanged = result.status === 'accepted';
+  const roster = await staff.rosterWeek(head, query);
+  assert.deepEqual(roster.assignments.map(row => [row.id, row.memberId, row.revision]), [
+    [original.id, exchanged ? two.memberId : one.memberId, exchanged ? 1 : 0],
+    [target.id, exchanged ? one.memberId : two.memberId, exchanged ? 1 : 0]
+  ]);
+  assert.equal(roster.revision, exchanged ? 1 : 0);
 });
 
 async function availabilityModel() {

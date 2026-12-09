@@ -496,9 +496,16 @@ test('office cover requires maintenance affairs and rechecks an expiring appoint
   const item = current.rosters[1].assignments[0];
   const target = current.rosters[0].assignments[0];
   const requestCover = () => staff.requestCover(office, item.id, exchangeInput(item, target));
-  assert.deepEqual((await staff.coverCandidates(office, item.id)).items, []);
+  const requestTakeover = () => staff.requestCover(office, item.id, {
+    revision: item.revision, toMemberId: worker.memberId, requestId: requestId()
+  });
+  const unqualified = await staff.coverCandidates(office, item.id, true);
+  assert.deepEqual(unqualified.exchanges, []);
+  assert.ok(!unqualified.items.some(({ memberId }) => memberId === worker.memberId));
   await rejectWithoutWrite(db, requestCover, { status: 409 });
+  await rejectWithoutWrite(db, requestTakeover, { status: 409 });
   addDutyMembership(db, worker, 'maintenance_affairs');
+  assert.ok((await staff.coverCandidates(office, item.id)).items.some(({ memberId }) => memberId === worker.memberId));
   await rejectWithoutWrite(db, requestCover, { status: 409 });
   addDutyMembership(db, office, 'exchange');
   const invitation = await requestCover();
@@ -533,8 +540,30 @@ test('leaders cannot receive cover invitations or accept an invitation issued be
   const [item, target] = current.rosters[0].assignments;
   const invite = await staff.requestCover(worker, item.id, exchangeInput(item, target));
   db.sqlite.prepare("UPDATE member_department_memberships SET position_code='deputy_head' WHERE member_id=? AND is_primary=1").run(office.memberId);
-  assert.deepEqual((await staff.coverCandidates(worker, item.id)).items, []);
+  assert.deepEqual((await staff.coverCandidates(worker, item.id, true)).exchanges, []);
   await rejectWithoutWrite(db, () => staff.respondCover(office, invite.id, {
+    revision: 0, decision: 'accepted', requestId: requestId()
+  }), { status: 409 });
+});
+
+test('a promoted sender can view their old shift but cannot offer it for cover', async (t) => {
+  const { db, staff, head, worker, office, repository } = await setup(t);
+  addDutyMembership(db, office, 'exchange');
+  t.mock.timers.setTime(Date.parse('2026-11-09T02:00:00Z'));
+  const current = await publish(staff, head, [shift(worker.memberId), shift(office.memberId, addDays(weekStart, 1))]);
+  const [original, target] = current.rosters[0].assignments;
+  const takeover = () => staff.requestCover(worker, original.id, {
+    revision: original.revision, toMemberId: office.memberId, requestId: requestId()
+  });
+  const invitation = await takeover();
+  db.sqlite.prepare("UPDATE member_department_memberships SET position_code='head' WHERE member_id=? AND is_primary=1").run(worker.memberId);
+  assert.equal((await staff.rosterMine(worker, { weekStart })).items[0].canRequestCover, false);
+  await assert.rejects(staff.coverCandidates(worker, original.id, true), { status: 403 });
+  await rejectWithoutWrite(db, takeover, { status: 403 });
+  await rejectWithoutWrite(db, () => staff.requestCover(worker, original.id, exchangeInput(original, target)), { status: 403 });
+  assert.equal((await staff.covers(office)).items[0].status, 'invalidated');
+  assert.deepEqual(await repository.pendingCoverDates(office.memberId), []);
+  await rejectWithoutWrite(db, () => staff.respondCover(office, invitation.id, {
     revision: 0, decision: 'accepted', requestId: requestId()
   }), { status: 409 });
 });
@@ -579,7 +608,7 @@ test('an out-of-campus member with access is excluded from suggestions, publicat
   const initial = await publish(staff, head, [shift(worker.memberId), shift(office.memberId, addDays(weekStart, 1))]);
   const [original, target] = initial.rosters[0].assignments;
   db.sqlite.prepare("UPDATE members SET home_campus_id='campus-hunnan' WHERE id=?").run(office.memberId);
-  assert.deepEqual((await staff.coverCandidates(worker, original.id)).items, []);
+  assert.deepEqual((await staff.coverCandidates(worker, original.id, true)).exchanges, []);
   await rejectWithoutWrite(db, () => staff.requestCover(worker, original.id, exchangeInput(original, target)), { status: 409 });
   const current = await staff.campusWeek(head, { weekStart, campusId });
   assert.ok(!current.people.some((person) => person.memberId === office.memberId));

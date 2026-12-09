@@ -42,6 +42,8 @@ export function DutyWorkspace({
     canExport = staffPermission(user, 'attendance.export'),
     settings = staffPermission(user, 'settings.manage');
   const staffing = manage || staffPermission(user, 'attendance.token.issue');
+  const requestsFocus = focus?.kind === 'requests' ? focus.id : undefined;
+  const attendanceFocus = requestsFocus ? null : focus;
   const campuses = (user.authorizedCampuses || []).map((value) => campusIds[value] || value);
   const preferred =
     [initialCampus, campusIds[user.homeCampus], campuses[0]].find(
@@ -52,6 +54,7 @@ export function DutyWorkspace({
   const [person, setPerson] = useState<PersonView | null>(null);
   const [returnPerson, setReturnPerson] = useState<PersonView | null>(null);
   const originScroll = useRef(0);
+  const openedRequests = useRef<string>(undefined);
   const campusFor = (task: keyof typeof scopes) =>
     campuses.includes(scopes[task]) ? scopes[task] : preferred;
   const [tab, setTab] = useState(staffing ? 'today' : plan ? 'plan' : 'mine'),
@@ -94,12 +97,18 @@ export function DutyWorkspace({
     }
   }
   useEffect(() => {
-    if (!active || !focus || !staffing || !campuses.includes(focus.campusId)) return;
+    if (!active || !attendanceFocus || !staffing || !campuses.includes(attendanceFocus.campusId))
+      return;
     setReturnPerson(null);
     setHistoryFocus(null);
-    setScopes((current) => ({ ...current, today: focus.campusId }));
+    setScopes((current) => ({ ...current, today: attendanceFocus.campusId }));
     setTab('today');
-  }, [active, focus, staffing]);
+  }, [active, attendanceFocus, staffing]);
+  useEffect(() => {
+    if (!active || !requestsFocus || openedRequests.current === requestsFocus) return;
+    openedRequests.current = requestsFocus;
+    setTab('mine');
+  }, [active, requestsFocus]);
   function openPerson(target: AttendanceHistoryTarget, day?: string) {
     if (
       day &&
@@ -186,7 +195,7 @@ export function DutyWorkspace({
         panel(
           'today',
           <AttendanceManagement
-            focus={historyFocus || focus}
+            focus={historyFocus || attendanceFocus}
             campusId={campusFor('today')}
             onDirtyChange={setDayDirty}
             campusControl={scope('today', dayDirty)}
@@ -205,7 +214,15 @@ export function DutyWorkspace({
             />
           </>
         )}
-      {panel('mine', <Schedule user={user} campusId={preferred} onDirtyChange={setMineDirty} />)}
+      {panel(
+        'mine',
+        <Schedule
+          user={user}
+          campusId={preferred}
+          onDirtyChange={setMineDirty}
+          requestsFocus={requestsFocus}
+        />
+      )}
       {(canExport || settings) &&
         panel(
           'history',

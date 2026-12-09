@@ -35,6 +35,7 @@ interface SelectOption {
   value: string;
   label: string;
   disabled?: boolean;
+  group?: string;
 }
 
 import { controlPart } from '../../shared/telemetry-controls.ts';
@@ -147,12 +148,21 @@ function textOf(children: ReactNode): string {
     )
     .join('');
 }
-function optionsOf(children: ReactNode): SelectOption[] {
+function optionsOf(children: ReactNode, group?: string, disabled?: boolean): SelectOption[] {
   return Children.toArray(children).flatMap((child) => {
     if (!isValidElement<OptionHTMLAttributes<HTMLOptionElement>>(child)) return [];
-    if (child.type !== 'option') return optionsOf(child.props.children);
+    if (child.type === 'optgroup')
+      return optionsOf(child.props.children, child.props.label, disabled || child.props.disabled);
+    if (child.type !== 'option') return optionsOf(child.props.children, group, disabled);
     const label = textOf(child.props.children);
-    return [{ value: String(child.props.value ?? label), label, disabled: child.props.disabled }];
+    return [
+      {
+        value: String(child.props.value ?? label),
+        label,
+        disabled: disabled || child.props.disabled,
+        group
+      }
+    ];
   });
 }
 
@@ -190,6 +200,12 @@ export function Select({
   const visible = options.filter((option) =>
     option.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
   );
+  const groups = new Map<string | undefined, SelectOption[]>();
+  for (const option of visible) {
+    const group = groups.get(option.group);
+    if (group) group.push(option);
+    else groups.set(option.group, [option]);
+  }
   const choose = (option: SelectOption) => {
     if (option.disabled || trigger.current?.matches(':disabled')) return;
     setLocal(option.value);
@@ -222,6 +238,22 @@ export function Select({
     items[next]?.focus({ preventScroll: true });
     items[next]?.scrollIntoView({ block: 'nearest' });
   };
+  const renderOption = (option: SelectOption, index: number) => (
+    <button
+      type="button"
+      data-track={controlPart(trackId, 'option')}
+      role="option"
+      data-value={option.value}
+      key={`${option.value}:${index}`}
+      aria-selected={selectedValue === option.value}
+      disabled={option.disabled}
+      data-autofocus={option === visible[0] ? '' : undefined}
+      onClick={() => choose(option)}
+    >
+      <span>{option.label}</span>
+      <span aria-hidden="true">{selectedValue === option.value ? '✓' : ''}</span>
+    </button>
+  );
   return (
     <span className={`workspace-select ${className}`} ref={root}>
       <button
@@ -250,7 +282,11 @@ export function Select({
           }
         }}
       >
-        <span>{selected?.label || placeholder}</span>
+        <span>
+          {selected?.group
+            ? `${selected.group} · ${selected.label}`
+            : selected?.label || placeholder}
+        </span>
         <span className="workspace-chevron" aria-hidden="true" />
       </button>
       {(required || props.name) && (
@@ -296,22 +332,23 @@ export function Select({
               id={id}
               className="workspace-select-options"
             >
-              {visible.map((option, index: number) => (
-                <button
-                  type="button"
-                  data-track={controlPart(trackId, 'option')}
-                  role="option"
-                  data-value={option.value}
-                  key={`${option.value}:${index}`}
-                  aria-selected={selectedValue === option.value}
-                  disabled={option.disabled}
-                  data-autofocus={index === 0 ? '' : undefined}
-                  onClick={() => choose(option)}
-                >
-                  <span>{option.label}</span>
-                  <span aria-hidden="true">{selectedValue === option.value ? '✓' : ''}</span>
-                </button>
-              ))}
+              {[...groups].map(([group, entries]) =>
+                group ? (
+                  <div
+                    key={group}
+                    role="group"
+                    aria-label={group}
+                    className="workspace-select-group"
+                  >
+                    <div className="workspace-select-group-label" aria-hidden="true">
+                      {group}
+                    </div>
+                    {entries.map(renderOption)}
+                  </div>
+                ) : (
+                  entries.map(renderOption)
+                )
+              )}
               {!visible.length && (
                 <div className="workspace-select-empty" role="status">
                   没有匹配项

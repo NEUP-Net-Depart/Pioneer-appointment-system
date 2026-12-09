@@ -138,7 +138,8 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
   }
   async function done<T extends object>(
     write: Promise<boolean>,
-    record: CommandRecord & { result: T }
+    record: CommandRecord & { result: T },
+    onConflict?: () => Promise<void>
   ) {
     if (await write) return record.result;
     const saved = await repository.receipt<T>(
@@ -147,6 +148,7 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
       record.requestId
     );
     if (saved && saved.payloadHash === record.payloadHash) return saved.result;
+    await onConflict?.();
     fail(409, '班表、可用时间或人员权限已变化，请刷新后重试');
   }
   async function availability(actor: StaffAccountDto, query: WeekQuery = {}) {
@@ -316,14 +318,14 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
       query.upcoming === '1'
         ? await repository.upcomingAssignments(context.actor.memberId, dateKey())
         : await repository.listAssignments(context.actor.memberId, weekStart);
-    const { firstDate, weekEnd } = dutyExchangeWindow();
+    const { firstDate } = dutyExchangeWindow();
     return {
       weekStart,
       items: items
         .filter((row) => evaluate(context, 'roster.read', { campusId: row.campusId }).allowed)
         .map((row) => ({
           ...row,
-          canRequestCover: row.businessDate >= firstDate && row.businessDate <= weekEnd
+          canRequestCover: row.canRequestCover && row.businessDate >= firstDate
         }))
     };
   }
@@ -633,20 +635,39 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
   }
   async function ownAssignment(actor: StaffAccountDto, id: string) {
     const context = await contextFor(actor),
-      item = await repository.assignmentById(id);
+      item = await repository.coverAssignmentById(id);
     if (!item || !item.active) fail(404, '当前班次不存在');
     if (item.memberId !== context.actor.memberId) fail(403, '只能操作本人班次');
     scoped(context, item.campusId);
+    assertCoverOffer(item);
     return { context, item };
   }
-  async function coverCandidates(actor: StaffAccountDto, id: string) {
+  function assertCoverOffer(item: { canRequestCover: boolean }) {
+    if (!item.canRequestCover) fail(403, '当前任职不符合该班次的调班资格');
+  }
+  async function assertCanSubmitCover(item: StaffDutyAssignment) {
+    const reason = await repository.coverSubmissionBlocker(item);
+    if (reason === 'incoming') fail(409, '请先处理收到的调班请求', 'DUTY_COVER_INCOMING');
+    if (reason === 'outgoing') fail(409, '班次已有待确认的调班请求', 'DUTY_COVER_PENDING');
+  }
+  async function coverCandidates(actor: StaffAccountDto, id: string, includeExchanges = false) {
     const { item } = await ownAssignment(actor, id);
-    assertCoverDay(item);
-    return { items: await repository.exchangeCandidates(item) };
+    const now = new Date();
+    assertCoverDay(item, now);
+    await assertCanSubmitCover(item);
+    await assertCoverNotPaused(item);
+    const { weekEnd } = dutyExchangeWindow(now);
+    const [items, exchanges] = await Promise.all([
+      repository.takeoverCandidates(item),
+      includeExchanges && item.businessDate <= weekEnd
+        ? repository.exchangeCandidates(item)
+        : Promise.resolve([])
+    ]);
+    return { items, ...(includeExchanges ? { exchanges } : {}) };
   }
   async function requestCover(actor: StaffAccountDto, id: string, input: ScheduleInput) {
     const context = await contextFor(actor),
-      item = await repository.assignmentById(id);
+      item = await repository.coverAssignmentById(id);
     if (!item) fail(404, '当前班次不存在');
     const result = { id: crypto.randomUUID() },
       note = inputString(input, 'note', 500);
@@ -656,31 +677,52 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
       { ...input, assignmentId: id },
       item.weekId,
       item,
-      { exchangeAssignmentId: input.exchangeAssignmentId, note },
+      { exchangeAssignmentId: input.exchangeAssignmentId, toMemberId: input.toMemberId, note },
       result
     );
     if (!cmd.record) return cmd.replay;
     if (!item.active) fail(404, '当前班次不存在');
     if (item.memberId !== context.actor.memberId) fail(403, '只能操作本人班次');
     scoped(context, item.campusId);
+    assertCoverOffer(item);
     const now = new Date();
-    assertCoverDay(item, now);
+    const exchanging =
+      input.exchangeAssignmentId !== undefined || input.exchangeRevision !== undefined;
+    assertCoverDay(item, now, exchanging);
+    if (input.revision !== item.revision) fail(409, '班次已变化');
+    if (!exchanging) {
+      const { toMemberId } = input;
+      if (typeof toMemberId !== 'string' || !toMemberId || toMemberId === item.memberId)
+        fail(400, '请选择顶岗成员');
+      await assertCoverNotPaused(item);
+      return done(repository.createCover(item, toMemberId, note, cmd.record), cmd.record, () =>
+        assertCanSubmitCover(item)
+      );
+    }
     if (typeof input.exchangeAssignmentId !== 'string' || !Number.isInteger(input.exchangeRevision))
       fail(400, '请选择要调换的班次');
     const target = await repository.assignmentById(input.exchangeAssignmentId);
     if (!target || target.campusId !== item.campusId || target.memberId === item.memberId)
       fail(400, '请选择本校区其他成员的班次');
-    assertCoverDay(target, now);
-    if (input.revision !== item.revision) fail(409, '班次已变化');
+    if (input.toMemberId !== undefined && input.toMemberId !== target.memberId)
+      fail(400, '调换成员与所选班次不一致');
+    assertCoverDay(target, now, true);
     if (!target.active || input.exchangeRevision !== target.revision)
       fail(409, '对方班次已变化，请重新选择');
-    return done(repository.createCover(item, target, note, cmd.record), cmd.record);
+    return done(repository.createCover(item, target, note, cmd.record), cmd.record, () =>
+      assertCanSubmitCover(item)
+    );
   }
-  function assertCoverDay(item: StaffDutyAssignment, now = new Date()) {
+  function assertCoverDay(item: StaffDutyAssignment, now = new Date(), exchanging = false) {
     const { firstDate, weekEnd } = dutyExchangeWindow(now);
     if (item.businessDate < firstDate)
-      fail(409, `调换须在较早班次当天 ${DUTY_COVER_CUTOFF}（北京时间）前完成`);
-    if (item.businessDate > weekEnd) fail(409, '只能调换本周班次');
+      fail(409, `已过调班期限，须在值班当天 ${DUTY_COVER_CUTOFF}（北京时间）前完成`);
+    if (exchanging && item.businessDate > weekEnd) fail(409, '只能调换本周班次');
+  }
+  async function assertCoverNotPaused(item: StaffDutyAssignment) {
+    const days = await repository.serviceDays(item.businessDate, item.businessDate);
+    if (days.some((row) => row.campusId === item.campusId && row.paused))
+      fail(409, '该日期已暂停维修，原班次不可调岗');
   }
   async function covers(actor: StaffAccountDto) {
     const context = await contextFor(actor),
@@ -701,19 +743,22 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
       const isRecipient = row.to_member_id === context.actor.memberId;
       let status: DutyExchangeStatus = row.status;
       if (row.status === 'pending') {
-        if (!exchangeAssignment) status = 'invalidated';
-        else if (item.businessDate < firstDate || exchangeAssignment.businessDate < firstDate)
+        if (
+          item.businessDate < firstDate ||
+          (exchangeAssignment && exchangeAssignment.businessDate < firstDate)
+        )
           status = 'expired';
         else if (
           !item.active ||
-          !exchangeAssignment.active ||
           item.revision !== row.assignment_revision ||
-          exchangeAssignment.revision !== row.exchange_revision ||
           item.memberId !== row.from_member_id ||
-          exchangeAssignment.memberId !== row.to_member_id ||
-          item.campusId !== exchangeAssignment.campusId ||
-          item.businessDate > weekEnd ||
-          exchangeAssignment.businessDate > weekEnd
+          (row.exchange_assignment_id &&
+            (!exchangeAssignment?.active ||
+              exchangeAssignment.revision !== row.exchange_revision ||
+              exchangeAssignment.memberId !== row.to_member_id ||
+              item.campusId !== exchangeAssignment.campusId ||
+              item.businessDate > weekEnd ||
+              exchangeAssignment.businessDate > weekEnd))
         )
           status = 'invalidated';
         else if (row.paused) status = 'paused';
@@ -726,6 +771,7 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
         note: row.note,
         fromName: row.from_name,
         toName: row.to_name,
+        toMemberId: row.to_member_id,
         assignment: item,
         exchangeAssignment,
         isRecipient,
@@ -764,35 +810,43 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
     );
     if (!cmd.record) return cmd.replay;
     if (input.revision !== row.revision || row.status !== 'pending') fail(409, '邀请已变化');
-    if (!row.exchange_assignment_id) fail(409, '旧接替邀请已失效');
-    let exchange: [StaffDutyAssignment, StaffDutyAssignment] | null = null;
+    let accepted: [StaffDutyAssignment, StaffDutyAssignment?] | null = null;
     if (input.decision === 'accepted') {
       const now = new Date();
-      const other = await repository.assignmentById(row.exchange_assignment_id);
       if (
         !original.active ||
         original.revision !== row.assignment_revision ||
         original.memberId !== row.from_member_id
       )
         fail(409, '原班次已变化，请重新邀请');
-      if (
-        !other?.active ||
-        other.revision !== row.exchange_revision ||
-        other.memberId !== row.to_member_id
-      )
-        fail(409, '对方班次已变化，请重新邀请');
-      if (other.campusId !== original.campusId) fail(409, '只能调换同校区班次');
-      assertCoverDay(original, now);
-      assertCoverDay(other, now);
-      exchange = [original, other];
+      assertCoverDay(original, now, !!row.exchange_assignment_id);
+      accepted = [original];
+      if (row.exchange_assignment_id) {
+        const other = await repository.assignmentById(row.exchange_assignment_id);
+        if (
+          !other?.active ||
+          other.revision !== row.exchange_revision ||
+          other.memberId !== row.to_member_id
+        )
+          fail(409, '对方班次已变化，请重新邀请');
+        if (other.campusId !== original.campusId) fail(409, '只能调换同校区班次');
+        assertCoverDay(other, now, true);
+        accepted.push(other);
+      } else {
+        await assertCoverNotPaused(original);
+      }
     }
-    const changes =
-      exchange?.map((item, index) => ({
-        ...item,
-        memberId: index === 0 ? row.to_member_id : row.from_member_id
-      })) ?? [];
+    const changes = accepted ? [{ ...original, memberId: row.to_member_id }] : [];
+    if (accepted?.[1]) changes.push({ ...accepted[1], memberId: row.from_member_id });
     cmd.record.after = { id, status: input.decision, changes };
-    await done(repository.decideCover(row, input.decision, exchange, cmd.record), cmd.record);
+    await done(
+      repository.decideCover(row, input.decision, accepted, cmd.record),
+      cmd.record,
+      async () => {
+        if (accepted && (await repository.coverAcceptanceBlocked(row)))
+          fail(409, '请先撤回你已发出的冲突请求', 'DUTY_COVER_OUTGOING');
+      }
+    );
     return { status: input.decision };
   }
   return {

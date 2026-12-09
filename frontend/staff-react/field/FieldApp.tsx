@@ -24,7 +24,8 @@ export function FieldApp({
   onContextChange,
   active = true,
   onLogout,
-  onPeople
+  onPeople,
+  onDutyRequests
 }: FieldNavigationProps & {
   initial: Home;
   requestedScene?: string | null;
@@ -32,6 +33,7 @@ export function FieldApp({
   onContextChange?: (resource: string, campusId: string) => void;
   active?: boolean;
   onPeople?: (campusId: string, kind: string) => void;
+  onDutyRequests: () => void;
 }) {
   const {
     scene,
@@ -65,9 +67,9 @@ export function FieldApp({
     active
   });
   const exchangeClock = useDutyExchangeClock(active && Boolean(data?.pendingCoverDates?.length));
-  const { firstDate, weekEnd } = dutyExchangeWindow(exchangeClock);
+  const { firstDate } = dutyExchangeWindow(exchangeClock);
   const pendingExchanges =
-    data?.pendingCoverDates?.filter((date) => date >= firstDate && date <= weekEnd).length ??
+    data?.pendingCoverDates?.filter((date) => date >= firstDate).length ??
     data?.pendingCoverInvitations ??
     0;
   return (
@@ -146,13 +148,19 @@ export function FieldApp({
           />
         )}
         {pendingExchanges > 0 && workspaceLinks.some((entry) => entry.id === 'duties') && (
-          <section className="field-roster-todo" aria-label="待响应的换班邀请">
-            <div>
-              <strong data-motion-value="text">{pendingExchanges} 份调换邀请等待你确认</strong>
-            </div>
-            <button data-track="staff.field.fieldapp.button.2" onClick={() => onNavigate('duties')}>
-              查看邀请
-            </button>
+          <section className="field-roster-todo" aria-label="待查看的调班请求">
+            <p>
+              <span data-motion-value="text">
+                {pendingExchanges === 1 ? '一' : pendingExchanges}份值班调换请求待
+              </span>
+              <button
+                type="button"
+                data-track="staff.field.fieldapp.button.2"
+                onClick={onDutyRequests}
+              >
+                查看
+              </button>
+            </p>
           </section>
         )}
         {scene === 'today' && (

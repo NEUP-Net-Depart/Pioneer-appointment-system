@@ -164,6 +164,7 @@ export interface DutyCoverDto {
   note: string;
   fromName: string;
   toName: string;
+  toMemberId: string;
   assignment: DutyShift;
   exchangeAssignment: DutyShift | null;
   isRecipient: boolean;
