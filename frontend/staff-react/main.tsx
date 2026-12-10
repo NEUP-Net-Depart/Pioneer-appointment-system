@@ -2,14 +2,7 @@ import type { ReactNode } from 'react';
 import type { StaffProfileDto } from '../../shared/staff-types.ts';
 import { failureFrom } from '../../shared/api-types.ts';
 import type { Home } from './field/types.ts';
-
-interface DutyFocus {
-  id: string;
-  campusId: string;
-  kind: string;
-  businessDate?: string;
-  memberId?: string;
-}
+import type { DutyFocus } from './management-types.ts';
 interface WorkspaceProps {
   user: StaffProfileDto;
   identityError: string;
@@ -254,6 +247,10 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
         onNavigate={requestNavigate}
         onPeople={(campusId, kind) => {
           setDutyFocus({ campusId, kind, id: crypto.randomUUID() });
+          requestNavigate('duties');
+        }}
+        onDutyRequests={() => {
+          setDutyFocus({ campusId: field.campusId, kind: 'requests', id: crypto.randomUUID() });
           requestNavigate('duties');
         }}
         onLogout={() => requestNavigate('__logout__')}

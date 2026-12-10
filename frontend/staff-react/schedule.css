@@ -32,6 +32,109 @@
   padding: 16px 0;
   border-top: 1px solid var(--border, #e3e6eb);
 }
+.duty-workspace .duty-card-list > article:first-of-type {
+  border-top: 0;
+  padding-top: 12px;
+}
+.duty-workspace .duty-card-list > article:last-of-type {
+  padding-bottom: 0;
+}
+#duty-requests-heading {
+  scroll-margin-block-start: 24px;
+}
+.duty-shift-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.duty-shift-heading > button,
+.duty-shift-pending {
+  margin-inline-start: auto;
+}
+.duty-shift-pending {
+  color: var(--muted);
+}
+.duty-shift-heading + form {
+  margin-top: 12px;
+}
+.duty-workspace .duty-exchange-form {
+  display: grid;
+  gap: 12px;
+}
+.duty-exchange-heading {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.duty-exchange-shifts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 20px;
+  margin: 8px 0;
+}
+.duty-exchange-shifts dd {
+  margin: 0;
+  font-weight: 600;
+}
+.duty-exchange-deadline {
+  margin: 0;
+}
+.duty-request-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-top: 12px;
+}
+.duty-request-footer .duty-exchange-deadline {
+  color: var(--muted);
+}
+.duty-request-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+.duty-workspace .duty-request-actions > button {
+  min-width: 88px;
+  min-height: 44px;
+  padding: 8px 16px;
+  font-weight: 600;
+  box-shadow: none;
+}
+.duty-request-actions > button:not(.field-primary) {
+  background: var(--workspace-surface-muted, #f1f3f5);
+  border-color: transparent;
+}
+@media (hover: hover) {
+  .duty-request-actions > button:not(.field-primary):hover:enabled {
+    background: #e8ebee;
+  }
+  .field-app .duty-request-actions > .field-primary:hover:enabled {
+    background: #3d495a !important;
+  }
+}
+@media (max-width: 600px) {
+  .duty-exchange-shifts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .duty-personal .schedule-actions button {
+    min-height: 44px;
+  }
+  .duty-workspace .duty-shift-heading > button {
+    min-height: 44px;
+  }
+  .duty-request-footer--incoming .duty-request-actions {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+  .duty-request-footer--incoming .duty-request-actions > button {
+    flex: 1;
+  }
+}
 .duty-toolbar,
 .schedule-actions,
 .duty-section-heading {

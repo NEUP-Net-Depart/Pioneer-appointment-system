@@ -28,7 +28,9 @@
 
 `GET/PUT /api/rosters/week` 继续支持单类型读取和发布，使用同一固定时段校验与事务写入。普通工作人员只读本人班次，管理范围与成员管理一致。
 
-`GET /api/me/roster` 返回本人指定周班次与服务端 `canRequestCover`，`upcoming=1` 返回从今日起最近30个非暂停班次，用于今日和下次提醒。`cover-candidates` 列出具备该班次资格的本校区成员。`cover` 由原值班成员创建接替邀请，`GET /api/rosters/covers` 查询本人邀请，`POST /api/rosters/covers/:id/response` 由接替者确认或拒绝、发起者撤回。发起和同意均须在值班当天北京时间 18:30 前完成，服务与写入守卫均检查截止时间和班次资格。旧双班互换校验双方各自接替的班次，以较早班次当天的 18:30 为截止。过期的待确认邀请投影为 `expired`，不计入待办，不新增存储状态。对方同意直接原子更新已发布班表，无负责人审批或重新发布步骤。系统保留班次 ID、原发布时间，递增班次及班表版本，失效其他冲突邀请，并刷新个人班次、今日名单和管理端班表。已成功操作的相同请求在过期后重试仍返回原回执。
+`GET /api/me/roster` 返回本人指定周班次与服务端 `canRequestCover`，`upcoming=1` 返回从今日起最近 30 个非暂停班次，用于今日和下次提醒。`cover-candidates` 默认返回符合接班资格且班次时间不冲突的顶岗成员。「申请调班」带 `includeExchanges=1` 请求时，响应同时包含同校区本周可调换的已发布班次及其版本。`cover` 接受 `{revision,toMemberId,note?,requestId}` 创建顶岗邀请，或通过 `exchangeAssignmentId` 和 `exchangeRevision` 指定互换班次，由该班次确定接收人。`GET /api/rosters/covers` 查询本人邀请，`POST /api/rosters/covers/:id/response` 由受邀者同意或拒绝、发起者撤回。
+
+顶岗的截止时间是原班次当天北京时间 18:30，互换取两班中较早的一天。发起人须先处理本人收到的有效待确认请求，同一班次只能同时发出一条有效请求。同一目标可以收到多条请求。如果同意收到的请求会变更本人已发请求涉及的班次，或让其接班时段与班表冲突，须先撤回冲突的已发请求。发起与同意均在事务内检查截止、归属、版本、暂停、任职和时间冲突。过期邀请显示为 `expired` 并移出待办。同意顶岗更新单条班次，调换同时更新两条班次，班次 ID 与发布时间保留，递增版本后立即生效。其他涉及已变更班次的邀请失效。已成功操作的相同请求在截止后重试仍返回原回执。
 
 `roster_weeks` 是校区/周/类型的并发版本；`duty_assignments` 保留全部历史 ID，`active` 标记有效班次；`member_availability` 保存通常时间与例外；`roster_covers` 保存双方邀请与确认。修改、审计、操作回执在同一 D1 batch 中提交。实际签到在 `attendance_records`，维修接单与这些记录互不作为前置。
 

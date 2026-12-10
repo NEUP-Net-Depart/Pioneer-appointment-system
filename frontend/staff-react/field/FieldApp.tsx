@@ -11,6 +11,8 @@ import { PersonalScene } from './PersonalScene';
 import { AttendanceActions } from './AttendanceActions';
 import { CampusScope } from '../CampusScope.tsx';
 import { RefreshButton } from '../WorkspaceToolbar.tsx';
+import { useDutyExchangeClock } from '../useDutyExchangeClock.ts';
+import { dutyExchangeWindow } from '../../../shared/duty.ts';
 import './field.css';
 import { TodayWorkWindow } from './TodayWorkWindow';
 export function FieldApp({
@@ -22,7 +24,8 @@ export function FieldApp({
   onContextChange,
   active = true,
   onLogout,
-  onPeople
+  onPeople,
+  onDutyRequests
 }: FieldNavigationProps & {
   initial: Home;
   requestedScene?: string | null;
@@ -30,6 +33,7 @@ export function FieldApp({
   onContextChange?: (resource: string, campusId: string) => void;
   active?: boolean;
   onPeople?: (campusId: string, kind: string) => void;
+  onDutyRequests: () => void;
 }) {
   const {
     scene,
@@ -62,6 +66,12 @@ export function FieldApp({
     onContextChange,
     active
   });
+  const exchangeClock = useDutyExchangeClock(active && Boolean(data?.pendingCoverDates?.length));
+  const { firstDate } = dutyExchangeWindow(exchangeClock);
+  const pendingExchanges =
+    data?.pendingCoverDates?.filter((date) => date >= firstDate).length ??
+    data?.pendingCoverInvitations ??
+    0;
   return (
     <>
       <section className="field-content" aria-busy={result.isPending}>
@@ -137,22 +147,22 @@ export function FieldApp({
             onCheckIn={openAttendance}
           />
         )}
-        {!!data?.pendingCoverInvitations &&
-          workspaceLinks.some((entry) => entry.id === 'duties') && (
-            <section className="field-roster-todo" aria-label="待响应的换班邀请">
-              <div>
-                <strong data-motion-value="text">
-                  {data.pendingCoverInvitations} 份换班邀请等待你确认
-                </strong>
-              </div>
+        {pendingExchanges > 0 && workspaceLinks.some((entry) => entry.id === 'duties') && (
+          <section className="field-roster-todo" aria-label="待查看的调班请求">
+            <p>
+              <span data-motion-value="text">
+                {pendingExchanges === 1 ? '一' : pendingExchanges}份值班调换请求待
+              </span>
               <button
+                type="button"
                 data-track="staff.field.fieldapp.button.2"
-                onClick={() => onNavigate('duties')}
+                onClick={onDutyRequests}
               >
-                查看邀请
+                查看
               </button>
-            </section>
-          )}
+            </p>
+          </section>
+        )}
         {scene === 'today' && (
           <TodayScene
             key={campus}

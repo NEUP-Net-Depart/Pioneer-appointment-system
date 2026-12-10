@@ -257,7 +257,18 @@
   opacity: 0.4;
   cursor: default;
 }
-.workspace-select-options > button {
+.workspace-select-group + .workspace-select-group {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #dce1e8;
+}
+.workspace-select-group-label {
+  padding: 4px 8px;
+  color: #536070;
+  font-weight: 600;
+}
+.workspace-select-options > button,
+.workspace-select-group > button {
   display: flex;
   align-items: center;
   justify-content: space-between;

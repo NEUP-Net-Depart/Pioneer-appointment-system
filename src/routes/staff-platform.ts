@@ -72,7 +72,10 @@ export const staffPlatformRoutes: Route[] = [
   ['GET', /^\/api\/me\/roster$/, async context=>json(await context.services.staffPlatform.rosterMine(await context.role('technician'),context.query))],
   ['GET', /^\/api\/me\/availability$/, async context=>json(await context.services.staffPlatform.availability(await context.role('technician'),context.query))],
   ['PUT', /^\/api\/me\/availability$/, async context=>json(await context.services.staffPlatform.saveAvailability(await context.role('technician'),await readBody(context.request)))],
-  ['GET', /^\/api\/rosters\/assignments\/([^/]+)\/cover-candidates$/, async(context,match: string[])=>json(await context.services.staffPlatform.coverCandidates(await context.role('technician'),decodeURIComponent(match[1])))],
+  ['GET', /^\/api\/rosters\/assignments\/([^/]+)\/cover-candidates$/, async(context,match: string[])=>{
+    const actor = await context.role('technician');
+    return json(await context.services.staffPlatform.coverCandidates(actor, decodeURIComponent(match[1]), context.query.includeExchanges === '1'));
+  }],
   ['POST', /^\/api\/rosters\/assignments\/([^/]+)\/cover$/, async(context,match: string[])=>json(await context.services.staffPlatform.requestCover(await context.role('technician'),decodeURIComponent(match[1]),await readBody(context.request)))],
   ['GET', /^\/api\/rosters\/covers$/, async context=>json(await context.services.staffPlatform.covers(await context.role('technician')))],
   ['POST', /^\/api\/rosters\/covers\/([^/]+)\/response$/, async(context,match: string[])=>json(await context.services.staffPlatform.respondCover(await context.role('technician'),decodeURIComponent(match[1]),await readBody(context.request)))],

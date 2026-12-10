@@ -253,6 +253,20 @@ export interface DutyShift extends DutyAssignmentSummary {
   suggested?: boolean;
 }
 
+export type DutyExchangeCandidate = Pick<
+  DutyShift,
+  'id' | 'memberName' | 'businessDate' | 'dutyType' | 'startAt' | 'endAt'
+> & { revision: number };
+
+export type DutyExchangeStatus =
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'cancelled'
+  | 'expired'
+  | 'paused'
+  | 'invalidated';
+
 export interface DutyPlannerPersonDto extends DutyCandidate {
   studentId?: string;
   homeCampusId: string;

@@ -5,6 +5,7 @@ import type {
   AttendanceReportSettings,
   AvailabilityPeriod,
   AvailabilityWindow,
+  DutyExchangeStatus,
   DutyShift,
   DutyType,
   MemberDto,
@@ -158,13 +159,15 @@ export interface DutyAvailabilityDto {
 
 export interface DutyCoverDto {
   id: string;
-  status: string;
+  status: DutyExchangeStatus;
   revision: number;
   note: string;
   fromName: string;
   toName: string;
+  toMemberId: string;
   assignment: DutyShift;
   exchangeAssignment: DutyShift | null;
+  isRecipient: boolean;
   canRespond: boolean;
   canCancel: boolean;
 }
