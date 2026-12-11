@@ -7,7 +7,28 @@ export interface WorkspaceEntry {
 }
 
 // Presentation only. Entries are supplied after the existing permission checks.
-export const workspaceGroups = ['现场工作', '排班考勤', '人员权限', '业务设置', '我的'];
+export const surveyWorkspaceGroup = '回访调查';
+export const workspaceGroups = [
+  '现场工作',
+  '排班考勤',
+  '人员权限',
+  surveyWorkspaceGroup,
+  '业务设置',
+  '我的'
+];
+
+export const surveyWorkspaceEntries = {
+  settings: { id: 'surveys', label: '问卷设置' },
+  records: { id: 'survey-records', label: '调查记录' },
+  responses: { id: 'survey-responses', label: '回收统计' }
+} as const;
+export type SurveyWorkspaceSection = keyof typeof surveyWorkspaceEntries;
+
+export function surveySectionForEntry(id: string): SurveyWorkspaceSection | undefined {
+  return (Object.keys(surveyWorkspaceEntries) as SurveyWorkspaceSection[]).find(
+    (section) => surveyWorkspaceEntries[section].id === id
+  );
+}
 
 const destinations: Partial<
   Record<string, readonly [group: string, icon: string, keywords: string]>
@@ -15,6 +36,9 @@ const destinations: Partial<
   'scene:today': ['现场工作', 'desk', '接待 接收 扫码 登记 接单 维修 保修 签到'],
   staff: ['现场工作', 'records', '预约 查询 返修 工单'],
   stats: ['现场工作', 'chart', '统计 工作量'],
+  [surveyWorkspaceEntries.settings.id]: [surveyWorkspaceGroup, 'settings', '问卷 发放 链接 有效期'],
+  [surveyWorkspaceEntries.records.id]: [surveyWorkspaceGroup, 'records', '调查 工单 链接 CSV 导出'],
+  [surveyWorkspaceEntries.responses.id]: [surveyWorkspaceGroup, 'chart', '回收 评分 回答 CSV'],
   duties: [
     '排班考勤',
     'calendar',

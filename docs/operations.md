@@ -11,11 +11,11 @@ Production/Preview 使用 [wrangler.jsonc](../wrangler.jsonc)。绑定名固定�
 
 入口：[生产](https://pioneer-appointment-system.pages.dev)、[dev](https://dev.pioneer-appointment-system.pages.dev)。其他分支地址由发布计划生成；[Pages 分支别名](https://developers.cloudflare.com/pages/configuration/preview-deployments/#preview-aliases)转换时须避免重名。
 
-Pages 通过 Actions Direct Upload 发布，关闭自动 Git 构建。构建命令 `npm run build`，输出 `dist`，Functions 位于 `functions/`，保留 `nodejs_compat` 和 `limits.cpu_ms=1000`。项目生产分支为 `main`。Vite 从 `frontend/index.html` 与 `frontend/staff/index.html` 生成两个入口，内容哈希资源发布到 `/app-assets/`。PWA 和版本检查资源使用 `/staff/` 下的原路径。共享样式、SDK、签名库、WASM 和 OCR Worker 使用同源固定路径，PostHog Source Map 处理在构建完成后执行。
+Pages 通过 Actions Direct Upload 发布，关闭自动 Git 构建。构建命令 `npm run build`，输出 `dist`，Functions 位于 `functions/`，保留 `nodejs_compat` 和 `limits.cpu_ms=1000`。项目生产分支为 `main`。Vite 构建预约、工作人员和回访调查三个入口，内容哈希资源发布到 `/app-assets/`。`/survey/:code` 由 Pages Function 提供无遥测的填写页；回访权限、链接和应急处理见[回访调查运行手册](survey-operations.md)。PWA 和版本检查资源使用 `/staff/` 下的原路径。共享样式、SDK、签名库、WASM 和 OCR Worker 使用同源固定路径，PostHog Source Map 处理在构建完成后执行。
 
 ## 分析与错误监控
 
-PostHog 接入变量、完整会话回放、source maps、Cloudflare Analytics Engine 查询和实时日志排查见[可观测性运行手册](observability/README.md)。Production 配置 PostHog token 后默认完整采集前端；后端指标默认开启，Preview 默认关闭；无新增数据库迁移。
+PostHog 接入变量、完整会话回放、source maps、Cloudflare Analytics Engine 查询和实时日志排查见[可观测性运行手册](observability/README.md)。Production 配置 PostHog token 后默认采集预约端和工作人员端；公开问卷及其公开 API 不参与遥测，工作人员端的回答明细和文本意见不进入会话回放。后端指标默认开启，Preview 默认关闭。
 
 ## Secrets 与初始化
 

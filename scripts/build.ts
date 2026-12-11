@@ -57,4 +57,4 @@ for (const name of await readdir(join(root, 'node_modules/tesseract.js-core'))) 
 await cp(join(root, 'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'), join(out, 'vendor/ocr/lang/eng.traineddata.gz'));
 await build({ configFile: join(root, 'vite.config.ts') });
 await finishSourceMaps(out, telemetry);
-console.log('Built dist/: / and /staff/ with shared modules; Functions remain outside public assets.');
+console.log('Built dist/: /, /staff/ and /survey/ with shared modules; Functions remain outside public assets.');

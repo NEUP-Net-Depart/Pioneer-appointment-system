@@ -36,6 +36,8 @@ import { serviceLocationRepository } from './db/service-locations.ts';
 import { serviceLocationService } from './services/service-locations.ts';
 import { bookingSettingsRepository } from './db/booking-settings.ts';
 import { bookingSettingsService } from './services/booking-settings.ts';
+import { surveyRepository } from './db/surveys.ts';
+import { surveyService } from './services/surveys.ts';
 
 export function createContext(request: Request, env: PioneerEnvironment, observation = createObservation(request, env)) {
   // Request-scoped D1 session, explicitly injected into D1 repositories. No startup I/O.
@@ -62,6 +64,7 @@ export function createContext(request: Request, env: PioneerEnvironment, observa
     scan: scanService(appointments, repairs, scanSecret, clock, field),
     warranty: warrantyService({ fetcher: observation.enabled ? (...args) => observedOperation(observation, 'upstream', () => fetch(...args), { responseFailure: true }) : fetch, encryptionKey: env.PII_ENCRYPTION_KEY, captchaOrigin: captchaBridgeOrigin(env.WARRANTY_CAPTCHA_ORIGIN) === new URL(request.url).origin ? '' : env.WARRANTY_CAPTCHA_ORIGIN }),
     bookingSettings,
+    surveys: surveyService(surveyRepository(db), staff, env.PII_ENCRYPTION_KEY, clock),
     attachments: attachmentService(appointments, attachmentRepository(db), observation.enabled ? observedBucket(env.ATTACHMENTS, observation) : env.ATTACHMENTS, storageLimit(env), field, observation),
     bookingAvailability,
     serviceLocations: serviceLocationService(serviceLocationRepository(db), appointments, bookingAvailability, env.PII_ENCRYPTION_KEY, clock, staff, bookingSettings),

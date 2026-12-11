@@ -12,10 +12,11 @@ import { staffPlatformRoutes } from './staff-platform.ts';
 import { serviceLocationRoutes } from './service-locations.ts';
 import { fail, json } from '../lib/http.ts';
 import { bookingSettingsRoutes } from './booking-settings.ts';
+import { surveyRoutes } from './surveys.ts';
 
 const routes: Route[] = [
   ['GET', /^\/api\/health$/, async context => json(await context.services.health())],
-  ...warrantyRoutes,...authRoutes,...activationRoutes,...scanRoutes,...appointmentRoutes,...attachmentRoutes,...userRoutes,...statsRoutes,...slotCapacityRoutes,...serviceLocationRoutes,...staffPlatformRoutes,...bookingSettingsRoutes
+  ...warrantyRoutes,...authRoutes,...activationRoutes,...scanRoutes,...appointmentRoutes,...attachmentRoutes,...userRoutes,...statsRoutes,...slotCapacityRoutes,...serviceLocationRoutes,...staffPlatformRoutes,...bookingSettingsRoutes,...surveyRoutes
 ];
 export async function dispatch(context: RequestContext) {
   for (const [method, pattern, handler] of routes) {

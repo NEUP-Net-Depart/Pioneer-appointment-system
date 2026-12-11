@@ -88,11 +88,7 @@
       "PATCH /api/appointments/:id/information",
       "POST /api/appointments/:id/link"
     ],
-    "field": [
-      "GET /api/field/home",
-      "GET /api/field/board",
-      "GET /api/field/appointments/:id"
-    ],
+    "field": ["GET /api/field/home", "GET /api/field/board", "GET /api/field/appointments/:id"],
     "attendance": [
       "GET /api/attendance/day",
       "GET /api/attendance/workload",
@@ -128,11 +124,51 @@
       "GET /api/rosters/covers",
       "POST /api/rosters/covers/:id/response"
     ],
-    "audit": [
-      "GET /api/audit"
+    "audit": ["GET /api/audit"],
+    "surveys": [
+      "GET /api/surveys",
+      "POST /api/surveys",
+      "PATCH /api/surveys/:code",
+      "DELETE /api/surveys/:code",
+      "PATCH /api/surveys/:code/settings",
+      "PATCH /api/surveys/:code/status",
+      "GET /api/survey-appointments",
+      "GET /api/survey-assignments",
+      "POST /api/survey-assignments/preview",
+      "POST /api/survey-assignments",
+      "POST /api/survey-assignments/export",
+      "POST /api/survey-assignments/revoke",
+      "POST /api/survey-assignments/:id/revoke",
+      "POST /api/survey-assignments/:id/regenerate",
+      "GET /api/survey-responses",
+      "GET /api/survey-responses/comments",
+      "GET /api/survey-responses/:assignmentId",
+      "GET /api/surveys/:code/public?id=:surveyId",
+      "POST /api/surveys/:code/public/responses?id=:surveyId"
     ]
   },
   "idempotency": "actorMemberId + action + requestId",
+  "surveyContract": {
+    "requiredSchemaVersion": "0069",
+    "questionnaire": "POST /api/surveys accepts a name and creates a draft. PATCH /api/surveys/:code saves and activates the latest content for all links. Submitted answers retain the question definitions used at submission.",
+    "deleteQuestionnaire": "DELETE /api/surveys/:code requires survey.manage for all campuses and a JSON body with id, revision, and confirmed=true. It permanently deletes the questionnaire, its links, and all answers (including history), preserves work orders, and records an audit event.",
+    "collection": "Each questionnaire has one collection settings object. PATCH /api/surveys/:code/settings sets campuses before links are generated or the questionnaire opens. Expiry edits apply to that questionnaire's links without reopening closed historical links. permanent=true uses 2098-12-31T16:00:00.000Z (2099-01-01 00:00 Beijing time); otherwise supply a future expiresAt without a duration cap. PATCH /api/surveys/:code/status accepts active or paused; a saved draft can open, then open and paused can alternate without changing its links or answers. Closed and archived are legacy states, not available transitions. Work orders, link generation, records, exports, and analytics use the survey code in the survey filter.",
+    "publicLink": "/survey/:code?id=:surveyId (6 random lowercase alphanumeric characters; previously issued 32-character links continue to work until regenerated; no sign-in)",
+    "publicIdMapping": "survey_assignments.short_code (or legacy assignment_code) -> appointment_id; not returned in staff read APIs or answer exports",
+    "assignmentStatus": "Staff record status and filters use ready, opened, submitted, revoked, draft, or error. Expiry is grouped under revoked; paused and historically stopped links are grouped under draft. Legacy filter values expired, paused, and closed alias their groups. Public link access rules still distinguish those conditions.",
+    "responseCampuses": "GET /api/surveys includes the staff member's survey.response.read campus scope so unavailable answer actions can be disabled. Answer endpoints enforce the scope independently.",
+    "exportModes": ["mailing", "responses"],
+    "publicIdempotencyHeader": "Idempotency-Key",
+    "publicIdempotencyScope": "assignmentId + key, bound to answer payload",
+    "defaultPermanentExpiry": "2098-12-31T16:00:00.000Z",
+    "permissions": [
+      "survey.read",
+      "survey.manage",
+      "survey.response.read",
+      "survey.analytics.read",
+      "survey.export"
+    ]
+  },
   "dutyWorkflow": {
     "availabilityWeekdays": [1, 2, 3, 4],
     "weekConvention": "dutyWeekKey is Monday through Sunday for rosters, reminders, personal duty and weekly attendance export; existing Sunday booking calendars and service-day configuration keep their own convention; exact dates and historic Monday keys are unchanged",
@@ -144,7 +180,12 @@
     "shift": "19:00–21:00 Asia/Shanghai; unchanged legacy special shifts retain their times and IDs",
     "checkInWindow": "18:30–21:30 Asia/Shanghai",
     "suggestions": {
-      "input": ["weekStart", "campusId", "sourceVersion? (required by the planner when regenerating a loaded draft)", "assignments? (published and manual items to retain)"],
+      "input": [
+        "weekStart",
+        "campusId",
+        "sourceVersion? (required by the planner when regenerating a loaded draft)",
+        "assignments? (published and manual items to retain)"
+      ],
       "output": ["assignments", "gaps", "unassigned", "optimization", "sourceVersion"],
       "writes": false,
       "uniqueness": "assign each eligible hardware member exactly one weekly shift across duty types in their campus; assign office-only candidates at most once and count retained shifts toward the weekly limit",
@@ -153,7 +194,13 @@
       "review": "gaps carry businessDate and dutyType independently; unassigned carry dutyType, reasonCode and reason; recomputed for manual drafts and publishing so missing repair candidates remain visible"
     },
     "campusWeek": {
-      "input": ["weekStart", "campusId", "sourceVersion", "requestId", "rosters[2]: dutyType, revision, assignments"],
+      "input": [
+        "weekStart",
+        "campusId",
+        "sourceVersion",
+        "requestId",
+        "rosters[2]: dutyType, revision, assignments"
+      ],
       "atomic": ["repair roster", "office roster", "daily shared duty events", "audit", "receipt"],
       "manualExceptions": "ordinary member repeat shifts, availability and department mismatches are warned and audited; leadership assignments and time overlaps are rejected; no leader coverage requirement"
     },
@@ -172,10 +219,32 @@
       "status": "retired: returns 410; service and repository writes removed; historical records preserved but never read for current calculations; missing attendance after final scheduled shift ends is automatically absent, corrections clear absence"
     },
     "correction": {
-      "personInput": ["memberId", "businessDate", "campusId", "timeMode: duty_start", "reason", "requestId"],
+      "personInput": [
+        "memberId",
+        "businessDate",
+        "campusId",
+        "timeMode: duty_start",
+        "reason",
+        "requestId"
+      ],
       "defaultTime": "server resolves the earliest assigned shift start in the selected campus and day; otherwise 19:00 Asia/Shanghai; never accepts a supplied occurredAt, recordId or eventId in duty_start mode",
-      "legacyPersonInput": ["memberId", "businessDate", "campusId", "occurredAt", "reason", "requestId"],
-      "recordInput": ["recordId", "eventId", "memberId", "revision", "occurredAt", "reason", "requestId"],
+      "legacyPersonInput": [
+        "memberId",
+        "businessDate",
+        "campusId",
+        "occurredAt",
+        "reason",
+        "requestId"
+      ],
+      "recordInput": [
+        "recordId",
+        "eventId",
+        "memberId",
+        "revision",
+        "occurredAt",
+        "reason",
+        "requestId"
+      ],
       "recordTime": "UI accepts time of day only; date is fixed to the original duty businessDate; server rejects cross-date duty corrections",
       "presenceEffect": false
     },

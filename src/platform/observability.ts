@@ -104,7 +104,7 @@ export function createObservation(request: Request, env: TelemetryEnvironment, {
       try {
         if (!observation.enabled) return result;
         const path = new URL(request.url).pathname;
-        if (path === '/api/health' || path === '/api/telemetry') return result;
+        if (path === '/api/health' || path === '/api/telemetry' || /^\/api\/surveys\/[0-9]{6}\/public(?:\/|$)/.test(path)) return result;
         const settings = telemetrySettings(env);
         const failed = response.status >= 500 || !!metrics.failure;
         const sample =

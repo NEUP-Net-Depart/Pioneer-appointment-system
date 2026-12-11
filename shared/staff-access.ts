@@ -13,7 +13,7 @@ export function staffViewAllowed(user: StaffPermissions, view: string) {
   const permissions: Partial<Record<string, string>> = {
     staff: 'repair.summary.read', members: 'members.manage', permissions: 'roles.manage',
 
-    users: 'accounts.manage', stats: 'statistics.read', capacity: 'booking.manage',
+    users: 'accounts.manage', stats: 'statistics.read', capacity: 'booking.manage', surveys: 'survey.read',
   };
   if (view === 'members') return ['members.manage', 'accounts.manage'].some(code => staffPermission(user, code));
   if (['workbench', 'settings'].includes(view)) return true;

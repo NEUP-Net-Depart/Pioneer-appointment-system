@@ -116,6 +116,7 @@ export function createTelemetryClient({
             disable_session_recording: posthog.replay === false,
             session_recording: {
               sampleRate: posthog.replaySampleRate ?? 1,
+              blockSelector: '[data-survey-private]',
               captureCanvas: { recordCanvas: true }
             },
             person_profiles: 'identified_only',

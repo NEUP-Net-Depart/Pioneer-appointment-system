@@ -6,6 +6,7 @@ import { fail } from '../lib/http.ts';
 import { epochSeconds } from '../../shared/time.ts';
 
 const policies = {
+  surveyRead: { limit: 60, seconds: 60 }, surveySubmit: { limit: 20, seconds: 60 },
   warranty: { limit: 10, seconds: 60 },
   login: { limit: 20, seconds: 900 }, lookup: { limit: 30, seconds: 60 },
   write: { limit: 30, seconds: 60 }, upload: { limit: 15, seconds: 60 },

@@ -8,9 +8,10 @@ import { attendanceManifest } from './attendance/manifest.ts';
 import { rostersManifest } from './rosters/manifest.ts';
 import { auditManifest } from './audit/manifest.ts';
 import { filesManifest } from './files/manifest.ts';
+import { surveyManifest } from './surveys/manifest.ts';
 import { workspacePermissions } from './authorization/workspace.ts';
 
-export const manifests = [identityManifest, organizationManifest, authorizationManifest, repairsManifest, dutyManifest, attendanceManifest, rostersManifest, auditManifest, filesManifest];
+export const manifests = [identityManifest, organizationManifest, authorizationManifest, repairsManifest, dutyManifest, attendanceManifest, rostersManifest, auditManifest, filesManifest, surveyManifest];
 
 export function manifestHash(manifest: unknown) {
   const json = JSON.stringify(manifest);

@@ -35,6 +35,8 @@ import { FieldApp } from './field/FieldApp';
 import { ActivityContext } from './field/ui';
 const StatisticsModule = workspaceModule(() => import('./Statistics'), 'Statistics');
 const Statistics = StatisticsModule.Page;
+const SurveysModule = workspaceModule(() => import('./Surveys.tsx'), 'Surveys');
+const Surveys = SurveysModule.Page;
 const AccountSettingsModule = workspaceModule(() => import('./AccountSettings'), 'AccountSettings');
 const AccountSettings = AccountSettingsModule.Page;
 import { staffPermission, staffViewAllowed, staffSceneAllowed } from '../../shared/staff-access.ts';
@@ -42,7 +44,12 @@ import { WorkspacePage } from './WorkspacePage';
 import './workspace-foundation.css';
 import './workspace-design.css';
 import './workspace-mobile.css';
-import { workspaceEntry } from './workspace-navigation.ts';
+import {
+  surveySectionForEntry,
+  surveyWorkspaceEntries,
+  workspaceEntry,
+  type SurveyWorkspaceSection
+} from './workspace-navigation.ts';
 
 const pageModules = {
   duties: DutyModule,
@@ -50,6 +57,7 @@ const pageModules = {
   permissions: PermissionsModule,
   staff: RecordsModule,
   stats: StatisticsModule,
+  surveys: SurveysModule,
   settings: AccountSettingsModule,
   capacity: AccountSettingsModule,
   users: MembersModule
@@ -94,6 +102,10 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
   const [workScene, setWorkScene] = useState<string | null>(null);
   const [visited, setVisited] = useState(['workbench', 'duties']);
   const [settingsSection, setSettingsSection] = useState('security');
+  const [surveyLocation, setSurveyLocation] = useState<{
+    section: SurveyWorkspaceSection;
+    code: string;
+  }>({ section: 'settings', code: '' });
   useEffect(() => {
     trackPage(
       'staff.' +
@@ -139,16 +151,20 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
         'mine'
     );
   }, [home.data]);
+  const published = new Set((field?.navigation || user.navigation || []).map((entry) => entry.id));
   const navigate = (view: string) => {
     if (view === 'users') view = 'members';
+    const surveySection = surveySectionForEntry(view);
+    const target = surveySection ? 'surveys' : view;
+    if (surveySection && !published.has('surveys')) return;
     if (
       !(view.startsWith('scene:')
         ? staffSceneAllowed(profileRef.current, field, view.slice(6))
-        : staffViewAllowed(profileRef.current, view))
+        : staffViewAllowed(profileRef.current, target))
     )
       return;
     const sequence = ++navigationSequence.current;
-    const module = pageModules[view as keyof typeof pageModules];
+    const module = pageModules[target as keyof typeof pageModules];
     if (module && !module.ready()) {
       setOpening(view);
       // Keep the current page, focus and draft intact while code is in flight.
@@ -164,7 +180,10 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
       return;
     }
     setOpening(null);
-    if (view === 'capacity') {
+    if (surveySection) {
+      setSurveyLocation({ section: surveySection, code: '' });
+      view = 'surveys';
+    } else if (view === 'capacity') {
       setSettingsSection('capacity');
       view = 'settings';
     } else if (view === 'settings') setSettingsSection('security');
@@ -181,7 +200,6 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
   };
   const requestNavigate = (view: string) =>
     window.dispatchEvent(new CustomEvent('staff-request-navigation', { detail: view }));
-  const published = new Set((field?.navigation || user.navigation || []).map((entry) => entry.id));
   const publishedView = (id: string, view: string) =>
     published.has(id) && staffViewAllowed(effectiveUser, view);
   const workspaceLinks = [
@@ -211,6 +229,7 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
     ...(staffPermission(effectiveUser, 'statistics.read')
       ? [{ id: 'stats', label: '统计分析' }]
       : []),
+    ...(publishedView('surveys', 'surveys') ? Object.values(surveyWorkspaceEntries) : []),
     { id: 'settings', label: '账号安全' },
     ...(staffPermission(effectiveUser, 'booking.manage')
       ? [{ id: 'capacity', label: '预约配置' }]
@@ -221,7 +240,9 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
       ? `scene:${workScene}`
       : page === 'settings' && settingsSection === 'capacity'
         ? 'capacity'
-        : page;
+        : page === 'surveys'
+          ? surveyWorkspaceEntries[surveyLocation.section].id
+          : page;
   // Keep loaded data, filters, selected records and retained drafts mounted.
   // Hidden routes stop polling and device-backed UI.
   const visible = (view: string) => page === view;
@@ -272,6 +293,16 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
   );
   const moduleRoutes = [
     route(
+      'surveys',
+      <Surveys
+        user={effectiveUser}
+        section={surveyLocation.section}
+        survey={surveyLocation.code}
+        onNavigate={(section, code) => setSurveyLocation({ section, code })}
+      />,
+      published.has('surveys')
+    ),
+    route(
       'staff',
       <Records user={effectiveUser} />,
       workspaceLinks.some((entry) => entry.id === 'staff')
@@ -313,8 +344,9 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
         active={active}
         onSelect={navigate}
         onPrepare={(view) => {
-          if (staffViewAllowed(profileRef.current, view))
-            pageModules[view as keyof typeof pageModules]?.preload().catch(() => {});
+          const target = surveySectionForEntry(view) ? 'surveys' : view;
+          if (staffViewAllowed(profileRef.current, target))
+            pageModules[target as keyof typeof pageModules]?.preload().catch(() => {});
         }}
         opening={workspaceLinks.find((entry) => entry.id === opening)?.label}
         onLogout={onLogout}

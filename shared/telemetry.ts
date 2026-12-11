@@ -46,6 +46,7 @@ export const VIEWS = Object.freeze([
   'staff.permissions',
   'staff.staff',
   'staff.stats',
+  'staff.surveys',
   'staff.settings',
   'staff.capacity',
   'verifier',

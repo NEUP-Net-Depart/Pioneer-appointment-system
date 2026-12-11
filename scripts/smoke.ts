@@ -28,10 +28,15 @@ export async function smoke(base: string, fetcher = fetch, output = new URL('../
     const local = await readFile(new URL('.' + path, output));
     assert.equal(hash(bytes), hash(local), path + ' differs from this release build');
   }
-  for (const entry of ['/', '/staff/']) {
+  for (const [entry, file] of [['/', 'index.html'], ['/staff/', 'staff/index.html'], ['/survey/123456?id=0123456789abcdef0123456789abcdef', 'survey/index.html']]) {
     const response = await get(entry), html = await response.text();
     assert.match(response.headers.get('content-type') || '', /text\/html/);
-    const local = await readFile(new URL(entry === '/' ? 'index.html' : 'staff/index.html', output), 'utf8');
+    const local = await readFile(new URL(file, output), 'utf8');
+    if (file === 'survey/index.html') {
+      assert.match(response.headers.get('content-security-policy') || '', /default-src 'none'/);
+      assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+      assert.doesNotMatch(html, /telemetry-config|posthog|cloudflareinsights/);
+    }
     const expected = assetPaths(local);
     assert.ok(expected.some(path => /\.m?js$/.test(path)), entry + ' is missing script assets');
     const paths = assetPaths(html);
@@ -44,7 +49,7 @@ export async function smoke(base: string, fetcher = fetch, output = new URL('../
   const health: unknown = await (await get('/api/health')).json();
   assert.ok(isObject(health));
   assert.equal(health.ok, true); assert.equal(health.staffRelease, STAFF_RELEASE); assert.equal(health.workflow, 'staff-platform');
-  for (const path of ['/api/field/home', '/api/field/board', '/api/rosters/week', '/api/me/attendance', '/api/members']) {
+  for (const path of ['/api/field/home', '/api/field/board', '/api/rosters/week', '/api/me/attendance', '/api/members', '/api/surveys']) {
     const response = await get(path, 401);
     assert.match(response.headers.get('content-type') || '', /application\/json/);
     const body: unknown = await response.json();
@@ -53,6 +58,7 @@ export async function smoke(base: string, fetcher = fetch, output = new URL('../
   }
   const missing: unknown = await (await get('/api/unknown', 404)).json();
   assert.ok(isObject(missing) && missing.error);
+  assert.deepEqual(await (await get('/api/surveys/123456/public?id=0123456789abcdef0123456789abcdef')).json(), { state: 'unavailable' });
   return { assets: seen.size, staffRelease: health.staffRelease };
 }
 export async function waitForSmoke<T>(base: string, options: { verify: (base: string) => Promise<T>; pause?: (delay: number) => Promise<unknown>; attempts?: number; delayMs?: number }): Promise<T>;

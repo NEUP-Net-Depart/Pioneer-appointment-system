@@ -93,6 +93,8 @@ export const onRequest: typeof application = async (context) => {
       const result = spawnSync(process.execPath, [cli, ...args, '--env', 'preview'], {
         cwd: dir,
         env: localEnv,
+        // Wrangler prints the full migration table after every applied migration.
+        maxBuffer: 8 * 1024 * 1024,
         encoding: 'utf8'
       });
       if (result.error || result.status !== 0)

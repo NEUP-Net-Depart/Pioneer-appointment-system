@@ -25,11 +25,23 @@ export async function verifyStaffSchema(db: Database) {
     service_day_overrides: 'business_date,campus_id,paused',
     booking_settings: 'campus,release_time,revision',
     booking_notices: 'id,campus,revision,display_mode',
+    surveys: 'code,current_version_id,draft_json',
+    survey_versions: 'survey_id,version,definition_json,submission_policy',
+    survey_campaigns: 'version_id,campuses_json,status,expires_at',
+    survey_campaign_settings: 'survey_id,campaign_id',
+    survey_assignments: 'campaign_id,appointment_id,assignment_code,short_code,expires_at',
+    survey_reserved_short_codes: 'code',
+    survey_responses: 'id,answers_json,scores_json,locked_at,definition_id',
+    survey_response_revisions: 'response_id,revision,request_id,payload_hash,definition_id',
   };
   await db.batch(Object.entries(projections).map(([table, columns]) => db.prepare(`SELECT ${columns} FROM ${table} LIMIT 0`)));
-  const required = ['staff_account_member_sync', 'staff_account_member_insert_guard', 'staff_account_member_update_guard', 'activation_admin_submit_guard', 'activation_approve',   'service_day_booking_insert', 'service_day_repair_start', 'appointment_booking_notices', 'repair_link_insert','repair_link_update','special_identity_authorization_insert','special_identity_authorization_delete'];
+  const required = ['staff_account_member_sync', 'staff_account_member_insert_guard', 'staff_account_member_update_guard', 'activation_admin_submit_guard', 'activation_approve',   'service_day_booking_insert', 'service_day_repair_start', 'appointment_booking_notices', 'repair_link_insert','repair_link_update','special_identity_authorization_insert','special_identity_authorization_delete','survey_version_frozen','survey_response_current','survey_campaign_owner_insert','survey_campaign_owner_update'];
+  required.push('survey_campaign_expiry_sync', 'survey_campaign_expiry_initial', 'survey_short_code_insert', 'survey_short_code_rotate');
   const result = await db.prepare(`SELECT name FROM sqlite_schema WHERE type='trigger' AND name IN (${required.map(() => '?').join(',')})`).bind(...required).all();
   if (result.results.length !== required.length) throw new Error('Staff workflow database guards are missing');
+  const surveyAppointmentIndex = await db.prepare("PRAGMA index_info('idx_survey_assignment_survey_appointment')").all();
+  if (surveyAppointmentIndex.results.map(row => row.name).join(',') !== 'survey_id,appointment_id')
+    throw new Error('Survey appointment index is missing');
   const indexes = await db.prepare("PRAGMA index_list('staff_accounts')").all();
   if (!indexes.results.some(index => index.name === 'idx_staff_accounts_member_id' && index.unique === 1 && index.partial === 0))
     throw new Error('Staff member login uniqueness is missing');

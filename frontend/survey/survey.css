@@ -1,0 +1,130 @@
+/* Shared colors, typography, surfaces and buttons come from the booking theme. */
+.survey-mode .survey-page {
+  max-width: 900px;
+}
+
+.survey-kicker {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.survey-state h1 {
+  margin: 0 0 12px;
+  font-size: clamp(24px, 4vw, 30px);
+}
+
+.survey-explanation,
+.survey-state p,
+.survey-question p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+
+.survey-fields {
+  display: grid;
+  gap: 20px;
+  padding: 0;
+  margin: 0 0 24px;
+  border: 0;
+  min-width: 0;
+}
+
+.survey-question {
+  padding: 14px;
+  margin: 0;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.survey-question legend {
+  padding: 0 6px;
+  color: var(--navy);
+  font-weight: 650;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.survey-options {
+  display: grid;
+  gap: 8px;
+}
+
+.survey-rating {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.survey-option {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
+
+.survey-option:has(:checked) {
+  border-color: var(--navy);
+  background: #fff;
+}
+
+.survey-option input {
+  margin: 0;
+  accent-color: var(--navy);
+  flex: none;
+}
+
+.survey-question input:not([type]),
+.survey-question textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  font: inherit;
+  color: var(--ink);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  resize: vertical;
+}
+
+.survey-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.survey-error {
+  color: #b42318;
+}
+
+.survey-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .user-mode.survey-mode .topbar {
+    height: 64px;
+  }
+
+  .user-mode.survey-mode .topbar-inner {
+    padding-block: 0;
+  }
+
+  .survey-actions .primary-btn {
+    flex: 1;
+  }
+}

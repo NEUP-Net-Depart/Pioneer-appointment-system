@@ -60,6 +60,7 @@ export default defineConfig({
         '**/signature.spec.ts',
         '**/photo-upload.spec.ts',
         '**/staff-pwa.spec.ts',
+        '**/surveys.spec.ts',
         '**/student-compatibility.spec.ts',
         '**/diagnostics/photo-compress.spec.ts',
         '**/diagnostics/telemetry.spec.ts'

@@ -12,7 +12,8 @@ export const CONTROL_COMPONENTS: Readonly<Partial<Record<string, { parts?: reado
   CampusScope: {},
   ChoiceMenu: { alias: 'Select' },
   RefreshButton: {},
-  HelpHint: { parts: ['panel'] }
+  HelpHint: { parts: ['panel'] },
+  SurveyRecordAction: { parts: ['hint'] }
 });
 
 export function componentControlIds(component: string, id: string): string[] {

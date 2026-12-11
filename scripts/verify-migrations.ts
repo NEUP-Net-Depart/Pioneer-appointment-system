@@ -39,7 +39,11 @@ try {
     'repair_intake_records','audit_events','operation_receipts','attendance_records','attendance_reviews',
     'appointment_capacity_insert','appointment_capacity_update','idx_online_student_day',
     'booking_requests','booking_day_slots','weekday_slot_capacities','service_locations',
-    'appointment_contact_index_pending','appointment_contact_index_tokens'])
+    'appointment_contact_index_pending','appointment_contact_index_tokens','surveys','survey_versions','survey_campaigns',
+    'survey_campaign_settings','survey_assignments','survey_responses','survey_response_revisions','survey_version_frozen','survey_response_current',
+    'survey_campaign_owner_insert','survey_campaign_owner_update','survey_campaign_expiry_sync','survey_campaign_expiry_initial',
+    'idx_survey_assignment_survey_appointment','idx_survey_assignment_short_code','survey_reserved_short_codes',
+    'survey_short_code_insert','survey_short_code_rotate'])
     assert.ok(names.has(name), `Missing schema object: ${name}`);
   for (const name of ['roster_tasks','roster_versions','roster_collection_series','effective_member_roles','repair_followups','active_repairs','repair_receptions','repair_queue_tickets','repair_queue_counters',
     'idx_one_pending_dispatch','reception_start_guard','field_presence_busy_guard','roster_leaves',
