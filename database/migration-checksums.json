@@ -70,7 +70,8 @@
     "0067_live_survey_settings.sql": "321fd803fd861f7457bea8d5842b5cf62f63d61c295e3f58bb26fbc5c75cc17c",
     "0068_unified_survey_collection.sql": "4128c77ad512e77f6e5611bdfefc6be4fd3d943e4c526c71fef9f48352b5f7f7",
     "0069_survey_short_codes.sql": "ca93b81fb5d89af733e699a7a6c2b66b4c5c2bba8c612a50af44933d11d09052",
-    "0070_survey_permission_labels.sql": "4a198654b8f368eff8c61351a2e8a1ed249bdffa577eedd9b297fed90255ca03"
+    "0070_survey_permission_labels.sql": "4a198654b8f368eff8c61351a2e8a1ed249bdffa577eedd9b297fed90255ca03",
+    "0071_survey_identity_permissions.sql": "35186b5593bc36a420a2d40cba3d32cfe76ed62a54784b24878e6bc7dc6c527c"
   },
   "database/staff-migrations": {
     "0001_initial.sql": "6f2b0cce7f26f98d82aff4cc2e2c4a213e3b58be436b0950906a53dc14f971dd",
@@ -140,6 +141,7 @@
     "0067_live_survey_settings.sql": "321fd803fd861f7457bea8d5842b5cf62f63d61c295e3f58bb26fbc5c75cc17c",
     "0068_unified_survey_collection.sql": "4128c77ad512e77f6e5611bdfefc6be4fd3d943e4c526c71fef9f48352b5f7f7",
     "0069_survey_short_codes.sql": "ca93b81fb5d89af733e699a7a6c2b66b4c5c2bba8c612a50af44933d11d09052",
-    "0070_survey_permission_labels.sql": "4a198654b8f368eff8c61351a2e8a1ed249bdffa577eedd9b297fed90255ca03"
+    "0070_survey_permission_labels.sql": "4a198654b8f368eff8c61351a2e8a1ed249bdffa577eedd9b297fed90255ca03",
+    "0071_survey_identity_permissions.sql": "35186b5593bc36a420a2d40cba3d32cfe76ed62a54784b24878e6bc7dc6c527c"
   }
 }

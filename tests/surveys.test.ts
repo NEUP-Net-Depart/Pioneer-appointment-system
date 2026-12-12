@@ -46,7 +46,8 @@ async function fixture(t: TestContext, before?: string) {
   t.after(() => db.sqlite.close());
   for (const member of ['20261001', '20261002', '20261003']) seedStaff(db, member);
   db.sqlite.exec(`INSERT INTO staff_campus_grants VALUES('20261001','浑南');
-    INSERT INTO member_roles(id,member_id,role_id,effective_from) VALUES('survey-admin','member-20261001','role-superadmin','2026-01-01');
+    INSERT INTO member_department_memberships(id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at)
+      VALUES('survey-leader','member-20261001','unit-network','director','primary',1,'2026-01-01','2026-01-01');
     INSERT INTO roles(id,code,name,created_at,updated_at) VALUES('survey-manager','survey-manager','调查管理员','2026-01-01','2026-01-01');
     INSERT INTO role_grants(id,role_id,permission_code,scope_spec) VALUES('survey-manager-grant','survey-manager','survey.manage','{"campuses":"bound"}');
     INSERT INTO member_roles(id,member_id,role_id,effective_from) VALUES('survey-manager-bound','member-20261003','survey-manager','2026-01-01');`);
@@ -464,8 +465,8 @@ test('existing links use the latest saved content and historical answers keep th
     api('surveys', undefined, 'GET', account).then(ok<{ responseCampuses: string[] }>);
   assert.ok((await permissions()).responseCampuses.includes('南湖'));
   for (const account of ['20261002', '20261003']) {
-    assert.deepEqual((await permissions(account)).responseCampuses, []);
-    assert.equal((await api('survey-responses', undefined, 'GET', account)).status, 200);
+    assert.equal((await api('surveys', undefined, 'GET', account)).status, 403);
+    assert.equal((await api('survey-responses', undefined, 'GET', account)).status, 403);
     for (const path of [
       'survey-responses?analytics=1',
       'survey-responses/comments',
@@ -478,11 +479,7 @@ test('existing links use the latest saved content and historical answers keep th
     );
     assert.equal((await api('surveys', { name: '越权', definition }, 'POST', account)).status, 403);
   }
-  const staffRecords = await ok<{ items: SurveyAssignment[] }>(
-    await api('survey-assignments', undefined, 'GET', '20261002')
-  );
-  assert.ok(staffRecords.items.some((item) => item.id === record.id));
-  assert.ok(!JSON.stringify(staffRecords).includes(link.assignment));
+  assert.equal((await api('survey-assignments', undefined, 'GET', '20261002')).status, 403);
   assert.equal(
     (
       await api(
@@ -824,7 +821,7 @@ test('links survive repeated open/pause cycles, while rotation and once-only sub
         '20261003'
       )
     ).status,
-    400
+    403
   );
   const getLink = async (id: string) => (await exportCsv({ ids: [id] })).links[0];
   const north = first.created.find((row) => row.appointment_id === 'repair-3')!;
@@ -1038,10 +1035,7 @@ test('one questionnaire manages legacy links and answers without reopening pause
   );
   const settings = present(surveys[0].collection);
   assert.deepEqual([settings.status, settings.expires_at], ['active', expires]);
-  const scoped = await ok<{ items: SurveyTemplate[] }>(
-    await api('surveys', undefined, 'GET', '20261003')
-  );
-  assert.equal(scoped.items[0].collection?.canManage, false);
+  assert.equal((await api('surveys', undefined, 'GET', '20261003')).status, 403);
   assert.equal(
     (
       await api(

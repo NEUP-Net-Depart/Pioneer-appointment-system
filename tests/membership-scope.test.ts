@@ -8,7 +8,7 @@ import { database, seedStaff } from './helpers/database.ts';
 import {staffServices} from './fixtures/staff-services.ts';
 import {userRepository} from '../src/db/users.ts';
 import {weeklyAttendanceRows} from '../src/modules/attendance/weekly-export.ts';
-import {createAuthorizer} from '../src/modules/authorization/public.ts';
+import {createAuthorizer, surveyPermissions} from '../src/modules/authorization/public.ts';
 
 function post(db: import('./helpers/database.ts').TestDatabase,account: string,department: string,position='member'){
  db.sqlite.prepare("INSERT INTO member_department_memberships(id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at) VALUES(?,?,?,?,'primary',1,'2026-01-01','2026-01-01')").run('post-'+account,'member-'+account,department,position);
@@ -82,6 +82,21 @@ test('booking management follows active leadership and intersects its campus sco
  for(const change of [{effectiveFrom:'2026-11-11'},{effectiveTo:'2026-11-10'},{enabled:false},{isPrimary:false}])
   assert.equal(allowed(actor,[{...post,...change}]),false);
  assert.equal(allowed(actor,[]),false);
+});
+
+test('survey permissions follow global leadership and protected identities instead of role grants',()=>{
+ const authorizer=createAuthorizer();
+ const actor: PolicyActor={memberId:'leader',status:'enabled',role:'technician',authorizedCampuses:['南湖','浑南']};
+ const membership=(positionCode: Membership['positionCode']): Membership=>({assignmentType:'primary',isPrimary:true,positionCode,effectiveFrom:'2026-01-01'});
+ const allowed=(user: PolicyActor,positionCode?: Membership['positionCode'],specialIdentities: string[]=[])=>
+  surveyPermissions.map(permission=>authorizer.evaluate(user,permission,{campusId:'浑南'},{memberships:positionCode?[membership(positionCode)]:[],specialIdentities},[{id:'legacy-survey-grant',permissionCode:permission,scope:{all:true}}]).allowed);
+ for(const position of ['member','deputy_head','head'] as const)
+  assert.deepEqual(allowed(actor,position),surveyPermissions.map(()=>false),position);
+ for(const position of ['deputy_director','director','vice_president','president'] as const)
+  assert.deepEqual(allowed(actor,position),surveyPermissions.map(()=>true),position);
+ assert.deepEqual(allowed(actor,undefined,['retired_elder']),surveyPermissions.map(()=>true));
+ assert.deepEqual(allowed({...actor,role:'superadmin'}),surveyPermissions.map(()=>true));
+ assert.deepEqual(allowed({...actor,authorizedCampuses:['南湖']},'director'),surveyPermissions.map(()=>false));
 });
 
 test('correction uses the same campus scope and stores actual recording time separately from arrival',async()=>{
