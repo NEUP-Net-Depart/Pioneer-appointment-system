@@ -85,7 +85,7 @@ export function Surveys({
   }, [section, survey]);
   const ready = !!templates.data;
   return (
-    <section className="survey-workspace" aria-label="回访调查">
+    <section className="survey-workspace" aria-label="问卷调查">
       <WorkspaceHeader
         group={surveyWorkspaceGroup}
         title={surveyWorkspaceEntries[section].label}

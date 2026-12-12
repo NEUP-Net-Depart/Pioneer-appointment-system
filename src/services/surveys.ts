@@ -22,7 +22,14 @@ import {
   surveyPermanentExpiry,
   validateSurveyAnswers
 } from '../../shared/surveys.ts';
-import { randomSurveyId, surveyAnswerDigest, surveyCode } from '../modules/surveys/public.ts';
+import {
+  findSurveyPreview,
+  randomSurveyId,
+  surveyAnswerDigest,
+  surveyCode,
+  surveyPreviewId,
+  validSurveyLink
+} from '../modules/surveys/public.ts';
 import {
   surveyDefinition,
   surveyExpiry,
@@ -193,8 +200,6 @@ export function surveyService(
     if (!version || version.survey_status !== 'active') fail(409, '请先保存并启用问卷');
     return { campaign, version, allowed, expires };
   }
-  const validLink = (survey: string, id: string) =>
-    /^[0-9]{6}$/.test(survey) && /^(?:[0-9a-z]{6}|[a-f0-9]{32})$/.test(id);
   const blockedState = (status: SurveyLinkStatus): PublicSurvey | null => {
     if (status === 'expired' || status === 'revoked' || status === 'closed' || status === 'paused')
       return { state: status };
@@ -239,8 +244,8 @@ export function surveyService(
           const name = surveyText(body.name, '内部名称', 120),
             definition: SurveyDefinition = {
               title: name,
-              description: '',
-              completionMessage: '感谢参与回访。',
+              description: '回答仅用于维修服务回访与改进。',
+              completionMessage: '感谢参与问卷。',
               policy: 'submit_once',
               questions: []
             };
@@ -267,6 +272,12 @@ export function surveyService(
           )
             changed();
           return surveyDto(await getSurvey(code));
+        },
+        async previewLink(code: string) {
+          read();
+          const row = await repo.previewContent(code);
+          if (!row) fail(404, '请先保存问卷内容');
+          return { path: '/survey/' + code + '?preview=' + (await surveyPreviewId(row.id)) };
         },
         async remove(code: string, body: Body) {
           templates();
@@ -484,18 +495,46 @@ export function surveyService(
                   row.questions
                 ])
               : await Promise.all(
-                  rows.map(async (row) => [
-                    row.name,
-                    await readStoredContact(row.email, encryptionKey),
-                    `${origin}/survey/${row.survey_code}?id=${row.public_id}`,
-                    row.expires_at,
-                    row.survey_name
-                  ])
+                  rows.map(async (row) => {
+                    const [email, phone, contact, social] = await Promise.all(
+                      [row.email, row.phone, row.contact_value, row.social].map((value) =>
+                        readStoredContact(value, encryptionKey).then((text) => text.trim())
+                      )
+                    );
+                    // Older appointments may only have a labelled social contact.
+                    const qq =
+                      (row.contact_type === 'qq' && contact) ||
+                      social.match(/^QQ\s*[:：]\s*(.+)$/i)?.[1];
+                    const wechat =
+                      (row.contact_type === 'wechat' && contact) ||
+                      social.match(/^微信\s*[:：]\s*(.+)$/)?.[1];
+                    return [
+                      row.name,
+                      row.appointment_id,
+                      qq,
+                      email,
+                      wechat,
+                      phone,
+                      `${origin}/survey/${row.survey_code}?id=${row.public_id}`,
+                      row.expires_at,
+                      row.survey_name
+                    ];
+                  })
                 );
           const head =
             mode === 'responses'
               ? ['调查记录号', '问卷编号', '提交时间（UTC）', '当前答案 JSON', '问卷定义 JSON']
-              : ['姓名', '邮箱', '调查链接', '有效期（UTC）', '问卷名称'];
+              : [
+                  '姓名',
+                  '预约编号',
+                  'QQ',
+                  '邮箱',
+                  '微信',
+                  '手机号',
+                  '调查链接',
+                  '有效期（UTC）',
+                  '问卷名称'
+                ];
           await repo.auditExport(at, scope.survey, mode, rows.length);
           return new Response(
             String.fromCharCode(0xfeff) + csvLine(head) + data.map(csvLine).join(''),
@@ -510,8 +549,19 @@ export function surveyService(
         }
       };
     },
+    async loadPreview(code: string, preview: string): Promise<PublicSurvey> {
+      const row = await findSurveyPreview(repo, code, preview);
+      if (!row) fail(404, surveyLinkMessage, 'SURVEY_UNAVAILABLE');
+      return {
+        state: 'fillable',
+        contentId: row.content_id,
+        definition: JSON.parse(row.definition_json) as SurveyDefinition,
+        answers: {},
+        submitted: false
+      };
+    },
     async load(survey: string, id: string): Promise<PublicSurvey> {
-      if (!validLink(survey, id)) return unavailable;
+      if (!validSurveyLink(survey, id)) return unavailable;
       const row = await repo.publicRow(now(), survey, id);
       if (!row) return unavailable;
       const status = blockedState(row.status);
@@ -530,7 +580,7 @@ export function surveyService(
       };
     },
     async submit(survey: string, id: string, idempotencyKey: string, body: Body) {
-      if (!validLink(survey, id)) fail(404, surveyLinkMessage, 'SURVEY_UNAVAILABLE');
+      if (!validSurveyLink(survey, id)) fail(404, surveyLinkMessage, 'SURVEY_UNAVAILABLE');
       const row = await repo.publicRow(now(), survey, id);
       if (!row || blockedState(row.status)) fail(404, surveyLinkMessage, 'SURVEY_UNAVAILABLE');
       if (!row.locked_at && body.contentId !== undefined && body.contentId !== row.content_id)

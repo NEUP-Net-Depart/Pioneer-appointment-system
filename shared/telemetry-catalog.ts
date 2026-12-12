@@ -934,6 +934,10 @@ export const CONTROL_IDS = [
   "staff.surveys.template.name",
   "staff.surveys.template.new",
   "staff.surveys.template.preview",
+  "staff.surveys.template.preview-link",
+  "staff.surveys.template.preview-link-copy",
+  "staff.surveys.template.preview-link-open",
+  "staff.surveys.template.preview-link-value",
   "staff.surveys.template.preview-open",
   "staff.unsavedchanges.discard",
   "staff.unsavedchanges.save",
@@ -1059,7 +1063,6 @@ export const CONTROL_IDS = [
   "survey.public.edit",
   "survey.public.form",
   "survey.public.retry-load",
-  "survey.public.retry-paused",
   "survey.public.submit",
   "survey.question.choice",
   "survey.question.long",
@@ -1593,6 +1596,11 @@ export const ROUTE_DEFINITIONS = [
     "pattern": "^\\/api\\/export\\/appointments\\.csv$"
   },
   {
+    "id": "surveys.get.343f0ce4",
+    "method": "GET",
+    "pattern": "^\\/api\\/surveys\\/([0-9]{6})\\/public\\/preview$"
+  },
+  {
     "id": "surveys.get.8ba7010f",
     "method": "GET",
     "pattern": "^\\/api\\/surveys\\/([0-9]{6})\\/public$"
@@ -1606,6 +1614,11 @@ export const ROUTE_DEFINITIONS = [
     "id": "surveys.get.8e1ab52d",
     "method": "GET",
     "pattern": "^\\/api\\/surveys$"
+  },
+  {
+    "id": "surveys.get.29f445c9",
+    "method": "GET",
+    "pattern": "^\\/api\\/surveys\\/([0-9]{6})\\/preview-link$"
   },
   {
     "id": "surveys.post.8e1ab52d",
@@ -1923,7 +1936,7 @@ export const SOURCE_FILES = [
   "frontend/user/use-lookup.ts",
   "frontend/user/use-photos.ts",
   "functions/api/[[path]].ts",
-  "functions/survey/[code].ts",
+  "functions/survey/[[code]].ts",
   "shared/api-types.ts",
   "shared/api.ts",
   "shared/appointment-pagination.ts",

@@ -78,7 +78,7 @@ export function surveyDefinition(value: unknown, publish = false): SurveyDefinit
     title: surveyText(value.title, '对外标题', 120, publish),
     description: surveyText(value.description, '对外说明', 3000, false),
     completionMessage:
-      surveyText(value.completionMessage, '完成提示', 500, false) || '感谢参与回访。'
+      surveyText(value.completionMessage, '完成提示', 500, false) || '感谢参与填写。'
   };
 }
 

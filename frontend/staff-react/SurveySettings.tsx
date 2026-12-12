@@ -1,6 +1,6 @@
 import type { SurveyTemplate } from './survey-types.ts';
 import type { AskSurvey, SurveyAction } from './survey-ui.tsx';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Modal } from './field/ui.tsx';
 import { request } from './request.ts';
 import { surveyStatusLabel } from './survey-types.ts';
@@ -35,6 +35,9 @@ export function SurveySettings({
   const [createFailed, setCreateFailed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [picker, setPicker] = useState(false);
+  const [previewLink, setPreviewLink] = useState('');
+  const [copyStatus, setCopyStatus] = useState('');
+  const previewInput = useRef<HTMLInputElement>(null);
   const item = templates.find((row) => row.id === selected);
 
   if (item && editing)
@@ -115,6 +118,27 @@ export function SurveySettings({
               </details>
             )}
             <div className="field-actions">
+              {item.status !== 'draft' && !!item.definition.questions.length && (
+                <button
+                  data-track="staff.surveys.template.preview-link"
+                  type="button"
+                  onClick={() =>
+                    void run(
+                      async () => {
+                        const { path } = await request<{ path: string }>(
+                          '/api/surveys/' + item.code + '/preview-link'
+                        );
+                        setCopyStatus('');
+                        setPreviewLink(new URL(path, location.origin).href);
+                      },
+                      undefined,
+                      false
+                    )
+                  }
+                >
+                  生成预览链接
+                </button>
+              )}
               {writable && item.status !== 'archived' && item.collection?.status !== 'archived' && (
                 <button
                   data-track="staff.surveys.template.edit"
@@ -196,6 +220,52 @@ export function SurveySettings({
         </SurveyTable>
       ) : (
         <p className="field-card field-empty">尚未创建问卷。</p>
+      )}
+
+      {previewLink && (
+        <Modal title="问卷预览链接" onClose={() => setPreviewLink('')}>
+          <div data-survey-private className="ph-no-capture survey-stack survey-fields">
+            <p>
+              预览与正式填写页面相同，但试填不保存回答、不计访问次数。请勿将此链接用于正式回收。
+            </p>
+            <label>
+              预览链接
+              <input
+                data-track="staff.surveys.template.preview-link-value"
+                ref={previewInput}
+                readOnly
+                value={previewLink}
+              />
+            </label>
+            <div className="field-actions">
+              <a
+                data-track="staff.surveys.template.preview-link-open"
+                href={previewLink}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                打开预览
+              </a>
+              <button
+                data-track="staff.surveys.template.preview-link-copy"
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(previewLink);
+                    setCopyStatus('预览链接已复制。');
+                  } catch {
+                    previewInput.current?.focus();
+                    previewInput.current?.select();
+                    setCopyStatus('请手动复制选中的链接。');
+                  }
+                }}
+              >
+                复制链接
+              </button>
+            </div>
+            {copyStatus && <p role="status">{copyStatus}</p>}
+          </div>
+        </Modal>
       )}
 
       {creating && (

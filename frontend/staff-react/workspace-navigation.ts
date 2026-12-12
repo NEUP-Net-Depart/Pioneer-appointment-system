@@ -7,7 +7,7 @@ export interface WorkspaceEntry {
 }
 
 // Presentation only. Entries are supplied after the existing permission checks.
-export const surveyWorkspaceGroup = '回访调查';
+export const surveyWorkspaceGroup = '问卷调查';
 export const workspaceGroups = [
   '现场工作',
   '排班考勤',

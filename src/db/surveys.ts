@@ -115,6 +115,10 @@ const linkState = `CASE
   WHEN a.submitted_at IS NOT NULL THEN 'submitted'
   WHEN (${effectiveStatus})='paused' THEN 'paused' WHEN c.status='draft' THEN 'draft'
   WHEN a.first_opened_at IS NOT NULL THEN 'opened' ELSE 'ready' END`;
+const publicLinkState = `CASE WHEN ${invalid} THEN 'error'
+  WHEN (${effectiveStatus}) IN ('closed','archived') AND a.revoked_at IS NULL THEN 'closed'
+  WHEN (a.revoked_at IS NOT NULL OR a.expires_at<=?1) THEN (${linkState})
+  WHEN (${effectiveStatus}) IN ('draft','paused') THEN (${effectiveStatus}) ELSE (${linkState}) END`;
 // Keep the access rules separate from the grouped status returned to staff.
 const recordState = `CASE (${linkState})
   WHEN 'expired' THEN 'revoked'
@@ -194,14 +198,11 @@ export function surveyRepository(db: Database) {
     q(`SELECT ${columns} ${joins} WHERE a.id=?`, now, id).first<AssignmentRow>();
   // Legacy links work only until the record is given a short ID.
   const access = `s.code=?2 AND (a.short_code=?3 OR (a.short_code IS NULL AND a.assignment_code=?3))`;
+  const publicJoins = `${joins} JOIN survey_versions latest ON latest.id=s.current_version_id`;
   const publicRow = (now: string, survey: string, code: string) =>
     q(
       `SELECT a.id,latest.id content_id,latest.definition_json,latest.completion_message,r.locked_at,r.answers_json,a.submitted_at,
-     CASE WHEN ${invalid} THEN 'error'
-       WHEN (${effectiveStatus}) IN ('closed','archived') AND a.revoked_at IS NULL THEN 'closed'
-       WHEN (a.revoked_at IS NOT NULL OR a.expires_at<=?1) THEN (${linkState})
-       WHEN (${effectiveStatus}) IN ('draft','paused') THEN (${effectiveStatus}) ELSE (${linkState}) END status
-     ${joins} JOIN survey_versions latest ON latest.id=s.current_version_id
+     ${publicLinkState} status ${publicJoins}
      LEFT JOIN survey_responses r ON r.id=a.id WHERE ${access}`,
       now,
       survey,
@@ -212,6 +213,11 @@ export function surveyRepository(db: Database) {
     'SELECT s.*,v.definition_json FROM surveys s LEFT JOIN survey_versions v ON v.id=s.current_version_id';
   return {
     survey: (code: string) => q(surveyProjection + ' WHERE s.code=?', code).first<SurveyRow>(),
+    previewContent: (code: string) =>
+      q(
+        'SELECT s.id,v.id content_id,v.definition_json FROM surveys s JOIN survey_versions v ON v.id=s.current_version_id WHERE s.code=?',
+        code
+      ).first<{ id: string; content_id: string; definition_json: string }>(),
     surveys: () => all<SurveyRow>(surveyProjection + ' ORDER BY s.created_at DESC,s.id'),
     version: (id: string) =>
       q(
@@ -597,12 +603,18 @@ export function surveyRepository(db: Database) {
         AssignmentRow & {
           name: string;
           email: string;
+          phone: string;
+          contact_type: string;
+          contact_value: string;
+          social: string;
           public_id: string;
           answers_json: string;
           questions: string;
         }
       >(
-        `SELECT ${columns},${responses ? "r.answers_json,d.definition_json questions,'' name,'' email,'' public_id" : "p.name,p.email,coalesce(a.short_code,a.assignment_code) public_id,'' answers_json,'' questions"}
+        `SELECT ${columns},${responses
+          ? "r.answers_json,d.definition_json questions,'' name,'' email,'' phone,'' contact_type,'' contact_value,'' social,'' public_id"
+          : "p.name,p.email,p.phone,p.contact_type,p.contact_value,p.social,coalesce(a.short_code,a.assignment_code) public_id,'' answers_json,'' questions"}
         ${joins} ${responses ? 'JOIN survey_responses r ON r.id=a.id JOIN survey_versions d ON d.id=r.definition_id' : `WHERE a.revoked_at IS NULL AND a.expires_at>?1 AND coalesce((${effectiveStatus}),'active') IN ('draft','active','paused')`}
         ${responses ? 'WHERE' : 'AND'} ${w.sql} AND (? IS NULL OR a.id IN (SELECT value FROM json_each(?))) ORDER BY a.created_at DESC,a.id DESC LIMIT 2001`,
         now,
@@ -694,6 +706,9 @@ export function surveyRepository(db: Database) {
         mode,
         count
       }).run(),
+    publicStatus: (now: string, survey: string, code: string) =>
+      q(`SELECT ${publicLinkState} status ${publicJoins} WHERE ${access}`, now, survey, code)
+        .first<SurveyLinkStatus>('status'),
     publicRow,
     async markOpened(now: string, survey: string, code: string) {
       const result = await q(

@@ -2,23 +2,23 @@ import type { FormEvent } from 'react';
 import type { PublicSurvey, SurveyAnswers } from '../../shared/surveys.ts';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { surveyLinkMessage, surveyPrivacy, validateSurveyAnswers } from '../../shared/surveys.ts';
+import {
+  surveyLinkMessage,
+  surveyLinkShowsNotFound,
+  validateSurveyAnswers
+} from '../../shared/surveys.ts';
 import { SurveyQuestions } from './SurveyQuestions.tsx';
 import './survey.css';
 
 const address = new URL(location.href);
 const code = address.pathname.match(/^\/survey\/([0-9]{6})\/?$/)?.[1];
 const assignment = address.searchParams.get('id');
+const preview = address.searchParams.get('preview');
 const endpoint = (suffix = '') =>
   '/api/surveys/' + code + '/public' + suffix + '?id=' + encodeURIComponent(assignment || '');
-const messages = {
-  paused: '调查暂不可填写，可稍后重试。',
-  expired: '此链接已失效。',
-  revoked: '此链接已失效。',
-  closed: '此问卷未开放填写。',
-  unavailable: surveyLinkMessage
-};
-
+const loadEndpoint = preview
+  ? '/api/surveys/' + code + '/public/preview?preview=' + encodeURIComponent(preview)
+  : endpoint();
 function SurveyPage() {
   const [data, setData] = useState<PublicSurvey | null>(null);
   const [answers, setAnswers] = useState<SurveyAnswers>({});
@@ -28,29 +28,38 @@ function SurveyPage() {
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [review, setReview] = useState(false);
-  const [thanks, setThanks] = useState(false);
+  const [submittedMessage, setSubmittedMessage] = useState<string | null>(null);
   const summary = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const pending = useRef(false);
   const receipt = useRef<{ payload: string; key: string } | null>(null);
 
   useEffect(() => {
-    if (!code || !assignment) {
+    if (!code || (!assignment && !preview)) {
       setData({ state: 'unavailable' });
       return;
     }
     const controller = new AbortController();
     setData(null);
     setError('');
-    fetch(endpoint(), {
+    fetch(loadEndpoint, {
       cache: 'no-store',
       credentials: 'omit',
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
     })
       .then(async (response) => {
+        if (preview && response.status === 404 && !controller.signal.aborted) {
+          location.reload();
+          return;
+        }
         if (!response.ok) throw new Error('load');
         const current = (await response.json()) as PublicSurvey;
         if (!controller.signal.aborted) {
+          // A link may become unavailable after the document has already loaded.
+          if (surveyLinkShowsNotFound(current.state)) {
+            location.reload();
+            return;
+          }
           setData(current);
           if (current.state === 'fillable') setAnswers(current.answers);
         }
@@ -64,9 +73,10 @@ function SurveyPage() {
   useEffect(() => {
     if (Object.keys(fields).length) summary.current?.focus();
   }, [fields]);
+  const completed = submittedMessage !== null || data?.state === 'locked';
   useEffect(() => {
-    if (thanks || data?.state === 'locked') heading.current?.focus();
-  }, [data?.state, thanks]);
+    if (completed) heading.current?.focus();
+  }, [completed]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -80,6 +90,19 @@ function SurveyPage() {
     if (!review) {
       setReview(true);
       setNotice('');
+      return;
+    }
+    const complete = (locked: boolean, completionMessage: string) => {
+      setData(
+        locked
+          ? { state: 'locked', completionMessage }
+          : { ...data, submitted: true, answers: valid.answers }
+      );
+      setReview(false);
+      setSubmittedMessage(completionMessage);
+    };
+    if (preview) {
+      complete(data.definition.policy === 'submit_once', data.definition.completionMessage);
       return;
     }
     const payload = JSON.stringify({ contentId: data.contentId, answers: valid.answers });
@@ -103,13 +126,7 @@ function SurveyPage() {
       const result = await response.json();
       if (response.ok) {
         receipt.current = null;
-        setData(
-          result.locked
-            ? { state: 'locked', completionMessage: result.completionMessage }
-            : { ...data, submitted: true, answers: valid.answers }
-        );
-        setReview(false);
-        setThanks(true);
+        complete(result.locked, result.completionMessage);
       } else if (result.code === 'SURVEY_LOCKED') {
         setData({ state: 'locked', completionMessage: data.definition.completionMessage });
       } else if (result.code === 'SURVEY_UNAVAILABLE') {
@@ -140,7 +157,7 @@ function SurveyPage() {
     <main className="student-shell survey-page">
       {!data ? (
         <section className="student-form survey-state">
-          <h1>维修服务回访</h1>
+          <h1>问卷调查</h1>
           {error ? (
             <>
               <p className="notice is-error" role="alert">
@@ -154,47 +171,36 @@ function SurveyPage() {
             <p role="status">正在加载问卷…</p>
           )}
         </section>
-      ) : data.state === 'locked' ? (
+      ) : data.state === 'locked' || submittedMessage !== null ? (
         <section className="student-form survey-state">
           <h1 tabIndex={-1} ref={heading}>
-            已提交，不能修改
+            {submittedMessage === null ? '您已经完成过问卷！' : '回答已保存'}
           </h1>
-          <p>{data.completionMessage}</p>
+          <p>{data.state === 'locked' ? data.completionMessage : submittedMessage}</p>
+          {data.state === 'fillable' && (
+            <button
+              data-track="survey.public.edit"
+              className="primary-btn"
+              onClick={() => setSubmittedMessage(null)}
+            >
+              修改回答
+            </button>
+          )}
         </section>
       ) : data.state !== 'fillable' ? (
         <section className="student-form survey-state">
           <h1>暂无法填写</h1>
-          <p>{messages[data.state]}</p>
-          {data.state === 'paused' && (
-            <button data-track="survey.public.retry-paused" className="primary-btn" onClick={retry}>
-              重新检查
-            </button>
-          )}
-        </section>
-      ) : thanks ? (
-        <section className="student-form survey-state">
-          <h1 tabIndex={-1} ref={heading}>
-            回答已保存
-          </h1>
-          <p>{data.definition.completionMessage}</p>
-          <button
-            data-track="survey.public.edit"
-            className="primary-btn"
-            onClick={() => setThanks(false)}
-          >
-            修改回答
-          </button>
+          <p>{data.state === 'closed' ? '此问卷未开放填写。' : surveyLinkMessage}</p>
         </section>
       ) : (
         <section>
           <header className="student-heading">
-            <p className="survey-kicker">维修服务回访</p>
+            <p className="survey-kicker">问卷调查</p>
             <h1>{data.definition.title}</h1>
             {data.definition.description && (
               <p className="survey-explanation">{data.definition.description}</p>
             )}
           </header>
-          <p className="notice">{surveyPrivacy}</p>
           {data.submitted && (
             <p className="notice" role="status">
               以下是上次保存的回答，本次提交会更新生效答案。

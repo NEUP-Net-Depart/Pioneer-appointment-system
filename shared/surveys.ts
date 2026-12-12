@@ -26,7 +26,7 @@ export interface SurveyDefinition {
 export type SurveyAnswers = Record<string, string | number | string[]>;
 export const surveyTextLimits = { short: 200, long: 2000 };
 // 2099-01-01 00:00 in Asia/Shanghai.
-export const surveyPermanentExpiry = '2098-12-31T16:00:00.000Z';
+export const surveyPermanentExpiry = '2099-01-01T08:00:00.000Z';
 export const surveyAssignmentStatuses = [
   'ready',
   'opened',
@@ -54,8 +54,8 @@ export const surveyNextCollectionStatus: Record<
   archived: null
 };
 export const surveyLinkMessage = '此调查链接目前无法填写。请核对原链接，或联系发送方。';
-export const surveyPrivacy =
-  '回答仅用于维修服务回访与改进。有权限的工作人员可将回答关联到工单，本问卷并非匿名。链接过期后，已提交的回答不会自动删除；如需了解保存期限或申请删除，请联系发送方。请勿填写密码、证件号码或其他无关敏感信息。';
+export const surveyLinkShowsNotFound = (state: string) =>
+  state === 'paused' || state === 'expired' || state === 'revoked';
 export type PublicSurvey =
   | { state: 'unavailable' | 'paused' | 'expired' | 'closed' | 'revoked' }
   | { state: 'locked'; completionMessage: string }

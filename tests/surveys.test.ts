@@ -12,12 +12,13 @@ import { readFileSync } from 'node:fs';
 import { database, seedAppointment, seedStaff, testEnvironment } from './helpers/database.ts';
 import { present } from './helpers/present.ts';
 import { handleRequest } from '../src/app.ts';
+import { surveyRepository } from '../src/db/surveys.ts';
 import { userRepository } from '../src/db/users.ts';
 import { signToken } from '../src/lib/jwt.ts';
 import { verifyStaffSchema } from '../src/db/staff-readiness.ts';
 import { randomSurveyId, surveyCode } from '../src/modules/surveys/public.ts';
 import { surveyDefinition } from '../src/modules/surveys/validation.ts';
-import { surveyPermanentExpiry, validateSurveyAnswers } from '../shared/surveys.ts';
+import { surveyLinkShowsNotFound, surveyPermanentExpiry, validateSurveyAnswers } from '../shared/surveys.ts';
 import { encryptText } from '../src/lib/privacy.ts';
 
 const start = new Date('2026-11-06T10:00:00.000Z');
@@ -90,7 +91,7 @@ async function fixture(t: TestContext, before?: string) {
     assert.ok(response.ok, String(response.status) + ': ' + body);
     return JSON.parse(body) as T;
   }
-  async function saveSurvey(form = definition, name = '回访问卷') {
+  async function saveSurvey(form = definition, name = '问卷') {
     const item = await ok<SurveyTemplate>(await api('surveys', { name }));
     return ok<SurveyTemplate>(
       await api(
@@ -212,6 +213,10 @@ test('staff records and filters group invalid and non-open links without changin
   const expired = await link('expired');
   const revoked = await link('revoked');
   const stopped = await link('stopped');
+  const repo = surveyRepository(db);
+  const pageStatus = (link: typeof pending) =>
+    repo.publicStatus(start.toISOString(), link.survey, link.assignment);
+  assert.equal(await pageStatus(await link('ready')), 'ready');
   await ok(await load(pending));
   await ok(await submit(await link('submitted'), { rating: 5 }));
   await ok(await api('survey-assignments/' + recordId('revoked') + '/revoke', { confirmed: true }));
@@ -244,6 +249,9 @@ test('staff records and filters group invalid and non-open links without changin
     [revoked, 'revoked'],
     [stopped, 'closed']
   ] as const) {
+    const status = present(await pageStatus(blockedLink));
+    assert.equal(status, state);
+    assert.equal(surveyLinkShowsNotFound(status), state !== 'closed');
     assert.deepEqual(await ok(await load(blockedLink)), { state });
     assert.equal((await submit(blockedLink, { rating: 5 })).status, 404);
   }
@@ -255,6 +263,9 @@ test('staff records and filters group invalid and non-open links without changin
   for (const status of ['draft', 'paused', 'closed']) await records(status, nonOpen, 'draft');
   await records('revoked', invalid);
   await records('submitted', ['submitted']);
+  const pausedStatus = present(await pageStatus(pending));
+  assert.equal(pausedStatus, 'paused');
+  assert.equal(surveyLinkShowsNotFound(pausedStatus), true);
   assert.deepEqual(await ok(await load(pending)), { state: 'paused' });
   assert.equal((await submit(pending, { rating: 5 })).status, 404);
   const exportResult = await exportCsv({ survey: survey.code, status: 'draft' });
@@ -268,6 +279,97 @@ test('staff records and filters group invalid and non-open links without changin
     });
     assert.equal((await submit(pending, { rating: 5 })).status, 404);
   }
+});
+
+test('preview links read saved content without recording or limiting visits', async (t) => {
+  const { db, env, api, ok, saveSurvey, configure, issue, transition, list, exportCsv } = await fixture(t);
+  const survey = await saveSurvey();
+  const linkEndpoint = 'surveys/' + survey.code + '/preview-link';
+  const anonymous = (path: string, method = 'GET') =>
+    handleRequest(new Request('https://app.test' + path, {
+      method,
+      headers: { 'CF-Connecting-IP': 'preview-client' }
+    }), env);
+  assert.equal((await anonymous('/api/' + linkEndpoint)).status, 401);
+  const link = await ok<{ path: string }>(await api(linkEndpoint));
+  assert.match(link.path, /^\/survey\/[0-9]{6}\?preview=p-[a-f0-9]{32}$/);
+  assert.deepEqual(await ok(await api(linkEndpoint)), link);
+  const previewId = present(new URL(link.path, 'https://app.test').searchParams.get('preview'));
+  const publicPath = '/api/surveys/' + survey.code + '/public';
+  const preview = publicPath + '/preview?preview=' + previewId;
+  const previewData = await ok(await anonymous(preview));
+  assert.deepEqual(previewData, {
+    state: 'fillable',
+    contentId: db.sqlite.prepare('SELECT current_version_id FROM surveys WHERE id=?').get(survey.id)?.current_version_id,
+    definition,
+    answers: {},
+    submitted: false
+  });
+  await configure(survey);
+  const { created: [assignment] } = await issue(survey.code, ['repair-private-1']);
+  const { links: [recipient] } = await exportCsv({ ids: [assignment.id] });
+  await transition(survey.code, present((await list())[0].collection), 'paused');
+  const limits = () => db.sqlite.prepare('SELECT * FROM rate_limits ORDER BY key').all();
+  const before = limits();
+  for (let i = 0; i < 65; i++) assert.deepEqual(await ok(await anonymous(preview)), previewData);
+  assert.deepEqual(limits(), before);
+  assert.equal((await anonymous(preview, 'POST')).status, 404);
+  assert.equal((await anonymous(publicPath + '/preview?preview=' + recipient.assignment)).status, 404);
+  const mismatched = survey.code === '000000' ? '111111' : '000000';
+  assert.equal((await anonymous(preview.replace(survey.code, mismatched))).status, 404);
+  assert.equal(db.sqlite.prepare('SELECT opened_count FROM survey_assignments WHERE id=?').get(assignment.id)?.opened_count, 0);
+  assert.equal(db.sqlite.prepare('SELECT count(*) AS total FROM survey_responses').get()?.total, 0);
+
+  const updated = await ok<SurveyTemplate>(await api('surveys/' + survey.code, {
+    name: survey.name,
+    revision: survey.revision,
+    definition: { ...definition, title: '最新预览内容' }
+  }, 'PATCH'));
+  assert.equal((await ok<{ definition: SurveyDefinition }>(await anonymous(preview))).definition.title, '最新预览内容');
+  await ok(await api('surveys/' + survey.code, { id: survey.id, revision: updated.revision, confirmed: true }, 'DELETE'));
+  assert.equal((await anonymous(preview)).status, 404);
+});
+
+test('mailing CSV exports appointment IDs and separates contact methods, leaving missing values empty', async (t) => {
+  const { db, env, saveSurvey, configure, issue, exportCsv } = await fixture(t);
+  const encrypted = (value: string) => encryptText(value, env.PII_ENCRYPTION_KEY);
+  const rows = [
+    {
+      id: 'mailing-qq',
+      name: 'QQ 用户',
+      contact_type: 'qq',
+      contact_value: await encrypted('123456789'),
+      social: await encrypted('QQ：987654321'),
+      email: await encrypted('mailing@example.test'),
+      phone: await encrypted('13800000000')
+    },
+    {
+      id: 'mailing-wechat',
+      name: '微信用户',
+      contact_type: 'wechat',
+      contact_value: await encrypted('wechat-id')
+    },
+    { id: 'mailing-legacy', name: '历史用户', social: await encrypted('微信: old-wechat') },
+    { id: 'mailing-empty', name: '未填写用户' }
+  ];
+  for (const row of rows) seedAppointment(db, { ...row, status: 'cancelled' });
+  const survey = await saveSurvey();
+  await configure(survey);
+  await issue(survey.code, rows.map((row) => row.id));
+  const { csv, links } = await exportCsv({ survey: survey.code });
+  const [header, ...data] = csv.trimEnd().split('\r\n');
+  assert.equal(header, '"姓名","预约编号","QQ","邮箱","微信","手机号","调查链接","有效期（UTC）","问卷名称"');
+  assert.deepEqual(
+    data.map((row) => row.split(',').slice(0, 6).join(',')).sort(),
+    [
+      '"QQ 用户","mailing-qq","123456789","mailing@example.test","","13800000000"',
+      '"微信用户","mailing-wechat","","","wechat-id",""',
+      '"历史用户","mailing-legacy","","","old-wechat",""',
+      '"未填写用户","mailing-empty","","","",""'
+    ].sort()
+  );
+  assert.equal(links.length, rows.length);
+  assert.doesNotMatch(csv, /enc\$|private-contact|987654321/);
 });
 
 test('existing links use the latest saved content and historical answers keep their original wording', async (t) => {
@@ -303,7 +405,8 @@ test('existing links use the latest saved content and historical answers keep th
   );
   assert.match(csv, /'@张三/);
   assert.match(csv, /customer@example[.]test/);
-  assert.doesNotMatch(csv, /内部备注|private-contact|repair-private-1/);
+  assert.match(csv, /"repair-private-1"/);
+  assert.doesNotMatch(csv, /内部备注|private-contact/);
   assert.deepEqual((await exportCsv({ ids: [record.id] })).links[0], link);
   assert.equal(
     db.sqlite
@@ -354,7 +457,7 @@ test('existing links use the latest saved content and historical answers keep th
   assert.equal(detail.submission_count, 2);
   const responseCsv = (await exportCsv({ ids: [record.id], mode: 'responses' })).csv;
   assert.match(responseCsv, /新意见/);
-  assert.doesNotMatch(responseCsv, /旧意见|customer@|\/survey\//);
+  assert.doesNotMatch(responseCsv, /旧意见|customer@|repair-private-1|手机号|\/survey\//);
   assert.ok(!responseCsv.includes(link.assignment));
   assert.ok(!JSON.stringify(comments).includes(link.assignment));
   const permissions = (account?: string) =>

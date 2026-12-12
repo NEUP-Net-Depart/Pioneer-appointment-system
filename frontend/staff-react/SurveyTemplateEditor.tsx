@@ -2,7 +2,7 @@ import type { SurveyAnswers, SurveyQuestion } from '../../shared/surveys.ts';
 import type { SurveyTemplate } from './survey-types.ts';
 import type { SurveyAction } from './survey-ui.tsx';
 import { useState } from 'react';
-import { surveyPrivacy, surveyQuestionLabels, surveyQuestionTypes } from '../../shared/surveys.ts';
+import { surveyQuestionLabels, surveyQuestionTypes } from '../../shared/surveys.ts';
 import { SurveyQuestions } from '../survey/SurveyQuestions.tsx';
 import { request } from './request.ts';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
@@ -318,7 +318,6 @@ export function SurveyTemplateEditor({
         <section className="survey-preview survey-stack" aria-label="问卷预览">
           <h3>{definition.title || '未命名问卷'}</h3>
           <p>{definition.description}</p>
-          <p>{surveyPrivacy}</p>
           <SurveyQuestions
             questions={definition.questions}
             answers={answers}

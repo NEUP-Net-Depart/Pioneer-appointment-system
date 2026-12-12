@@ -2,7 +2,7 @@ export const surveyManifest = {
   code: 'surveys',
   version: '1.0.0',
   contractVersion: '1',
-  requiredSchemaVersion: '0069',
+  requiredSchemaVersion: '0070',
   dependencies: ['identity@1', 'authorization@1', 'repairs@1', 'audit@1'],
   releaseState: 'ready',
   permissions: [
@@ -14,7 +14,7 @@ export const surveyManifest = {
   ],
   routes: ['/api/surveys', '/api/survey-assignments', '/api/survey-responses'],
   navigation: [
-    { id: 'surveys', path: '/staff/surveys', title: '回访调查', permission: 'survey.read' }
+    { id: 'surveys', path: '/staff/surveys', title: '问卷调查', permission: 'survey.read' }
   ],
   attendancePolicies: [],
   workbenchProviders: [],

@@ -269,7 +269,7 @@ export function SurveyCollection({
               onClick={() =>
                 ask(
                   '导出外发清单',
-                  'CSV 含姓名、邮箱和调查链接。请限制文件访问并自行发送。',
+                  'CSV 含姓名、预约编号、已填写的联系方式和调查链接。请限制文件访问并自行发送。',
                   () => exportSurvey('mailing', query),
                   '已导出 CSV',
                   false

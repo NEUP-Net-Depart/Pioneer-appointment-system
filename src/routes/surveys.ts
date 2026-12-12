@@ -13,6 +13,12 @@ async function write(context: RequestContext) {
 export const surveyRoutes: Route[] = [
   [
     'GET',
+    /^\/api\/surveys\/([0-9]{6})\/public\/preview$/,
+    async (ctx, [, code]) =>
+      json(await ctx.services.surveys.loadPreview(code, ctx.query.preview || ''))
+  ],
+  [
+    'GET',
     /^\/api\/surveys\/([0-9]{6})\/public$/,
     async (ctx, [, code]) => {
       await ctx.limit('surveyRead');
@@ -36,6 +42,11 @@ export const surveyRoutes: Route[] = [
     }
   ],
   ['GET', /^\/api\/surveys$/, async (ctx) => json(await (await staff(ctx)).list())],
+  [
+    'GET',
+    /^\/api\/surveys\/([0-9]{6})\/preview-link$/,
+    async (ctx, [, code]) => json(await (await staff(ctx)).previewLink(code))
+  ],
   [
     'POST',
     /^\/api\/surveys$/,

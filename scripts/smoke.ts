@@ -28,20 +28,28 @@ export async function smoke(base: string, fetcher = fetch, output = new URL('../
     const local = await readFile(new URL('.' + path, output));
     assert.equal(hash(bytes), hash(local), path + ' differs from this release build');
   }
-  for (const [entry, file] of [['/', 'index.html'], ['/staff/', 'staff/index.html'], ['/survey/123456?id=0123456789abcdef0123456789abcdef', 'survey/index.html']]) {
+  for (const [entry, file] of [['/', 'index.html'], ['/staff/', 'staff/index.html']]) {
     const response = await get(entry), html = await response.text();
     assert.match(response.headers.get('content-type') || '', /text\/html/);
     const local = await readFile(new URL(file, output), 'utf8');
-    if (file === 'survey/index.html') {
-      assert.match(response.headers.get('content-security-policy') || '', /default-src 'none'/);
-      assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
-      assert.doesNotMatch(html, /telemetry-config|posthog|cloudflareinsights/);
-    }
     const expected = assetPaths(local);
     assert.ok(expected.some(path => /\.m?js$/.test(path)), entry + ' is missing script assets');
     const paths = assetPaths(html);
     assert.deepEqual(paths, expected, entry + ' does not reference the assets from this build');
     for (const path of paths) await asset(path);
+  }
+  // The questionnaire HTML is only served for real links; verify its build assets without creating data.
+  const surveyHtml = await readFile(new URL('survey/index.html', output), 'utf8');
+  assert.doesNotMatch(surveyHtml, /telemetry-config|posthog|cloudflareinsights/);
+  const surveyAssets = assetPaths(surveyHtml);
+  assert.ok(surveyAssets.some(path => /\.m?js$/.test(path)), 'survey is missing script assets');
+  for (const path of surveyAssets) await asset(path);
+
+  const notFoundHtml = await readFile(new URL('404.html', output), 'utf8');
+  for (const path of ['/survay', '/survey', '/survey/', '/survey/invalid?id=k1xjgs', '/survey/123456']) {
+    const response = await get(path, 404);
+    assert.match(response.headers.get('content-type') || '', /text\/html/);
+    assert.equal(await response.text(), notFoundHtml, path + ' must serve the site 404 page');
   }
   await asset('/vendor/signature-pad.js');
   // Pages may retain removed static assets in CDN caches; check their absence in the build instead.
