@@ -962,6 +962,7 @@ export const CONTROL_IDS = [
   "student.lookup.button.9",
   "student.lookup.button.save-qr",
   "student.lookup.dynamic.download",
+  "student.not-found.booking",
   "student.photos.button.1",
   "student.photos.button.2",
   "student.photos.button.3",

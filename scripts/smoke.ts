@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { STAFF_RELEASE } from '../src/db/staff-readiness.ts';
 import { setTimeout } from 'node:timers/promises';
 
-const assetPaths = (html: string) => [...html.matchAll(/(?:src|href)="(\/(?!\/)[^"?#]+\.(?:m?js|css|jpg))"/g)].map(([, path]) => path);
+const assetPaths = (html: string) => [...html.matchAll(/(?:src|href)="(\/(?!\/)[^"?#]+\.(?:m?js|css|jpg|png))"/g)].map(([, path]) => path);
 const hash = (value: Buffer) => createHash('sha256').update(value).digest('hex');
 
 export async function smoke(base: string, fetcher = fetch, output = new URL('../dist/', import.meta.url)) {
@@ -37,6 +37,16 @@ export async function smoke(base: string, fetcher = fetch, output = new URL('../
     const paths = assetPaths(html);
     assert.deepEqual(paths, expected, entry + ' does not reference the assets from this build');
     for (const path of paths) await asset(path);
+  }
+  const notFoundHtml = await readFile(new URL('404.html', output), 'utf8');
+  const notFoundAssets = assetPaths(notFoundHtml);
+  assert.ok(notFoundAssets.some(path => /^\/app-assets\/student-.*\.css$/.test(path)), '404 is missing booking styles');
+  assert.ok(notFoundAssets.includes('/assets/not-found.png'), '404 is missing its illustration');
+  for (const path of notFoundAssets) await asset(path);
+  for (const path of ['/survay', '/missing-page']) {
+    const response = await get(path, 404);
+    assert.match(response.headers.get('content-type') || '', /text\/html/);
+    assert.equal(await response.text(), notFoundHtml, path + ' must serve the site 404 page');
   }
   await asset('/vendor/signature-pad.js');
   // Pages may retain removed static assets in CDN caches; check their absence in the build instead.

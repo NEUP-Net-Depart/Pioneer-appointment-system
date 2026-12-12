@@ -156,6 +156,13 @@ fieldset.field { padding: 0; border: 0; }
 .student-record .record-top .status-pill { max-width: 50%; }
 .user-mode .empty-state { padding: 42px 16px; background: white; border: 1px solid var(--line); border-radius: var(--student-surface-radius); }
 .user-mode .empty-state h2 { font-size: 18px; margin: 0 0 16px; }
+.not-found-shell { max-width: 680px; }
+.not-found-illustration { display: block; width: min(100%, 240px); height: auto; margin: 0 auto 20px; }
+.not-found-action { display: inline-flex; align-items: center; text-decoration: none; }
+@media(max-width:480px) {
+  .user-mode.not-found-mode .topbar { height: 64px; }
+  .user-mode.not-found-mode .topbar-inner { padding-block: 0; }
+}
 .detail-section { margin: 16px 0; }
 .user-mode:has(#lookup-view.is-active #lookup-detail:not([hidden])) { background: #fff; }
 #lookup-detail {
