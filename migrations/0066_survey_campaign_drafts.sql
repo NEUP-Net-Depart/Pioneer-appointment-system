@@ -19,11 +19,15 @@ WHEN NOT EXISTS (
   SELECT 1 FROM survey_campaign_settings x JOIN survey_versions v ON v.survey_id=x.survey_id
   WHERE x.campaign_id=NEW.id AND v.id=NEW.version_id
 )
-BEGIN SELECT RAISE(ABORT,'SURVEY_CAMPAIGN_OWNER'); END;
+BEGIN
+  SELECT RAISE(ABORT,'SURVEY_CAMPAIGN_OWNER');
+END;
 
 CREATE TRIGGER survey_campaign_owner_update BEFORE UPDATE OF version_id ON survey_campaigns
 WHEN NEW.version_id<>OLD.version_id AND NOT EXISTS (
   SELECT 1 FROM survey_campaign_settings x JOIN survey_versions v ON v.survey_id=x.survey_id
   WHERE x.campaign_id=NEW.id AND v.id=NEW.version_id
 )
-BEGIN SELECT RAISE(ABORT,'SURVEY_CAMPAIGN_OWNER'); END;
+BEGIN
+  SELECT RAISE(ABORT,'SURVEY_CAMPAIGN_OWNER');
+END;
