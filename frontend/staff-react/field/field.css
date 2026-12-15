@@ -1401,17 +1401,30 @@
 }
 .field-intake-photos {
   display: grid;
+  --intake-photo-height: 152px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 .field-intake-photo {
   min-width: 0;
 }
+.field-photo-frame {
+  --photo-radius: 10px;
+  position: relative;
+}
+.field-intake-photos :is(.field-photo-frame, .field-photo-dropzone) {
+  height: var(--intake-photo-height);
+}
 .field-modal .field-photo-preview {
   display: block;
   width: 100%;
+  border-radius: var(--photo-radius);
   padding: 0;
   overflow: hidden;
+}
+.field-intake-photos .field-photo-preview,
+.field-intake-photos .field-photo-preview img {
+  height: 100%;
 }
 .field-photo-preview img {
   display: block;
@@ -1475,6 +1488,9 @@
   font-weight: 400;
 }
 @media (max-width: 600px) {
+  .field-intake-photos {
+    --intake-photo-height: 122px;
+  }
   .field-modal .field-ticket {
     padding: 14px;
   }
@@ -1543,17 +1559,44 @@
   text-underline-offset: 3px;
 }
 .field-photo-progress {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--photo-radius);
+  border: solid #35485f;
+  border-width: 2px 1px 0;
+  border-radius: var(--photo-radius) var(--photo-radius) 0 0;
+  pointer-events: none;
+}
+.field-photo-status {
+  position: absolute;
+  top: 8px;
+  right: 8px;
   display: grid;
-  gap: 4px;
-  margin-top: 8px;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: white;
+  color: #35485f;
+  box-shadow: 0 1px 5px #15243b26;
+  pointer-events: none;
 }
-.field-photo-progress progress {
-  display: block;
-  width: 100%;
-  height: 5px;
-  accent-color: var(--accent, #2563eb);
+.field-photo-status.is-saved {
+  color: #12804d;
 }
-.field-photo-progress small {
-  font-size: 11px;
-  color: var(--muted, #64748b);
+.field-photo-status.is-failed {
+  color: #bd332f;
+}
+@keyframes photo-upload-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .field-photo-progress {
+    transition: clip-path 120ms linear;
+  }
+  .field-photo-status.is-uploading svg {
+    animation: photo-upload-spin 0.9s linear infinite;
+  }
 }

@@ -252,6 +252,7 @@ export function FieldApp({
           sidePanel={scene !== 'repair'}
           id={selected}
           key={selected}
+          boardRevision={data?.appointments?.find((order) => order.id === selected)?.revision}
           onClose={() => setSelected('')}
         />
       )}

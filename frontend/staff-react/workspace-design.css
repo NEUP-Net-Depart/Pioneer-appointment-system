@@ -265,7 +265,7 @@
 .field-modal .field-photo-dropzone {
   display: flex;
   width: 100%;
-  min-height: 144px;
+  min-height: var(--intake-photo-height, 144px);
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -280,6 +280,10 @@
 }
 .field-photo-dropzone > svg {
   color: var(--muted);
+}
+.field-modal .field-photo-dropzone[aria-invalid='true'] {
+  border-color: #a32d29;
+  color: #a32d29;
 }
 .field-photo-dropzone > *,
 .field-photo-preview > img {
