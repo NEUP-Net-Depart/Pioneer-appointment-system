@@ -11,6 +11,7 @@ export const CONTROL_COMPONENTS: Readonly<Partial<Record<string, { parts?: reado
   WeekPicker: { parts: ['previous', 'next'], children: { date: 'DatePicker' } },
   CampusScope: {},
   ChoiceMenu: { alias: 'Select' },
+  CollegeSelect: { alias: 'Select' },
   RefreshButton: {},
   HelpHint: { parts: ['panel'] }
 });

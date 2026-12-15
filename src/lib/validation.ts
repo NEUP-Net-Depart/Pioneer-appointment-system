@@ -44,6 +44,7 @@ import { validDate } from '../../shared/time.ts';
 import { validSignature } from '../../shared/signature.ts';
 import { studentFieldErrors, AGREEMENT_VERSION, ANSWERS, bookingDeviceQuestions } from '../../shared/student-booking.ts';
 import { isProductSeriesForBrand } from '../../shared/product-series.ts';
+import { isNeuCollege } from '../../shared/neu-colleges.ts';
 
 export const account = (value: unknown) =>
   String(value ?? '')
@@ -99,6 +100,7 @@ export function onsiteBookingInput(input: Input): BookingData {
       stringField(input[key], key, max, required.has(key))
     ])
   ) as Record<keyof typeof limits | 'signature', string>;
+  if (data.college && !isNeuCollege(data.college)) fail(400, '请选择列表中的学院');
   const questions = bookingDeviceQuestions(data.deviceType === '笔记本电脑' ? '笔记本' : data.deviceType, data.brand);
   for (const key of ['liquidMetal','dellG15'] as const) {
     if (!questions[key]) data[key] = '';

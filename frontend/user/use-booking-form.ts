@@ -7,6 +7,7 @@ import {
   studentFieldErrors
 } from '../../shared/student-booking.ts';
 import { isProductSeriesForBrand } from '../../shared/product-series.ts';
+import { isNeuCollege } from '../../shared/neu-colleges.ts';
 import { reveal, useLayoutMotion } from './motion';
 import { useCurrent } from './use-current';
 import type { BookingFields, FieldErrors, Step } from './types';
@@ -21,15 +22,13 @@ const emptyFields: BookingFields = {
   name: '',
   studentId: '',
   college: '',
-  collegeOther: '',
   email: '',
   qqAccount: '',
   wechatAccount: ''
 };
 const textLimits = {
   ...STUDENT_FIELD_LIMITS,
-  brandOther: STUDENT_FIELD_LIMITS.brand,
-  collegeOther: STUDENT_FIELD_LIMITS.college
+  brandOther: STUDENT_FIELD_LIMITS.brand
 };
 const faultHints = FAULT_HINTS;
 
@@ -40,7 +39,6 @@ function conditions(fields: BookingFields) {
   );
   return {
     brandOther: fields.brand === 'other',
-    collegeOther: fields.college === 'other',
     dellG15: device.dellG15,
     liquidMetal: device.liquidMetal,
     qqAccount: fields.contactType === 'qq',
@@ -52,7 +50,7 @@ function normalize(fields: BookingFields): BookingFields {
   if (!show.brandOther) fields.brandOther = '';
   const brand = fields.brand === 'other' ? fields.brandOther.trim() : fields.brand;
   if (!isProductSeriesForBrand(brand, fields.series)) fields.series = '';
-  if (!show.collegeOther) fields.collegeOther = '';
+  if (!isNeuCollege(fields.college)) fields.college = '';
   if (!show.dellG15) delete fields.dellG15;
   if (!show.liquidMetal) delete fields.liquidMetal;
   return fields;
@@ -60,14 +58,11 @@ function normalize(fields: BookingFields): BookingFields {
 const errorKey = (key: string) =>
   key === 'brandOther'
     ? 'brand'
-    : key === 'collegeOther'
-      ? 'college'
-      : key === 'qqAccount' || key === 'wechatAccount'
-        ? 'contactValue'
-        : key;
+    : key === 'qqAccount' || key === 'wechatAccount'
+      ? 'contactValue'
+      : key;
 function errorTarget(key: string, fields: BookingFields) {
   if (key === 'brand' && fields.brand === 'other') return 'brandOther';
-  if (key === 'college' && fields.college === 'other') return 'collegeOther';
   if (key === 'contactValue') return fields.contactType === 'qq' ? 'qqAccount' : 'wechatAccount';
   return key;
 }
@@ -125,7 +120,6 @@ export function useBookingForm(onChange: (fields: BookingFields) => void) {
     return {
       ...values,
       brand,
-      college: values.college === 'other' ? values.collegeOther.trim() : values.college,
       contactValue:
         values.contactType === 'qq'
           ? values.qqAccount.trim()
@@ -140,7 +134,7 @@ export function useBookingForm(onChange: (fields: BookingFields) => void) {
     const show: Partial<Record<keyof BookingFields, boolean>> = conditions(currentFields.current);
     const errors: FieldErrors = studentFieldErrors(data());
     for (const [key, limit] of Object.entries(textLimits)) {
-      if (key === 'brand' || key === 'college') continue;
+      if (key === 'brand') continue;
       const name = key as keyof BookingFields;
       if (show[name] !== false && characterCount(currentFields.current[name]) > limit)
         errors[errorKey(name)] = '必须在 ' + limit + ' 字以内';

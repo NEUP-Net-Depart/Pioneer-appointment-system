@@ -183,6 +183,10 @@
   padding: 0 !important;
   border: 0 !important;
 }
+.college-history {
+  display: block;
+  overflow-wrap: anywhere;
+}
 .workspace-control-error {
   color: #a93333;
   font-size: 13px;

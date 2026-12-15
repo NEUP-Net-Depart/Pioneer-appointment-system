@@ -4,6 +4,45 @@ import { chooseOption, loginStaff, staffPage, staffApi, dutyPage } from './suppo
 
 import { dateKey } from '../../shared/time.ts';
 import { WORKFLOW_TIME } from '../fixtures/workflow-seed.ts';
+import { NEU_COLLEGES } from '../../shared/neu-colleges.ts';
+
+test('member editor shows the legacy college but requires a listed replacement', async ({ page }) => {
+  const legacy = '继续教育学院';
+  const path = '/api/members/member-20261003';
+  let saves = 0;
+  await page.route('**' + path, async route => {
+    if (route.request().method() !== 'GET') {
+      saves++;
+      return route.continue();
+    }
+    const response = await route.fetch();
+    const data = await response.json();
+    data.member.college = legacy;
+    return route.fulfill({ response, json: data });
+  });
+  await loginStaff(page, '20261001');
+  const people = await staffPage(page, '人员管理');
+  await people.locator('.react-row').filter({ hasText: '周宁' }).getByRole('button', { name: '人员详情' }).click();
+  const editor = page.getByRole('dialog');
+  const college = editor.getByRole('combobox', { name: '学院', exact: true });
+  const save = editor.getByRole('button', { name: '保存资料' });
+  await expect(editor.getByText(legacy, { exact: false })).toBeVisible();
+  await editor.getByLabel('专业', { exact: true }).fill('数学');
+  await save.click();
+  await expect(college).toHaveAttribute('aria-invalid', 'true');
+  expect(saves).toBe(0);
+  await college.click();
+  const options = editor.getByRole('listbox').getByRole('option');
+  expect(await options.evaluateAll(items => items.map(item => item.dataset.value))).toEqual(NEU_COLLEGES);
+  await editor.getByRole('option', { name: '教职工', exact: true }).click();
+  await expect(college).toHaveText('教职工');
+  await save.click();
+  await expect(editor.getByText('成员资料已保存')).toBeVisible();
+  expect(saves).toBe(1);
+  const saved = await staffApi<StaffResult<'memberDetail'>>(page, path, null, 'GET');
+  expect(saved.member.college).toBe('教职工');
+  expect(saved.member.major).toBe('数学');
+});
 
 test('member editing only offers manageable campuses and appointments @smoke', async ({ page, context }) => {
   async function openEditor(actorPage: import('@playwright/test').Page, account: string|undefined) {

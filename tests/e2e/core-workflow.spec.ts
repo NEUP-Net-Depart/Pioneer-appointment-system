@@ -1,5 +1,6 @@
 import type { FieldOrder } from './support/staff.ts';
 import type { AppointmentCredential } from '../../shared/appointment-types.ts';
+import { NEU_COLLEGES } from '../../shared/neu-colleges.ts';
 import { present } from '../helpers/present.ts';
 import type { ManagedBookingDto } from '../../frontend/staff-react/management-types.ts';
 import { runWorkflow } from '../fixtures/workflow-seed.ts';
@@ -92,6 +93,9 @@ test(
             await page.goto('/');
             await chooseTime(page);
             await fillDevice(page, { studentId: '20269991' });
+            const college = page.locator('select[name=college]');
+            await expect(college.locator('option')).toHaveText(['请选择学院', ...NEU_COLLEGES]);
+            await college.selectOption('教职工');
             await goReview(page);
             await submitStudent(page);
             await expect(page.locator('#success-summary')).toContainText('南湖测试维修室');
@@ -103,6 +107,7 @@ test(
           run: async () => {
             await page.locator('#view-created-appointment').click();
             await expect(page.locator('#appointment-detail')).toBeVisible();
+            await expect(page.locator('#appointment-detail')).toContainText('教职工');
             await expect(page.locator('#appointment-detail')).not.toContainText('操作历史');
           }
         }

@@ -210,7 +210,7 @@ test('booking, onsite registration and repair correction share device questions'
   await staffPage(page, '今日工作');
   await page.getByRole('button', { name: '现场登记', exact: true }).click();
   const registration = page.getByRole('dialog', { name: '临时维修登记', exact: true });
-  await registration.getByRole('textbox', { name: '品牌', exact: true }).fill('Dell');
+  await chooseOption(page, registration.getByRole('combobox', { name: '品牌', exact: true }), 'Dell');
   await expect(registration.getByRole('combobox', { name: '是否使用液金散热', exact: true })).toBeVisible();
   await expect(registration.getByRole('combobox', { name: 'Dell G15 / G16 系列', exact: true })).toBeVisible();
   await chooseOption(page, registration.getByRole('combobox', { name: '设备类型', exact: true }), '台式机');
@@ -234,6 +234,10 @@ test('booking, onsite registration and repair correction share device questions'
   await chooseOption(page, device.getByRole('combobox', { name: '故障分类', exact: true }), '蓝屏');
   await supplemental.getByLabel('设备序列号', { exact: true }).fill('SUPPLEMENT-SN');
   await supplemental.getByLabel('登记备注', { exact: true }).fill('现场检查补充');
+  const college = information.getByRole('combobox', { name: '学院', exact: true });
+  await information.getByRole('button', { name: '保存工单信息', exact: true }).click();
+  await expect(college).toHaveAttribute('aria-invalid', 'true');
+  await chooseOption(page, college, '软件学院');
   await information.getByRole('button', { name: '保存工单信息', exact: true }).click();
   await expect(information).toHaveCount(0);
   const saved = await staffApi<FieldOrder>(page, `/api/field/appointments/${order.id}`, null, 'GET');
@@ -242,6 +246,7 @@ test('booking, onsite registration and repair correction share device questions'
   expect(saved.dellG15).toBe('');
   expect(saved.faultType).toBe('蓝屏');
   expect(saved.serial).toBe('SUPPLEMENT-SN');
+  expect(saved.college).toBe('软件学院');
   expect(present(saved.original).note).toBe('现场检查补充');
 });
 
@@ -315,13 +320,15 @@ test('repair tools protect drafts when cancelling, switching and closing', async
   const information = dialog.locator('.repair-information .repair-control-panel');
   const confirmation = page.getByRole('dialog', { name: '有未保存的调整', exact: true });
   await modify.click();
-  const originalBrand = await information.getByLabel('品牌', { exact: true }).inputValue();
-  await information.getByLabel('品牌', { exact: true }).fill('未保存品牌');
+  const brand = information.getByRole('combobox', { name: '品牌', exact: true });
+  const originalBrand = await brand.getAttribute('data-value');
+  await chooseOption(page, brand, 'other');
+  await information.getByLabel('其他品牌完整名称', { exact: true }).fill('未保存品牌');
   const actions = information.locator('.repair-panel-actions');
   await actions.getByRole('button', { name: '取消', exact: true }).click();
   await expect(confirmation).toBeVisible();
   await confirmation.getByRole('button', { name: '取消操作', exact: true }).click();
-  await expect(information.getByLabel('品牌', { exact: true })).toHaveValue('未保存品牌');
+  await expect(information.getByLabel('其他品牌完整名称', { exact: true })).toHaveValue('未保存品牌');
   await dialog.getByRole('button', { name: '补充照片', exact: true }).click();
   await confirmation.getByRole('button', { name: '丢弃并继续', exact: true }).click();
   await expect(information).toHaveCount(0);
@@ -330,8 +337,9 @@ test('repair tools protect drafts when cancelling, switching and closing', async
   await modify.click();
   await expect(confirmation).toBeVisible();
   await confirmation.getByRole('button', { name: '丢弃并继续', exact: true }).click();
-  await expect(information.getByLabel('品牌', { exact: true })).toHaveValue(originalBrand);
-  await information.getByLabel('品牌', { exact: true }).fill('荣耀');
+  await expect(brand).toHaveAttribute('data-value', present(originalBrand));
+  await chooseOption(page, brand, '荣耀');
+  await chooseOption(page, information.getByRole('combobox', { name: '学院', exact: true }), '教职工');
   await information.getByLabel('登记备注', { exact: true }).fill('已核实完整登记信息');
   const endpoint = `**/api/appointments/${order.id}/information`;
   await page.route(endpoint, route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '模拟保存失败' }) }));

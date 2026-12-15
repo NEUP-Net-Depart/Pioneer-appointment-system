@@ -12,7 +12,7 @@ import { WorkspaceSections } from './WorkspaceSections';
 import { StaffIdentity } from './StaffIdentity';
 import { pendingEditors, useUnsavedChanges } from './useUnsavedChanges.ts';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog.tsx';
-import { NEU_COLLEGES } from '../../shared/neu-colleges.ts';
+import { CollegeSelect } from './CollegeSelect.tsx';
 import { MemberMemberships } from './MemberMemberships.tsx';
 import { MemberAccount } from './MemberAccount.tsx';
 import { MemberHistory } from './MemberHistory.tsx';
@@ -316,25 +316,12 @@ export function MemberEditor({
               </label>
               <label>
                 学院
-                <span className="workspace-native-select">
-                  <Select
-                    data-track="staff.membereditor.select.6"
-                    data-motion-value="field"
-                    value={profile.college}
-                    onChange={(event) => setProfile({ ...profile, college: event.target.value })}
-                  >
-                    <option value="">待补充</option>
-                    {profile.college && !NEU_COLLEGES.includes(profile.college) && (
-                      <option value={profile.college}>{profile.college}</option>
-                    )}
-                    {NEU_COLLEGES.map((college) => (
-                      <option key={college} value={college}>
-                        {college}
-                      </option>
-                    ))}
-                  </Select>
-                  <span className="workspace-chevron" aria-hidden="true" />
-                </span>
+                <CollegeSelect
+                  data-track="staff.membereditor.select.6"
+                  data-motion-value="field"
+                  value={profile.college}
+                  onChange={(college) => setProfile({ ...profile, college })}
+                />
               </label>
               <label>
                 人员状态

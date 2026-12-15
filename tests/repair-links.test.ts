@@ -31,6 +31,7 @@ test('onsite repair-induced service requires confirmation and preserves idempote
   order('original', {status:'completed'});
   calendar.moveTo(calendar.nextDay, '10:00');
   const input = {studentId:'20260009',name:'测试客户',campus:'南湖',social:'customer-contact',deviceType:'笔记本',brand:'Lenovo',deviceModel:'',warranty:'不清楚',faultType:'系统',agreement:true,signature:signatureFixture(),requestId:crypto.randomUUID(),parentAppointmentId:'original',linkKind:'repair_induced',sameDeviceAndFault:true};
+  await assert.rejects(scan.onsite({...input, college:'自定义学院'}, actor), {status:400});
   await assert.rejects(scan.onsite(input, actor), {status:409});
   const accepted = {...input, requestId:crypto.randomUUID(), sameDeviceAndRepairRelated:true};
   const linked = await scan.onsite(accepted, actor);
@@ -179,7 +180,7 @@ test('onsite linked service is created once, does not consume online slots, and 
 
 test('information edits preserve repair responsibility and encrypt contact history',async t=>{
   const {db,users,repo,service,order}=repairScenario(t,{studentId:'20260009'});
-  const actor=present(await users.find('20260001'));order('edit',{status:'in_progress',assigned_to:'20260001',social:'old-private-contact'});
+  const actor=present(await users.find('20260001'));order('edit',{status:'in_progress',assigned_to:'20260001',social:'old-private-contact',college:'理学院'});
   const item=await service.edit('edit',request({social:'new-private-contact',faultType:'屏幕',deviceModel:''}),actor);
   assert.equal(item.social,'new-private-contact');assert.equal(item.assignedMemberId,actor.memberId);
   assert.equal(item.status,'in_progress');assert.equal(item.faultType,'屏幕');
@@ -188,11 +189,29 @@ test('information edits preserve repair responsibility and encrypt contact histo
   assert.ok(!present((await repo.find('edit'))).social.includes('private-contact'));
 });
 
+test('repair edits must replace an unlisted college before saving other changes', async t => {
+  const { users, repo, service, order } = repairScenario(t);
+  const actor = present(await users.find('20260001'));
+  const legacy = '国际教育学院（留学生办公室）';
+  order('legacy', { college: legacy });
+  for (const change of [{}, {college:''}, {college:legacy}]) {
+    await assert.rejects(service.edit('legacy', request({deviceModel:'T14', ...change}), actor), /请选择列表中的学院/);
+  }
+  const original = present(await repo.find('legacy'));
+  assert.equal(original.revision, 0);
+  assert.equal(original.college, legacy);
+  const saved = await service.edit('legacy', request({deviceModel:'T14', college:'教职工'}), actor);
+  assert.equal(saved.college, '教职工');
+  assert.equal(saved.deviceModel, 'T14');
+});
+
 test('information edits persist registration fields and audit their changes without changing signed evidence', async t => {
   const {db, users, repo, service, order} = repairScenario(t, {studentId:'20260009'});
   const actor = present(await users.find('20260001'));
   order('registration-edit', {warranty:'不清楚', liquid_metal:'不清楚', signature:JSON.stringify(signatureFixture())});
   const before = await repo.find('registration-edit');
+  await assert.rejects(service.edit('registration-edit', request({deviceModel:'T14'}), actor), {status:400});
+  await assert.rejects(service.edit('registration-edit', request({college:'自定义学院'}), actor), {status:400});
   const changes = {deviceType:'笔记本',brand:'Dell',serial:'SN-2026-1234',warranty:'否',liquidMetal:'是',dellG15:'是',liquidDrop:'否',college:'软件学院',contactType:'wechat'};
   const detail = await service.edit('registration-edit', request(changes), actor);
   const saved = await repo.find('registration-edit');

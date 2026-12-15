@@ -32,6 +32,7 @@ for (const directory of ['migrations', 'database/staff-migrations']) {
     const detail = await staff.memberDetail(actor, suspended.memberId);
     const restored = await staff.updateMember(actor, suspended.memberId, {
       revision: detail.member.revision,
+      college: '理学院',
       status: 'active'
     });
     const active = present(await users.find('20261002'));

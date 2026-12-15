@@ -1,10 +1,10 @@
 import {
   ANSWERS,
   BRANDS,
-  COLLEGES,
   FAULT_TYPES,
   STUDENT_DEVICE_TYPES
 } from '../../shared/student-booking.ts';
+import { NEU_COLLEGES } from '../../shared/neu-colleges.ts';
 import { productSeriesForBrand } from '../../shared/product-series.ts';
 import { PhotoCollection } from './PhotoCollection';
 import { TimeSummary } from './presentation';
@@ -24,7 +24,7 @@ function Options({
   values,
   placeholder
 }: {
-  values: (string | { value: string; label: string })[];
+  values: readonly (string | { value: string; label: string })[];
   placeholder: string;
 }) {
   return (
@@ -259,22 +259,9 @@ export function DeviceStep({
         <label className="field">
           学院 <i>*</i>
           <select data-track="student.index.select.20" required {...bind('college')}>
-            <Options
-              values={[...COLLEGES, { value: 'other', label: '其他学院（手动填写）' }]}
-              placeholder="请选择学院"
-            />
+            <Options values={NEU_COLLEGES} placeholder="请选择学院" />
           </select>
           <FieldError form={form} name="college" />
-        </label>
-        <label className="field" id="college-other-field" hidden={!show.collegeOther}>
-          学院完整名称 <i>*</i>
-          <input
-            data-track="student.index.input.21"
-            data-max-length="50"
-            disabled={!show.collegeOther}
-            {...bind('collegeOther')}
-          />
-          <FieldError form={form} name="collegeOther" />
         </label>
         <label className="field">
           联系邮箱{' '}

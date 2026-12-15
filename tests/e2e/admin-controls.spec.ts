@@ -1,4 +1,5 @@
 import type { RoleGrant } from '../../shared/staff-types.ts';
+import { NEU_COLLEGES } from '../../shared/neu-colleges.ts';
 import { present } from '../helpers/present.ts';
 import { test, expect } from './support/fixtures.ts';
 import { chooseOption, loginStaff, staffPage, dutyPage } from './support/staff.ts';
@@ -74,6 +75,10 @@ test('searchable choices stay usable inside member dialogs and return focus', as
   await college.click();
   const search = page.getByRole('searchbox', { name: '搜索学院', exact: true });
   await expect(search).toBeFocused();
+  const options = page.getByRole('listbox').getByRole('option');
+  expect(await options.evaluateAll((items) => items.map((item) => item.dataset.value))).toEqual([
+    '', ...NEU_COLLEGES
+  ]);
   await search.fill('计算机');
   await page.getByRole('option', { name: /计算机科学与工程学院/ }).click();
   await expect(college).toHaveText('计算机科学与工程学院');

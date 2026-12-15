@@ -317,7 +317,7 @@ export function useBooking(
         confirmNotices(active && !document.hidden);
         return;
       }
-      const { brandOther, collegeOther, qqAccount, wechatAccount, ...business } = values;
+      const { brandOther, qqAccount, wechatAccount, ...business } = values;
       const { campus, date, timeSlot } = picker.value();
       const payload = {
         campus,

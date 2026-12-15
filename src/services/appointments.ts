@@ -38,6 +38,7 @@ import { repairOutcomes } from '../../shared/constants.ts';
 import { confirmedRepairLink } from '../../shared/repair-links.ts';
 import { bookingWindow } from '../../shared/booking-settings.ts';
 import { bookingDeviceQuestions } from '../../shared/student-booking.ts';
+import { isNeuCollege } from '../../shared/neu-colleges.ts';
 import { appointmentScope, requireRole, requireCampus } from './permissions.ts';
 
 const customerAppointmentFields = ['id','revision','studentId','name','college','campus','phone','social',
@@ -360,6 +361,7 @@ export function appointmentService(
       if (!Object.keys(patch).length) fail(400,'没有需要修改的资料');
       return mutate(id,input,actor,'repairs.information.updated',async item=>{
         if (Object.hasOwn(patch,'note')) await staffPlatform.field.requireEligible(actor,item.campus,'repair.correct');
+        if (!isNeuCollege(patch.college ?? item.college)) fail(400, '请选择列表中的学院');
         if (Object.hasOwn(patch,'deviceType') || Object.hasOwn(patch,'brand')) {
           const type=patch.deviceType ?? item.deviceType;
           const questions=bookingDeviceQuestions(type==='笔记本电脑' ? '笔记本' : type,patch.brand ?? item.brand);

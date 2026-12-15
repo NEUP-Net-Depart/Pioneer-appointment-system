@@ -125,6 +125,54 @@ test('pre-activation corrections keep the member and review uses the verified ca
   await activation.review({ ids: [submitted.id], status: 'approved', identityVerified: true }, leader);
   assert.equal((await users.find('20269911'))?.homeCampus, '南湖');
 });
+test('a legacy college is readable but a profile save requires a listed replacement', async (t) => {
+  const { db, staff, users } = fixture(t);
+  const leader = present(await users.find('20261001'));
+  const worker = present(await users.find('20261002'));
+  const legacy = '继续教育学院';
+  db.sqlite.prepare('UPDATE members SET college=? WHERE id=?').run(legacy, worker.memberId);
+  const { member } = await staff.ownProfile(worker);
+  assert.equal(member.college, legacy);
+  const edit = { revision: member.revision, name: '新姓名' };
+  for (const patch of [edit, { ...edit, college: legacy }, { ...edit, college: '' }]) {
+    await assert.rejects(staff.updateMember(leader, worker.memberId, patch), /请选择列表中的学院/);
+    await assert.rejects(staff.ownProfile(worker, patch), /请选择列表中的学院/);
+  }
+  const preview = await staff.importMembers(leader, { csv: '学号,姓名\n20261002,新姓名' });
+  assert.equal(preview.summary.conflict, 1);
+  assert.ok(preview.items[0]?.conflicts.some((reason) => reason.includes(legacy)));
+  assert.deepEqual((await staff.ownProfile(worker)).member, member);
+  const saved = await staff.ownProfile(worker, { ...edit, college: '国际教育学院' });
+  assert.equal(saved.member.college, '国际教育学院');
+  const updated = await staff.updateMember(leader, worker.memberId, {
+    revision: saved.member.revision, major: '数学'
+  });
+  assert.equal(updated.member.college, '国际教育学院');
+});
+
+test('member edits and both import paths enforce the same college choices', async (t) => {
+  const { staff, users } = fixture(t);
+  const leader = present(await users.find('20261001'));
+  const input = { studentId: '20269920', name: '名单测试', homeCampusId: 'campus-nanhu' };
+  const college = '自定义学院';
+  await assert.rejects(staff.createMember(leader, { ...input, college }), /学院不在可选列表中/);
+  const { member } = await staff.createMember(leader, { ...input, college: '教职工' });
+  assert.equal(member.college, '教职工');
+  await assert.rejects(
+    staff.updateMember(leader, member.memberId, { revision: member.revision, college }),
+    { status: 400 }
+  );
+  await assert.rejects(staff.importMembers(leader, {
+    csv: '学号,姓名,校区,学院\n20269921,名单测试,南湖,自定义学院'
+  }), /第 2 行.*学院/);
+  const csv = 'studentId,college\n20269920,国际教育学院';
+  await assert.rejects(staff.importEducation(leader, {
+    csv, collegeByStudentId: { '20269920': college }
+  }), /第 2 行.*学院/);
+  const preview = await staff.importEducation(leader, { csv });
+  assert.equal(preview.items?.[0]?.college, '国际教育学院');
+});
+
 test('member import reads roster headers and ignores unrelated columns', async (t) => {
   const { staff, users } = fixture(t);
   const leader = present(await users.find('20261001'));

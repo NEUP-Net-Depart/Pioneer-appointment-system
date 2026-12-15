@@ -24,7 +24,7 @@ import {
   periodsOverlap
 } from '../../modules/identity/public.ts';
 import { academicYear, nextYearDate } from '../../../shared/time.ts';
-import { suggestedCollegeCampus } from '../../../shared/neu-colleges.ts';
+import { isNeuCollege, suggestedCollegeCampus } from '../../../shared/neu-colleges.ts';
 import { campusId } from '../../modules/authorization/scopes.ts';
 import {
   positionsFor,
@@ -90,6 +90,7 @@ function normalizeMember(
       (value('departmentId') ? academicYear(businessDate).effectiveFrom : businessDate),
     authorizedCampuses: sorted(list(value('authorizedCampuses')).map((campus) => campusId(campus)))
   };
+  if (item.college && !isNeuCollege(item.college)) fail(400, '学院不在可选列表中');
   if (
     !/^\d{6,20}$/.test(item.studentId) ||
     (item.homeCampusId && !isDutyCampusId(item.homeCampusId))
@@ -516,6 +517,15 @@ export function memberImportDomain({
         plan.updateAccountCampuses ||
         (existing && existing.home_campus_id !== item.homeCampusId)
       );
+      if (
+        existing &&
+        plan.changes.length &&
+        plan.member.college &&
+        !isNeuCollege(plan.member.college)
+      )
+        plan.conflicts.push(
+          `原学院“${plan.member.college}”已不在名单中，请先在人员详情中重新选择学院`
+        );
       const status = plan.conflicts.length
         ? 'conflict'
         : !existing
