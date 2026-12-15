@@ -6,6 +6,7 @@ export type PlacementCandidate = Pick<
 import type {
   DutyAssignmentSummary,
   DutyPlannerPersonDto,
+  DutySelfChange,
   DutyShift,
   DutyType
 } from '../../shared/staff-types.ts';
@@ -17,6 +18,7 @@ import {
   DUTY_START,
   DUTY_END,
   canAssignDuty,
+  dutySelfChange,
   dutyTypeLabels,
   isDutyExempt
 } from '../../shared/duty.ts';
@@ -27,6 +29,14 @@ export function dutyTargetKey(row: DutyAssignmentSummary) {
 
 function shiftKey(row: ShiftTime & DutyAssignmentSummary) {
   return `${dutyTargetKey(row)}:${row.startAt}:${row.endAt}`;
+}
+
+export function retainPublishedShifts(
+  published: readonly DutyShift[],
+  draft: readonly DutyShift[]
+) {
+  const originals = new Map(published.map((row) => [shiftKey(row), row]));
+  return draft.map((row) => originals.get(shiftKey(row)) ?? row);
 }
 
 export function dutyChanges(published: readonly DutyShift[], draft: readonly DutyShift[]) {
@@ -59,14 +69,18 @@ function addedShifts<T extends DraftShift>(rows: readonly T[], before: readonly 
 export function mergeDutyDraft<T extends DraftShift>(
   previous: readonly T[],
   draft: readonly T[],
-  latest: readonly T[]
+  latest: readonly T[],
+  invalidateSuggestions = false
 ) {
-  const memberIds = new Set([...previous, ...draft, ...latest].map((row) => row.memberId));
+  const retained = invalidateSuggestions
+    ? draft.filter((row) => !('suggested' in row && row.suggested))
+    : draft;
+  const memberIds = new Set([...previous, ...retained, ...latest].map((row) => row.memberId));
   const rows = [];
   const conflicts = [];
   for (const memberId of memberIds) {
     const old = previous.filter((row) => row.memberId === memberId);
-    const local = draft.filter((row) => row.memberId === memberId);
+    const local = retained.filter((row) => row.memberId === memberId);
     const remote = latest.filter((row) => row.memberId === memberId);
     if (sameShifts(local, old) || sameShifts(local, remote)) {
       rows.push(...remote);
@@ -157,4 +171,36 @@ export function dutyDraftShift(
     startAt: DUTY_START,
     endAt: DUTY_END
   };
+}
+
+export function dutyRestorePlan(
+  change: DutySelfChange,
+  changes: readonly DutySelfChange[],
+  draft: readonly DutyShift[],
+  placementIssue: (row: PlacementCandidate, rows: DutyShift[]) => string
+) {
+  const affected = changes
+    .filter((item) => item.coverId === change.coverId)
+    .flatMap((item) => {
+      const current = draft.find((row) => dutySelfChange(row, [item]));
+      return current ? [{ current, memberId: item.previousMemberId, name: item.previousName }] : [];
+    });
+  let issue = '';
+  if (affected.length !== (change.kind === 'exchange' ? 2 : 1)) {
+    issue = '关联班次已变更或暂停，请手动核对班表';
+  } else if (
+    affected.some(({ current }) => current.startAt !== DUTY_START || current.endAt !== DUTY_END)
+  ) {
+    issue = '特殊时段班次请手动调整';
+  } else {
+    const remaining = draft.filter((row) => !affected.some(({ current }) => current.id === row.id));
+    for (const { current, memberId, name } of affected) {
+      const reason = placementIssue({ ...current, memberId }, remaining);
+      if (reason) {
+        issue = `${name} · ${reason}`;
+        break;
+      }
+    }
+  }
+  return { affected, issue };
 }

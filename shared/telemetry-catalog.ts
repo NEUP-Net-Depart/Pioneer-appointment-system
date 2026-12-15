@@ -269,6 +269,7 @@ export const CONTROL_IDS = [
   "staff.dutyplanner.picker-arrange",
   "staff.dutyplanner.refreshbutton.13",
   "staff.dutyplanner.regenerate",
+  "staff.dutyplanner.restore-change",
   "staff.dutyplanner.review",
   "staff.dutyplanner.undo",
   "staff.dutyworkspace.select.1",

@@ -558,6 +558,20 @@ test('a member can invite someone without a shift to take over', { tag: ['@smoke
   const received = recipient.getByRole('article').filter({ hasText: '顶岗 · 来自 周宁' });
   await received.getByRole('button', { name: '同意', exact: true }).click();
   await expect(received.getByText('已顶岗', { exact: true })).toBeVisible();
+  const planner = await dutyPage(page, '安排下周');
+  await planner.getByRole('textbox', { name: '所在周', exact: true }).fill(thisWeek);
+  const changed = planner.locator('.duty-assignee').filter({ hasText: '自行接替' });
+  await changed.getByRole('button', { name: '陈宇', exact: true }).click();
+  const details = page.getByRole('dialog', { name: '陈宇', exact: true });
+  await expect(details).toContainText('由周宁改为陈宇');
+  await details.getByRole('button', { name: '恢复原值班人到草稿' }).click();
+  await expect(planner.getByText('未发布草稿', { exact: true })).toBeVisible();
+  await planner.getByRole('button', { name: '发布班表', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '发布前确认' })).toContainText('发布后将覆盖以下成员自行确认的安排');
+  await page.getByRole('button', { name: '确认发布', exact: true }).click();
+  await expect(planner.getByText('班表已发布', { exact: true })).toBeVisible();
+  await expect(changed).toHaveCount(0);
+  await expect(planner.locator('.duty-assignee').getByRole('button', { name: '周宁', exact: true })).toBeVisible();
 });
 
 test('daytime supplementation explains its default time without changing attendance', async ({
