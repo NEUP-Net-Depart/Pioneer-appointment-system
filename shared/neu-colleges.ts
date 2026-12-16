@@ -22,7 +22,7 @@ const collegeCampuses = new Map<string, 'campus-nanhu' | 'campus-hunnan' | ''>([
   ['体育部', 'campus-nanhu'],
   ['国家卓越工程师学院', 'campus-nanhu'],
   ['国际教育学院', 'campus-nanhu'],
-  ['教职工', 'campus-nanhu'],
+  ['教职工', ''],
 ]);
 
 export const NEU_COLLEGES = Object.freeze([...collegeCampuses.keys()]);
