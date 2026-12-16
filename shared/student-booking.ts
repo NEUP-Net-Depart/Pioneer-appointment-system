@@ -34,6 +34,15 @@ export const STUDENT_FIELD_LIMITS = Object.freeze({
   name:20,studentId:20,brand:30,series:80,deviceModel:60,email:254,qqAccount:12,wechatAccount:20,issue:1000
 });
 export const characterCount = (text: unknown) => [...String(text || '')].length;
+export function isValidAppointmentStudentId(value: unknown, college: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  return college === '教职工'
+    ? /^[A-Za-z0-9]{6,20}$/.test(value)
+    : /^\d{6,20}$/.test(value);
+}
+export function normalizeAppointmentStudentId(value: string, college: unknown) {
+  return college === '教职工' ? value.toUpperCase() : value;
+}
 
 export function studentFieldErrors(data: Partial<Record<StudentField, unknown>>) {
   const errors: FieldErrors = {};
@@ -51,7 +60,7 @@ export function studentFieldErrors(data: Partial<Record<StudentField, unknown>>)
   ];
   for (const [key,label,limit,required] of fields) text(key,label,limit,required);
   if (!isNeuCollege(data.college)) errors.college = '请选择学院';
-  if (!errors.studentId && !/^\d{6,20}$/.test(typeof data.studentId === 'string' ? data.studentId : '')) errors.studentId = '请输入学号';
+  if (!errors.studentId && !isValidAppointmentStudentId(data.studentId, data.college)) errors.studentId = '请输入学号';
   if (!STUDENT_DEVICE_TYPES.some(value => value === data.deviceType)) errors.deviceType = '请选择设备类型';
   if (!FAULT_TYPES.some(value => value === data.faultType)) errors.faultType = '请选择故障分类';
   if (!ANSWERS.some(value => value === data.warranty)) errors.warranty = '请选择是否在保，可选不清楚';
