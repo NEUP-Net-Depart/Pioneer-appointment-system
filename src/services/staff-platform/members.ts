@@ -361,8 +361,7 @@ export function membersDomain({
       if (input.status !== 'active' && input.status !== 'inactive') fail(400, '成员状态不正确');
       patch.status = input.status;
     }
-    if (patch.college && !isNeuCollege(patch.college))
-      fail(400, '请选择列表中的学院');
+    if (patch.college && !isNeuCollege(patch.college)) fail(400, '请选择列表中的学院');
     const previous = memberPublic(before);
     for (const key of Object.keys(patch) as (keyof MemberPatch)[])
       if (patch[key] === previous[key]) delete patch[key];
@@ -845,8 +844,7 @@ export function membersDomain({
       if (seen.has(studentId)) fail(400, `学号 ${studentId} 重复`);
       seen.add(studentId);
       const mappedCollege = input.collegeByStudentId?.[studentId];
-      const college =
-        typeof mappedCollege === 'string' ? mappedCollege.trim() : enteredCollege;
+      const college = typeof mappedCollege === 'string' ? mappedCollege.trim() : enteredCollege;
       if (college && !isNeuCollege(college)) fail(400, `第 ${index + 2} 行学院不在可选列表中`);
       const member = (await repository.listMembers({ studentId }))[0];
       if (!member) fail(400, `第 ${index + 2} 行学号未匹配到成员`);

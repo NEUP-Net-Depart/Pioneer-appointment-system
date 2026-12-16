@@ -315,7 +315,7 @@ export function memberImportDomain({
         member: {
           name: item.name,
           homeCampusId: item.homeCampusId,
-          college: item.collegeProvided ? item.college ?? '' : existing?.college ?? '',
+          college: item.collegeProvided ? (item.college ?? '') : (existing?.college ?? ''),
           major: item.major ?? existing?.major ?? ''
         },
         changes: [],
