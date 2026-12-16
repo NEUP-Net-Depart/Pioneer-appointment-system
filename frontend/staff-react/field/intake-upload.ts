@@ -4,7 +4,7 @@ import { uploadAttachments } from '../../../shared/attachments.ts';
 import { intakePhoto } from './photos';
 import type { Appointment } from './types';
 
-export type PhotoProgress = { value?: number; label: string };
+export type PhotoProgress = { value?: number; label: string; error?: string; repeated?: boolean };
 type Snapshot = {
   files: Record<string, File>;
   uploaded: Record<string, string>;
@@ -89,7 +89,8 @@ function createUpload(id: string, token: string | null, onSaved: () => void) {
         for (let attempt = 0; attempt < 2; attempt++) {
           session();
           const item: Appointment = await apiJson(
-            `/api/field/appointments/${encodeURIComponent(id)}`
+            `/api/field/appointments/${encodeURIComponent(id)}`,
+            { timeoutMs: 15000 }
           );
           session();
           const missing = Object.fromEntries(
@@ -110,6 +111,7 @@ function createUpload(id: string, token: string | null, onSaved: () => void) {
               `/api/appointments/${encodeURIComponent(id)}/photos`,
               {
                 method: 'POST',
+                timeoutMs: 15000,
                 json: { ...missing, revision: item.revision, requestId: crypto.randomUUID() }
               }
             );
@@ -152,6 +154,7 @@ function createUpload(id: string, token: string | null, onSaved: () => void) {
       const failures: string[] = [];
       await Promise.all(
         selected.map(async (side) => {
+          const repeated = !!state.progress[side]?.error;
           const progress = (value: PhotoProgress) =>
             update({ progress: { ...state.progress, [side]: value } });
           try {
@@ -160,6 +163,7 @@ function createUpload(id: string, token: string | null, onSaved: () => void) {
             session();
             progress({ value: 0, label: '正在上传' });
             const [attachment] = await uploadAttachments({ id }, [file], `intake_${side}`, {
+              timeoutMs: 120000,
               onProgress: ({ loaded, total }) =>
                 progress({
                   value: Math.min(99, Math.floor((loaded / Math.max(1, total)) * 100)),
@@ -173,7 +177,7 @@ function createUpload(id: string, token: string | null, onSaved: () => void) {
           } catch (error) {
             const message = `${side === 'front' ? '正面' : '背面'}：${failureFrom(error).message || '照片上传失败，请重试。'}`;
             failures.push(message);
-            progress({ value: state.progress[side]?.value ?? 0, label: '上传失败' });
+            progress({ label: '上传失败', error: message, repeated });
             clearTimeout(timer);
             update({ error: failures.join('；'), canSkip: true });
           }
@@ -209,10 +213,12 @@ function createUpload(id: string, token: string | null, onSaved: () => void) {
     select(side: PhotoSide, file: File) {
       if (state.uploading || state.linking) return;
       clearTimeout(timer);
+      const progress = { ...state.progress };
+      delete progress[side];
       update({
         files: { ...state.files, [side]: file },
         uploaded: { ...state.uploaded, [side]: '' },
-        progress: { ...state.progress, [side]: { value: 0, label: '待上传' } },
+        progress,
         canSkip: false,
         error: ''
       });
