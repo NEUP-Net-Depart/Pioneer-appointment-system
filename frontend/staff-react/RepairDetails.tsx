@@ -267,6 +267,7 @@ export function RepairInformation({
                           <CollegeSelect
                             data-track="staff.repairdetails.input.4"
                             value={values.college}
+                            allowEmpty
                             disabled={busy}
                             onChange={(college) => changeField('college', college)}
                           />
