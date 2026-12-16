@@ -78,6 +78,7 @@ function normalizeMember(
     name: inputString(row, 'name', 80, true),
     homeCampusId: value('homeCampusId') as string | null | undefined,
     homeCampusProvided: !!row.homeCampusId,
+    collegeProvided: Object.hasOwn(row, 'college'),
     college: inputString(row, 'college', 100) || undefined,
     major: inputString(row, 'major', 100) || undefined,
     departmentId: (value('departmentId') || '') as string,
@@ -314,7 +315,7 @@ export function memberImportDomain({
         member: {
           name: item.name,
           homeCampusId: item.homeCampusId,
-          college: item.college ?? existing?.college ?? '',
+          college: item.collegeProvided ? item.college ?? '' : existing?.college ?? '',
           major: item.major ?? existing?.major ?? ''
         },
         changes: [],
@@ -517,15 +518,6 @@ export function memberImportDomain({
         plan.updateAccountCampuses ||
         (existing && existing.home_campus_id !== item.homeCampusId)
       );
-      if (
-        existing &&
-        plan.changes.length &&
-        plan.member.college &&
-        !isNeuCollege(plan.member.college)
-      )
-        plan.conflicts.push(
-          `原学院“${plan.member.college}”已不在名单中，请先在人员详情中重新选择学院`
-        );
       const status = plan.conflicts.length
         ? 'conflict'
         : !existing

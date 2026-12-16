@@ -361,8 +361,7 @@ export function membersDomain({
       if (input.status !== 'active' && input.status !== 'inactive') fail(400, '成员状态不正确');
       patch.status = input.status;
     }
-    const submittedCollege = patch.college ?? before.college ?? '';
-    if (Object.keys(patch).length && submittedCollege && !isNeuCollege(submittedCollege))
+    if (patch.college && !isNeuCollege(patch.college))
       fail(400, '请选择列表中的学院');
     const previous = memberPublic(before);
     for (const key of Object.keys(patch) as (keyof MemberPatch)[])
@@ -543,7 +542,7 @@ export function membersDomain({
     if (input.name !== undefined) patch.name = inputString(input, 'name', 80, true);
     if (input.college !== undefined) patch.college = inputString(input, 'college', 100);
     if (!Object.keys(patch).length) fail(400, '请选择要修改的资料');
-    if (!isNeuCollege(patch.college ?? before.college)) fail(400, '请选择列表中的学院');
+    if (patch.college && !isNeuCollege(patch.college)) fail(400, '请选择列表中的学院');
     const after = await repository.updateMember(memberId, patch, input.revision, {
       actorMemberId: memberId,
       actorAccount: actor.account,
@@ -847,9 +846,8 @@ export function membersDomain({
       seen.add(studentId);
       const mappedCollege = input.collegeByStudentId?.[studentId];
       const college =
-        (typeof mappedCollege === 'string' ? mappedCollege.trim() : '') || enteredCollege;
+        typeof mappedCollege === 'string' ? mappedCollege.trim() : enteredCollege;
       if (college && !isNeuCollege(college)) fail(400, `第 ${index + 2} 行学院不在可选列表中`);
-      if (input.confirm && !college) fail(400, `请补全学号 ${studentId} 的学院`);
       const member = (await repository.listMembers({ studentId }))[0];
       if (!member) fail(400, `第 ${index + 2} 行学号未匹配到成员`);
       await requireMemberPermission(actor, member);

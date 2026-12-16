@@ -234,10 +234,6 @@ test('booking, onsite registration and repair correction share device questions'
   await chooseOption(page, device.getByRole('combobox', { name: '故障分类', exact: true }), '蓝屏');
   await supplemental.getByLabel('设备序列号', { exact: true }).fill('SUPPLEMENT-SN');
   await supplemental.getByLabel('登记备注', { exact: true }).fill('现场检查补充');
-  const college = information.getByRole('combobox', { name: '学院', exact: true });
-  await information.getByRole('button', { name: '保存工单信息', exact: true }).click();
-  await expect(college).toHaveAttribute('aria-invalid', 'true');
-  await chooseOption(page, college, '软件学院');
   await information.getByRole('button', { name: '保存工单信息', exact: true }).click();
   await expect(information).toHaveCount(0);
   const saved = await staffApi<FieldOrder>(page, `/api/field/appointments/${order.id}`, null, 'GET');
@@ -246,7 +242,7 @@ test('booking, onsite registration and repair correction share device questions'
   expect(saved.dellG15).toBe('');
   expect(saved.faultType).toBe('蓝屏');
   expect(saved.serial).toBe('SUPPLEMENT-SN');
-  expect(saved.college).toBe('软件学院');
+  expect(saved.college).toBe('');
   expect(present(saved.original).note).toBe('现场检查补充');
 });
 

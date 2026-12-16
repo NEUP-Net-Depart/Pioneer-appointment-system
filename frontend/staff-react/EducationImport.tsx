@@ -98,9 +98,10 @@ export function EducationImport({
     track('flow.result', { control: 'staff.educationimport.dynamic.download', result: 'ok' });
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const needsCollege = (preview?.items || []).some(
-    (item) => !isNeuCollege(colleges[item.studentId])
-  );
+  const needsCollege = (preview?.items || []).some((item) => {
+    const college = colleges[item.studentId] || '';
+    return !!college && !isNeuCollege(college);
+  });
   return (
     <Modal title="批量补充学院" onClose={onClose} dismissible={!busy}>
       {done ? (
@@ -117,7 +118,7 @@ export function EducationImport({
       ) : (
         <div className="roster-compose">
           <p className="react-muted">
-            按学号匹配已有成员，在预览中补齐学院；不会修改任职、资格或账号授权。
+            按学号匹配已有成员，学院可选名单内名称或留空；不会修改任职、资格或账号授权。
           </p>
           {error && (
             <p className="react-error" role="alert">
@@ -185,6 +186,7 @@ export function EducationImport({
                             data-track="staff.educationimport.select.6"
                             label={`${item.name}所属学院`}
                             value={colleges[item.studentId] || ''}
+                            allowEmpty
                             disabled={busy}
                             onChange={(college) =>
                               setColleges((current) => ({

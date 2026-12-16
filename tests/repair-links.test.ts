@@ -189,20 +189,22 @@ test('information edits preserve repair responsibility and encrypt contact histo
   assert.ok(!present((await repo.find('edit'))).social.includes('private-contact'));
 });
 
-test('repair edits must replace an unlisted college before saving other changes', async t => {
+test('repair edits preserve untouched legacy colleges and allow clearing them', async t => {
   const { users, repo, service, order } = repairScenario(t);
   const actor = present(await users.find('20260001'));
   const legacy = '国际教育学院（留学生办公室）';
   order('legacy', { college: legacy });
-  for (const change of [{}, {college:''}, {college:legacy}]) {
-    await assert.rejects(service.edit('legacy', request({deviceModel:'T14', ...change}), actor), /请选择列表中的学院/);
-  }
-  const original = present(await repo.find('legacy'));
-  assert.equal(original.revision, 0);
-  assert.equal(original.college, legacy);
-  const saved = await service.edit('legacy', request({deviceModel:'T14', college:'教职工'}), actor);
+  await assert.rejects(
+    service.edit('legacy', request({deviceModel:'T14', college:legacy}), actor),
+    /请选择列表中的学院/
+  );
+  const first = await service.edit('legacy', request({deviceModel:'T14'}), actor);
+  assert.equal(first.college, legacy);
+  assert.equal(first.deviceModel, 'T14');
+  const cleared = await service.edit('legacy', request({revision:1, college:''}), actor);
+  assert.equal(cleared.college, '');
+  const saved = await service.edit('legacy', request({revision:2, college:'教职工'}), actor);
   assert.equal(saved.college, '教职工');
-  assert.equal(saved.deviceModel, 'T14');
 });
 
 test('information edits persist registration fields and audit their changes without changing signed evidence', async t => {

@@ -67,8 +67,8 @@ export function PersonalProfile({
   async function save(event?: { preventDefault(): void }) {
     event?.preventDefault();
     if (!profile || !changed || busy) return true;
-    if (!isNeuCollege(college)) {
-      setError('请选择学院');
+    if (college && !isNeuCollege(college)) {
+      setError('学院必须为名单内名称或留空');
       return false;
     }
     setBusy(true);
@@ -127,7 +127,7 @@ export function PersonalProfile({
             className="field-primary personal-profile-save"
             type="submit"
             form={formId}
-            disabled={!name.trim() || !isNeuCollege(college) || busy}
+            disabled={!name.trim() || (!!college && !isNeuCollege(college)) || busy}
           >
             {busy ? '保存中…' : '保存资料'}
           </button>
@@ -163,6 +163,7 @@ export function PersonalProfile({
             <CollegeSelect
               data-track="staff.field.personalprofile.choicemenu.4"
               value={college}
+              allowEmpty
               disabled={!profile || busy}
               onChange={(value) => {
                 setCollege(value);

@@ -4,17 +4,19 @@ import { chooseOption, loginStaff, staffPage, staffApi, dutyPage } from './suppo
 
 import { dateKey } from '../../shared/time.ts';
 import { WORKFLOW_TIME } from '../fixtures/workflow-seed.ts';
-import { NEU_COLLEGES } from '../../shared/neu-colleges.ts';
 
-test('member editor shows the legacy college but requires a listed replacement', async ({ page }) => {
+test('member editor preserves an untouched legacy college and allows clearing it', async ({ page }) => {
   const legacy = '继续教育学院';
   const path = '/api/members/member-20261003';
   let saves = 0;
+  let savedOnce = false;
   await page.route('**' + path, async route => {
     if (route.request().method() !== 'GET') {
       saves++;
+      savedOnce = true;
       return route.continue();
     }
+    if (savedOnce) return route.continue();
     const response = await route.fetch();
     const data = await response.json();
     data.member.college = legacy;
@@ -29,18 +31,14 @@ test('member editor shows the legacy college but requires a listed replacement',
   await expect(editor.getByText(legacy, { exact: false })).toBeVisible();
   await editor.getByLabel('专业', { exact: true }).fill('数学');
   await save.click();
-  await expect(college).toHaveAttribute('aria-invalid', 'true');
-  expect(saves).toBe(0);
-  await college.click();
-  const options = editor.getByRole('listbox').getByRole('option');
-  expect(await options.evaluateAll(items => items.map(item => item.dataset.value))).toEqual(NEU_COLLEGES);
-  await editor.getByRole('option', { name: '教职工', exact: true }).click();
-  await expect(college).toHaveText('教职工');
-  await save.click();
   await expect(editor.getByText('成员资料已保存')).toBeVisible();
   expect(saves).toBe(1);
+  await college.selectOption('');
+  await save.click();
+  await expect(editor.getByText('成员资料已保存')).toBeVisible();
+  expect(saves).toBe(2);
   const saved = await staffApi<StaffResult<'memberDetail'>>(page, path, null, 'GET');
-  expect(saved.member.college).toBe('教职工');
+  expect(saved.member.college).toBe('');
   expect(saved.member.major).toBe('数学');
 });
 
