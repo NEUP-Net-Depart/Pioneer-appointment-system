@@ -361,7 +361,8 @@ export function membersDomain({
       if (input.status !== 'active' && input.status !== 'inactive') fail(400, '成员状态不正确');
       patch.status = input.status;
     }
-    if (Object.keys(patch).length && !isNeuCollege(patch.college ?? before.college))
+    const submittedCollege = patch.college ?? before.college ?? '';
+    if (Object.keys(patch).length && submittedCollege && !isNeuCollege(submittedCollege))
       fail(400, '请选择列表中的学院');
     const previous = memberPublic(before);
     for (const key of Object.keys(patch) as (keyof MemberPatch)[])

@@ -320,6 +320,7 @@ export function MemberEditor({
                   data-track="staff.membereditor.select.6"
                   data-motion-value="field"
                   value={profile.college}
+                  allowEmpty
                   onChange={(college) => setProfile({ ...profile, college })}
                 />
               </label>

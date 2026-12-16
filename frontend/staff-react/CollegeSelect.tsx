@@ -6,6 +6,7 @@ export function CollegeSelect({
   value,
   onChange,
   disabled,
+  allowEmpty = false,
   label = '学院',
   'data-track': trackId,
   'data-motion-value': motion
@@ -13,6 +14,7 @@ export function CollegeSelect({
   value: string;
   onChange: (college: string) => void;
   disabled?: boolean;
+  allowEmpty?: boolean;
   label?: string;
   'data-track': string;
   'data-motion-value'?: string;
@@ -29,10 +31,11 @@ export function CollegeSelect({
         aria-describedby={legacy ? hintId : undefined}
         value={selected}
         placeholder="请选择学院"
-        required
+        required={!allowEmpty}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
       >
+        {allowEmpty && <option value="">留空</option>}
         {NEU_COLLEGES.map((college) => (
           <option key={college} value={college}>
             {college}
@@ -41,7 +44,7 @@ export function CollegeSelect({
       </Select>
       {legacy && (
         <small id={hintId} className="college-history">
-          原学院为“{value}”，请从名单中重新选择。
+          原学院为“{value}”，{allowEmpty ? '请从名单中重新选择或留空。' : '请从名单中重新选择。'}
         </small>
       )}
     </>
