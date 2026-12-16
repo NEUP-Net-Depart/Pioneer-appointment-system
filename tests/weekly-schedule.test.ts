@@ -7,7 +7,7 @@ import { database, seedStaff } from './helpers/database.ts';
 import { staffServices } from './fixtures/staff-services.ts';
 import { userRepository } from '../src/db/users.ts';
 import { staffPlatformRepository } from '../src/db/staff-platform.ts';
-import { dutyDraftShift, dutyRestorePlan, mergeDutyDraft, retainPublishedShifts } from '../frontend/staff-react/duty-draft.ts';
+import { dutyDraftShift, dutyRestorePlan, mergeDutyDraft, retainPublishedShifts, updateDutyExclusions } from '../frontend/staff-react/duty-draft.ts';
 import { dutyPlanningReview } from '../shared/duty.ts';
 const weekStart='2026-11-02',campusId='campus-nanhu',dutyType='repair';
 const coverCutoff = Date.parse(`${weekStart}T18:30:00+08:00`);
@@ -248,6 +248,19 @@ test('a later exchange carries the original cover obligation even after its part
   const result = await staff.rosterSuggestions(head, query);
   assert.deepEqual(result.unassigned, []);
   assert.equal(result.assignments.length, 2);
+});
+
+test('keeping a local move after an exchange conflict prevents supplementation from undoing it', async (context) => {
+  const { staff, head, first, second, two, rows, current } = await exchangeFixture(context);
+  const moved = dutyDraftShift(two, { businessDate: '2026-11-04', dutyType });
+  const merged = mergeDutyDraft([first, second], [first, moved], rows, true);
+  const conflict = present(merged.conflicts.find(item => item.memberId === two.memberId));
+  const originalExclusions = updateDutyExclusions([], [second], [moved]);
+  const excluded = updateDutyExclusions(originalExclusions, conflict.remote, conflict.local);
+  const assignments = [...merged.rows.filter(row => row.memberId !== two.memberId), ...conflict.local];
+  const result = await staff.rosterSuggestions(head, { ...query, sourceVersion: current.sourceVersion, assignments, excluded });
+  assert.deepEqual(result.assignments.map(row => row.id).sort(), [moved.id, second.id].sort());
+  assert.deepEqual(result.assignments.filter(row => row.memberId === two.memberId).map(row => row.businessDate), [moved.businessDate]);
 });
 
 test('refresh discards stale automatic suggestions and retains manual edits and accepted identities', async (context) => {

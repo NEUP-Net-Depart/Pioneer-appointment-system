@@ -27,6 +27,20 @@ export function dutyTargetKey(row: DutyAssignmentSummary) {
   return `${row.memberId}:${row.businessDate}:${row.dutyType}`;
 }
 
+export function updateDutyExclusions(
+  excluded: readonly DutyAssignmentSummary[],
+  removed: readonly DutyAssignmentSummary[],
+  kept: readonly DutyAssignmentSummary[]
+) {
+  const targets = new Map(excluded.map((row) => [dutyTargetKey(row), row]));
+  for (const { memberId, businessDate, dutyType } of removed) {
+    const target = { memberId, businessDate, dutyType };
+    targets.set(dutyTargetKey(target), target);
+  }
+  for (const row of kept) targets.delete(dutyTargetKey(row));
+  return [...targets.values()];
+}
+
 function shiftKey(row: ShiftTime & DutyAssignmentSummary) {
   return `${dutyTargetKey(row)}:${row.startAt}:${row.endAt}`;
 }

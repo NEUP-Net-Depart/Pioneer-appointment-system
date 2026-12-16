@@ -32,9 +32,9 @@ import {
   dutyDraftShift,
   dutyPlacementIssue,
   dutyRestorePlan,
-  dutyTargetKey,
   mergeDutyDraft,
-  retainPublishedShifts
+  retainPublishedShifts,
+  updateDutyExclusions
 } from './duty-draft.ts';
 import {
   DUTY_START,
@@ -239,7 +239,6 @@ export function DutyPlanner({
       await client.invalidateQueries(affectedQueries);
       setDraft(editableRows(result));
       setDirty(false);
-      setUndo(null);
       setExcluded([]);
       setUndo(null);
       setNotice('班表已发布');
@@ -338,23 +337,24 @@ export function DutyPlanner({
           ...conflict.local.map(({ suggested, ...row }) => row)
         ]
       : draft;
+    const exclusions = useLocal
+      ? updateDutyExclusions(excluded, conflict.remote, conflict.local)
+      : excluded.filter((item) => item.memberId !== conflict.memberId);
+    setExcluded(exclusions);
     setDraft(retainPublishedShifts(published, rows));
     setMergeConflicts(remaining);
     setUndo(null);
     saveId.current = crypto.randomUUID();
     const delta = dutyChanges(published, rows);
     setDirty(
-      Boolean(delta.added || delta.moved || delta.removed || excluded.length || remaining.length)
+      Boolean(delta.added || delta.moved || delta.removed || exclusions.length || remaining.length)
     );
     setNotice(remaining.length ? '请确认剩余冲突' : '冲突已处理');
   }
   function remove(row: DutyShift) {
     change(
       draft.filter((item) => item.id !== row.id),
-      [
-        ...excluded.filter((item) => dutyTargetKey(item) !== dutyTargetKey(row)),
-        { memberId: row.memberId, businessDate: row.businessDate, dutyType: row.dutyType }
-      ]
+      updateDutyExclusions(excluded, [row], [])
     );
     setNotice(`已移除${peopleById.get(row.memberId)?.name || row.memberName || '人员'}`);
   }
@@ -383,15 +383,7 @@ export function DutyPlanner({
     const remaining = draft.filter((row) => !original.some((item) => item.id === row.id));
     const rows = [...remaining, ...moved];
     if (moved.some((row) => placementIssue(row, rows))) return;
-    const replaced = new Map(excluded.map((row) => [dutyTargetKey(row), row]));
-    for (const { memberId, businessDate, dutyType } of original)
-      replaced.set(dutyTargetKey({ memberId, businessDate, dutyType }), {
-        memberId,
-        businessDate,
-        dutyType
-      });
-    for (const row of moved) replaced.delete(dutyTargetKey(row));
-    change(rows, [...replaced.values()]);
+    change(rows, updateDutyExclusions(excluded, original, moved));
     setInspected(null);
     setNotice(message);
   }
@@ -405,11 +397,7 @@ export function DutyPlanner({
     );
     if (found) return remove(found);
     const row = dutyDraftShift(person, { businessDate: picker.day, dutyType: picker.type });
-    if (!placementIssue(row))
-      change(
-        [...draft, row],
-        excluded.filter((item) => dutyTargetKey(item) !== dutyTargetKey(row))
-      );
+    if (!placementIssue(row)) change([...draft, row], updateDutyExclusions(excluded, [], [row]));
   }
   const dates = [
     ...new Set([
