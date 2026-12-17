@@ -1,4 +1,5 @@
 import type { AttendanceMatrix, AttendanceMatrixRow } from '../../shared/attendance-types.ts';
+import type { PeriodSelection } from '../../shared/period-selection.ts';
 import { useState } from 'react';
 import { DataValue } from './DataValue';
 import './attendance-history.css';
@@ -8,6 +9,7 @@ export interface AttendanceHistoryTarget {
   memberId: string;
   name: string;
   month: string;
+  period?: PeriodSelection;
   issue?: 'absent' | 'leave';
 }
 
@@ -31,7 +33,7 @@ const historyMetrics = [
   ['签到', (row: AttendanceMatrixRow) => row.summary.arrived],
   ['缺勤', (row: AttendanceMatrixRow) => row.summary.absent],
   ['临时支援', (row: AttendanceMatrixRow) => row.summary.support],
-  ['月接单', (row: AttendanceMatrixRow) => row.workload?.monthly],
+  ['时段接单', (row: AttendanceMatrixRow) => row.workload?.monthly],
   ['累计接单', (row: AttendanceMatrixRow) => row.workload?.total]
 ] as const;
 
@@ -44,11 +46,13 @@ function matches(row: AttendanceMatrixRow, filter: HistoryFilter) {
 
 export function AttendanceHistory({
   report,
+  period,
   onOpenPerson,
   onExport,
   downloading
 }: {
   report?: AttendanceMatrix;
+  period: PeriodSelection;
   onOpenPerson?(target: AttendanceHistoryTarget): void;
   onExport(rows: AttendanceMatrixRow[]): void;
   downloading: boolean;
@@ -61,10 +65,16 @@ export function AttendanceHistory({
       matches(row, filter) &&
       `${row.name} ${row.studentId} ${row.department}`.toLowerCase().includes(term)
   );
+  const ordersLabel =
+    period.type === 'semester'
+      ? '本学期接单'
+      : period.type === 'specificMonth' || period.type === 'month'
+        ? '月接单'
+        : '时段接单';
   const columns = historyMetrics.map(([label, read]) =>
     label === '临时支援' && filter === 'leave'
       ? (['请假周数', (row: AttendanceMatrixRow) => row.leaveWeeks.length] as const)
-      : ([label, read] as const)
+      : ([label === '时段接单' ? ordersLabel : label, read] as const)
   );
   return (
     <div className="attendance-history-browser" aria-busy={!report}>
@@ -128,6 +138,7 @@ export function AttendanceHistory({
                 memberId: row.memberId,
                 name: row.name,
                 month: report.month,
+                period,
                 issue: filter === 'absent' || filter === 'leave' ? filter : undefined
               });
             }}

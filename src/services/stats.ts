@@ -5,6 +5,7 @@ import type { StaffService } from './staff-platform.ts';
 import { addDays, dateKey } from '../../shared/time.ts';
 import { staffIdentities } from '../../shared/staff-identities.ts';
 import { requireCampus, requireRole } from './permissions.ts';
+import { semesterById } from '../../shared/semesters.ts';
 
 export function statsService(
   stats: ReturnType<typeof statsRepository>,
@@ -13,7 +14,7 @@ export function statsService(
   staff: Pick<StaffService, 'scopedActor'>
 ) {
   return {
-    async summary({ range, day, campus = '' }: { range?: string; day?: string; campus?: string },actor: StaffAccountDto) {
+    async summary({ range, day, dateFrom, dateTo, campus = '', semesterId }: { range?: string; day?: string; dateFrom?: string; dateTo?: string; campus?: string; semesterId?: string },actor: StaffAccountDto) {
       requireRole(actor,'technician');
       actor = await staff.scopedActor(actor, 'statistics.read');
       if (campus) requireCampus(actor, campus);
@@ -22,8 +23,9 @@ export function statsService(
       const instant = clock();
       await appointments.expirePending(instant.toISOString(), {campuses});
       const today = dateKey(instant);
-      const start = day || range === 'all' ? '' : addDays(today, -(Number(range) - 1));
-      const end = start ? today : '';
+      const semester = semesterById(semesterId);
+      const start = semester?.start || dateFrom || (day || range === 'all' ? '' : addDays(today, -(Number(range) - 1)));
+      const end = semester?.end || dateTo || (start ? today : '');
       const result = await stats.aggregate({start,end,day,campuses,identityDate:today});
       const { total, completed, cancelled, expired, classified, repaired, linkedRepairs } = result.summary;
       const technicians = result.technicians.map(row => {
@@ -41,7 +43,7 @@ export function statsService(
           completed: row.completed
         }] as const;
       });
-      return { range, day, availableCampuses, total, completed, cancelled, expired, classified, repaired, linkedRepairs,
+      return { range, day, dateFrom, dateTo, semesterId, availableCampuses, total, completed, cancelled, expired, classified, repaired, linkedRepairs,
         repairSuccessRate: classified ? Math.round(repaired / classified * 100) : 0,
         completionRate: total ? Math.round(completed / total * 100) : 0, expiredRate: total ? Math.round(expired / total * 100) : 0,
         daily: Object.fromEntries(result.daily.map(row => [row.date, { total: row.total, completed: row.completed }])),

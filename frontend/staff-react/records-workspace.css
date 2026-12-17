@@ -1,25 +1,31 @@
 #staff-react-root .records-workspace .records-toolbar {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) auto;
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr);
   align-items: end;
   gap: 12px;
   padding: 16px 20px 8px;
   border-bottom: 0;
 }
 #staff-react-root .records-workspace .records-toolbar > label {
-  width: auto;
+  display: block;
   min-width: 0;
+  width: 100%;
   max-width: none;
 }
 #staff-react-root .records-workspace .records-filter-actions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
   gap: 8px;
 }
 #staff-react-root .records-workspace .records-filter-actions > button {
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 44px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .records-status-navigation {
   position: relative;
@@ -183,6 +189,8 @@
   pointer-events: none;
 }
 #staff-react-root .records-workspace .records-toolbar input {
+  width: 100%;
+  min-width: 0;
   background: #f6f7f8;
   border-color: transparent;
 }
@@ -195,7 +203,21 @@
   border-color: transparent;
   color: var(--ink);
 }
-#staff-react-root .records-workspace .records-filter-actions > button:not(.records-reset)::after {
+#staff-react-root .records-workspace .records-filter-actions > button:hover {
+  border-color: var(--ink, #475569);
+}
+#staff-react-root .records-workspace .records-filter-actions > .period-selector-trigger {
+  position: relative;
+  justify-content: center;
+}
+#staff-react-root .records-workspace .records-filter-actions > .period-selector-trigger::after {
+  position: absolute;
+  right: 12px;
+}
+#staff-react-root
+  .records-workspace
+  .records-filter-actions
+  > button:not(.records-reset):not(.period-selector-trigger)::after {
   content: '';
   display: inline-block;
   width: 6px;
@@ -241,13 +263,14 @@
     display: none;
   }
   #staff-react-root .records-workspace .records-toolbar {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr);
     gap: 8px;
     padding: 16px 16px 4px;
   }
   #staff-react-root .records-workspace .records-filter-actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    display: flex;
+    flex-wrap: nowrap;
+    min-width: 0;
   }
   #staff-react-root .records-workspace .records-filter-actions > button {
     width: 100%;

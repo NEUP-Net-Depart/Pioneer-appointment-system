@@ -201,6 +201,7 @@ export interface AppointmentAccessRule {
 }
 
 export interface AppointmentListQuery {
+  semesterId?: string;
   q?: string;
   campus?: string;
   date?: string;

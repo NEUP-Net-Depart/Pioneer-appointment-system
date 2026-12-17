@@ -1,6 +1,7 @@
 import type { RepairOutcome, StoredRepairLink } from '../../shared/appointment-types.ts';
 import type { StaffAccountDto } from '../../shared/staff-types.ts';
 import type { AppointmentListQuery, AppointmentRecord } from '../db/records.ts';
+import { semesterById, semesters } from '../../shared/semesters.ts';
 
 type Input = Readonly<Record<string, unknown>>;
 type QueryInput = Readonly<Record<string, string | undefined>>;
@@ -241,6 +242,14 @@ export function appointmentQuery(input: QueryInput) {
     if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > 200)
       fail(400, '预约分页大小不正确');
   }
+  const semesterId = input.semesterId || '';
+  if (semesterId) {
+    const semester = semesterById(semesterId);
+    if (!semester) fail(400, '学期不正确');
+    query.semesterId = semesterId;
+    query.dateFrom = semester.start;
+    query.dateTo = semester.end;
+  }
   if (query.campus === 'all') query.campus = '';
   if (query.campus && !['南湖', '浑南'].includes(query.campus)) fail(400, '校区不正确');
   if (query.date && !validDate(query.date)) fail(400, '日期不正确');
@@ -250,6 +259,7 @@ export function appointmentQuery(input: QueryInput) {
       query[key] = input[key];
     }
   }
+  if (semesterId && (input.date || input.dateFrom || input.dateTo)) fail(400, '不能同时指定学期和日期范围');
   if (
     !!query.dateFrom !== !!query.dateTo ||
     (query.dateFrom && (query.dateFrom > (query.dateTo ?? '') || query.date))
@@ -318,11 +328,23 @@ export function liveQuery(input: QueryInput) {
 export function statsQuery(input: QueryInput) {
   const range = input.range || 'all',
     day = input.day || '',
-    campus = input.campus || '';
+    campus = input.campus || '',
+    semesterId = input.semesterId || '';
+  const dateFrom = input.dateFrom || '',
+    dateTo = input.dateTo || '';
   if (!['7', '30', 'all'].includes(range) || (day && !validDate(day)))
     fail(400, '统计范围或日期不正确');
+  if (semesterId && !semesters.some((semester) => semester.id === semesterId)) fail(400, '学期不正确');
+  if (dateFrom && !validDate(dateFrom) || dateTo && !validDate(dateTo)) fail(400, '日期范围不正确');
+  if (
+    (!!dateFrom !== !!dateTo) ||
+    (dateFrom && dateFrom > dateTo) ||
+    ((semesterId || dateFrom) && day) ||
+    (semesterId && dateFrom)
+  )
+    fail(400, '日期范围不正确');
   if (campus && !CAMPUSES.some(value => value === campus)) fail(400, '校区不正确');
-  return { range, day, campus };
+  return { range, day, dateFrom, dateTo, campus, semesterId };
 }
 export function slotCapacityInput(input: Input) {
   const campus = CAMPUSES.find(campus => campus === input.campus);

@@ -5,6 +5,13 @@ import type {
 } from '../../shared/attendance-types.ts';
 import { useRef, useState } from 'react';
 import type { AttendanceHistoryTarget, OpenAttendanceDay } from './AttendanceHistory.tsx';
+import type { PeriodSelection } from '../../shared/period-selection.ts';
+import {
+  matrixPeriodQuery,
+  monthBounds,
+  periodBounds,
+  periodLabel
+} from '../../shared/period-selection.ts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DUTY_START, dutyCampusName, dutyTypeLabels } from '../../shared/duty.ts';
 import { addDays, dateKey } from '../../shared/time.ts';
@@ -29,10 +36,13 @@ type FilterProps = { filter: Filter; select(value: Filter): void };
 
 function MetricFilters({
   counts,
-  monthly = false,
+  ordersLabel = metricLabels.orders,
   filter,
   select
-}: FilterProps & { counts: Record<Metric, number | undefined>; monthly?: boolean }) {
+}: FilterProps & {
+  counts: Record<Metric, number | undefined>;
+  ordersLabel?: string;
+}) {
   return (
     <div className="person-history-totals" role="group" aria-label="筛选个人记录">
       {(Object.keys(metricLabels) as Metric[]).map((key) => (
@@ -43,7 +53,7 @@ function MetricFilters({
           aria-pressed={filter === key}
           onClick={() => select(filter === key ? 'all' : key)}
         >
-          <span>{key === 'orders' && monthly ? '本月接单' : metricLabels[key]}</span>
+          <span>{key === 'orders' ? ordersLabel : metricLabels[key]}</span>
           <strong>{counts[key] ?? '—'}</strong>
         </button>
       ))}
@@ -155,6 +165,9 @@ export function AttendancePersonHistory({
   onClose(): void;
 }) {
   const { campusId, memberId, month } = target;
+  const period: PeriodSelection = target.period ?? { type: 'specificMonth', month };
+  const monthly = period.type === 'month' || period.type === 'specificMonth';
+  const scope = monthly ? '本月' : period.type === 'semester' ? '本学期' : '该时段';
   const [filter, setFilter] = useState<Filter>(
     target.issue === 'leave' ? 'leaveWeeks' : (target.issue ?? 'all')
   );
@@ -172,7 +185,7 @@ export function AttendancePersonHistory({
     );
   }
   const result = useQuery<AttendanceMatrix>({
-    queryKey: ['/api/attendance/matrix', { campusId, memberId, month }],
+    queryKey: ['/api/attendance/matrix', { campusId, memberId, ...matrixPeriodQuery(period) }],
     enabled: !allTime,
     refetchInterval: false
   });
@@ -186,15 +199,17 @@ export function AttendancePersonHistory({
     orders: row?.workload?.monthly
   };
   const entries = row?.entries || [];
-  const firstDay = new Date(`${month}-01T00:00:00Z`);
-  const offset = (firstDay.getUTCDay() + 6) % 7;
-  const numDays = new Date(
-    Date.UTC(firstDay.getUTCFullYear(), firstDay.getUTCMonth() + 1, 0)
-  ).getUTCDate();
-  function changePeriod(value: string, lifetime: boolean) {
+  const { start: startDate, end: endDate } = periodBounds(period) ?? monthBounds(month);
+  const weekday = new Date(`${startDate}T00:00:00Z`).getUTCDay();
+  const offset = monthly ? (weekday + 6) % 7 : weekday;
+  const numDays =
+    Math.round(
+      (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86400000
+    ) + 1;
+  function changePeriod(month: string, lifetime: boolean) {
     setSelected(null);
     setNotice('');
-    onPeriodChange(value, lifetime);
+    onPeriodChange(month, lifetime);
   }
   async function saveDates() {
     if (!selected?.size || saving.current) return;
@@ -253,7 +268,7 @@ export function AttendancePersonHistory({
   const leave = (filter === 'leaveWeeks' || (filter === 'all' && !!row?.leaveWeeks.length)) && (
     <section className="person-history-leave">
       <h3>请假周</h3>
-      {!row?.leaveWeeks.length && <p>本月没有请假周</p>}
+      {!row?.leaveWeeks.length && <p>{scope}没有请假周</p>}
       {row?.leaveWeeks.map((week) => (
         <p key={week}>
           {week} 至 {addDays(week, 6)} · 未排班
@@ -274,37 +289,57 @@ export function AttendancePersonHistory({
         <strong>{dutyCampusName(campusId)}</strong>
         <div className="person-history-period">
           <div className="workspace-segmented-control" role="group" aria-label="考勤统计范围">
-            <button
-              type="button"
-              data-track="staff.history.person-range"
-              aria-pressed={!allTime}
-              onClick={() => allTime && changePeriod(month, false)}
-            >
-              按月查看
-            </button>
-            <button
-              type="button"
-              data-track="staff.history.person-range"
-              aria-pressed={allTime}
-              disabled={busy}
-              onClick={() => !allTime && changePeriod(month, true)}
-            >
-              累计考勤
-            </button>
+            {!monthly ? (
+              <>
+                <strong>{periodLabel(period)}</strong>
+                <button
+                  type="button"
+                  data-track="staff.history.person-range"
+                  disabled={busy}
+                  onClick={() => changePeriod(month, false)}
+                >
+                  切换到按月
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  data-track="staff.history.person-range"
+                  aria-pressed={!allTime}
+                  onClick={() => allTime && changePeriod(month, false)}
+                >
+                  按月查看
+                </button>
+                <button
+                  type="button"
+                  data-track="staff.history.person-range"
+                  aria-pressed={allTime}
+                  disabled={busy}
+                  onClick={() => !allTime && changePeriod(month, true)}
+                >
+                  累计考勤
+                </button>
+              </>
+            )}
           </div>
           {!allTime && (
             <div className="history-month-actions">
-              <DatePicker
-                data-track="staff.history.person-month"
-                mode="month"
-                value={month}
-                min="2000-01"
-                max="2100-12"
-                aria-label="个人考勤月份"
-                label="选择个人考勤月份"
-                disabled={busy}
-                onChange={(event) => event.target.value && changePeriod(event.target.value, false)}
-              />
+              {monthly && (
+                <DatePicker
+                  data-track="staff.history.person-month"
+                  mode="month"
+                  value={month}
+                  min="2000-01"
+                  max="2100-12"
+                  aria-label="个人考勤月份"
+                  label="选择个人考勤月份"
+                  disabled={busy}
+                  onChange={(event) =>
+                    event.target.value && changePeriod(event.target.value, false)
+                  }
+                />
+              )}
               {row?.canManage && row.activeMember && (
                 <button
                   type="button"
@@ -328,11 +363,14 @@ export function AttendancePersonHistory({
         {!allTime && selected && row?.canManage && row.activeMember && (
           <section className="history-backfill" aria-label="选择补录日期">
             <div className="history-backfill-calendar">
-              {['一', '二', '三', '四', '五', '六', '日'].map((day) => (
+              {(!monthly
+                ? ['日', '一', '二', '三', '四', '五', '六']
+                : ['一', '二', '三', '四', '五', '六', '日']
+              ).map((day) => (
                 <span key={day}>{day}</span>
               ))}
               {Array.from({ length: numDays }, (_, index) => {
-                const date = `${month}-${String(index + 1).padStart(2, '0')}`;
+                const date = addDays(startDate, index);
                 const entry = entries.find((item) => item.businessDate === date);
                 const start = entry?.assignments[0]?.startAt || DUTY_START;
                 const blocked = entry?.record
@@ -359,7 +397,9 @@ export function AttendancePersonHistory({
                       setSelected(next);
                     }}
                   >
-                    {index + 1}
+                    {!monthly && (index === 0 || date.endsWith('-01'))
+                      ? `${Number(date.slice(5, 7))}/${Number(date.slice(-2))}`
+                      : Number(date.slice(-2))}
                   </button>
                 );
               })}
@@ -417,10 +457,15 @@ export function AttendancePersonHistory({
         )}
         {!allTime && result.data && (
           <>
-            <MetricFilters monthly counts={counts} filter={filter} select={select} />
+            <MetricFilters
+              ordersLabel={`${scope}接单`}
+              counts={counts}
+              filter={filter}
+              select={select}
+            />
             {filter === 'orders' && (
               <section className="person-history-leave" aria-label="接单统计">
-                <h3>{month} 接单</h3>
+                <h3>{periodLabel(period)} 接单</h3>
                 <p>首次接手工单 {counts.orders ?? '—'} 单</p>
               </section>
             )}
@@ -467,7 +512,9 @@ export function AttendancePersonHistory({
                 ))}
                 {!ordered.length && (
                   <p className="history-empty">
-                    {filter === 'all' ? '暂无逐日考勤记录' : `本月没有${metricLabels[filter]}记录`}
+                    {filter === 'all'
+                      ? '暂无逐日考勤记录'
+                      : `${scope}没有${metricLabels[filter]}记录`}
                   </p>
                 )}
               </section>

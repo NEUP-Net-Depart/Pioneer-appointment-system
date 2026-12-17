@@ -242,7 +242,11 @@ export function DutyWorkspace({
           allTime={person.allTime}
           originDay={person.origin.tab === 'today' ? person.origin.day : undefined}
           onPeriodChange={(month, allTime) =>
-            setPerson({ ...person, target: { ...person.target, month }, allTime })
+            setPerson({
+              ...person,
+              target: { ...person.target, month, period: undefined },
+              allTime
+            })
           }
           onOpenDay={staffing && !dayDirty ? openDay : undefined}
           onClose={() => setPerson(null)}

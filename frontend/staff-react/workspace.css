@@ -1738,15 +1738,30 @@ label.activation-review-identity {
 .report-filters {
   display: flex;
   align-items: end;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 16px;
   margin-bottom: 20px;
+}
+.field-app .report-filters {
+  flex-wrap: nowrap;
 }
 .report-filters label,
 .report-campus-field {
   display: grid;
   gap: 8px;
   min-width: 160px;
+}
+.report-filters > .report-period-field,
+.report-filters > label {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.report-filters > .report-campus-field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.report-period-field > .period-selector-trigger {
+  width: 100%;
 }
 .report-campus-field {
   flex: 1 1 180px;
