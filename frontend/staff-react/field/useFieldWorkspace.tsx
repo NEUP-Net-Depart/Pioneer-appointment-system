@@ -73,18 +73,23 @@ export function useFieldWorkspace({
     }
   });
   const data = result.data?.campusId === campus ? result.data : null;
-  const refresh = () =>
-    Promise.all(
+  async function refresh() {
+    if (scene === 'today' && result.isSuccess) {
+      const age = Math.max(0, Date.now() - result.dataUpdatedAt);
+      if (age < 500) await new Promise((resolve) => setTimeout(resolve, 500 - age));
+    }
+    return Promise.all(
       (scene === 'mine'
         ? [resource, '/api/me/profile', '/api/me/volunteer-summary', '/api/me/roster']
         : [resource, '/api/attendance/staffing']
       ).map((path) =>
         client.refetchQueries(
-          { queryKey: [path], type: 'active' },
+          { queryKey: scene === 'today' ? [path, { campusId: campus }] : [path], type: 'active' },
           { throwOnError: true, cancelRefetch: false }
         )
       )
     );
+  }
   function setCampus(value: string) {
     if (busy || !initial.campuses.some((item) => item.id === value)) return;
     if (scene === 'today') writeFieldCampus(sessionKey, value);

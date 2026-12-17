@@ -116,6 +116,7 @@ export function TodayWorkWindow({
             </button>
           )}
           <RefreshTarget
+            key={data.campusId}
             failed={failed || staffing.isError}
             data-track="staff.field.todayworkwindow.refresh"
             disabled={busy && !failed}

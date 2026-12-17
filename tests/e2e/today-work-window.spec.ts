@@ -2,6 +2,24 @@ import { test, expect } from './support/fixtures.ts';
 import { loginStaff, staffPage } from './support/staff.ts';
 test.use({ workflowTime: '2026-10-15T11:10:00Z' });
 
+test('switching campuses immediately after refresh skips the old work window', async ({ page }) => {
+  await loginStaff(page);
+  await expect(page.locator('.field-content')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('button', { name: /空闲维修人员/ })).toBeEnabled();
+  const reads: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (['/api/field/board', '/api/attendance/staffing'].includes(url.pathname)) {
+      reads.push(url.searchParams.get('campusId') || '');
+    }
+  });
+  await staffPage(page, '今日工作');
+  await page.getByRole('button', { name: '切换校区，当前南湖', exact: true }).click();
+  await expect(page.getByRole('button', { name: /空闲维修人员/ })).toBeEnabled();
+  await page.clock.fastForward(1000);
+  expect(reads).toEqual(['campus-hunnan', 'campus-hunnan']);
+});
+
 test('single-campus staff can open warranty lookup on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 });
   await loginStaff(page, '20261004');
