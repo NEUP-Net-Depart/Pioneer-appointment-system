@@ -153,7 +153,7 @@ test('working campus isolates data, survives navigation and reload, and resets b
           await expect(
             campus.getByRole('button', { name: '切换校区，当前南湖', exact: true })
           ).toBeVisible();
-          await work.getByRole('button', { name: '刷新工作台', exact: true }).click();
+          await staffPage(page, '今日工作');
           await expect(
             work.getByRole('button').filter({ hasText: present(orders['南湖']).id })
           ).toBeVisible();
@@ -197,7 +197,7 @@ test('working campus isolates data, survives navigation and reload, and resets b
               .getByRole('button', { name: '南湖', exact: true })
           ).toHaveAttribute('aria-pressed', 'true');
           await staffPage(page, '今日工作');
-          await work.getByRole('button', { name: '刷新工作台', exact: true }).click();
+          await staffPage(page, '今日工作');
           await expect(
             campus.getByRole('button', { name: '切换校区，当前浑南', exact: true })
           ).toBeVisible();
@@ -292,7 +292,7 @@ test(
             created = await (await bookingResponse).json();
             await loginStaff(page, '20261003', 'StaffTest!2026');
             await staffPage(page, '今日工作');
-            await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
+            await staffPage(page, '今日工作');
             await page.getByRole('button').filter({ hasText: created.id }).click();
             dialog = page.getByRole('dialog', { name: '维修工单' });
             for (const side of ['正面', '背面'])
@@ -370,7 +370,7 @@ test('office reception lets hardware take over and a manager finish with the ori
           await loginStaff(page, '20261001', 'StaffTest!2026');
           await staffPage(page, '今日工作');
           created = await onsiteOrder(page, { name: '共同值班同学' });
-          await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
+          await staffPage(page, '今日工作');
           await page.getByRole('button').filter({ hasText: created.id }).click();
           dialog = page.getByRole('dialog', { name: '维修工单' });
           await expect(
@@ -514,11 +514,11 @@ test.describe('member duty exchanges', () => {
       await received.getByRole('button', { name: '同意', exact: true }).click();
       await expect(recipient.getByText('已调换', { exact: true })).toBeVisible();
       await expect(recipientShifts.getByRole('article').filter({ hasText: dutyDate }).getByRole('button', { name: '申请调班' })).toBeVisible();
-      await personal.getByRole('button', { name: '刷新我的值班' }).click();
+      await staffPage(page, /^(我的)?值班$/);
       await expect(shifts.getByRole('article').filter({ hasText: dutyDate })).toHaveCount(0);
       await expect(otherShift.getByRole('button', { name: '申请调班' })).toBeEnabled();
       await send(targetDate, dutyDate);
-      await recipientPage.getByRole('button', { name: '刷新我的值班' }).click();
+      await staffPage(recipientPage, /^(我的)?值班$/);
       await expect(received.getByRole('button', { name: '同意', exact: true })).toBeVisible();
       const workbenchPage = await recipientContext.newPage();
       const recipientToken = await recipientPage.evaluate(() => sessionStorage.getItem('pioneerToken'));
@@ -663,7 +663,7 @@ test('temporary attendance uses the selected historical date and campus without 
     .click();
   const day = addDays(thisWeek, -5);
   await daily.getByLabel('值班日期').fill(day);
-  await daily.getByRole('button', { name: '刷新值班', exact: true }).click();
+  await staffPage(page, /^(我的)?值班$/);
   await daily.getByRole('button', { name: '补录其他人员', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '补记漏签', exact: true });
   await expect(dialog).toContainText(`${day} · 浑南`);

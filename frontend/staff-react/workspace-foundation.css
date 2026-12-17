@@ -2169,9 +2169,6 @@ span[data-motion-value='status'] {
 .report-controls > .report-month-picker {
   flex: 0 1 220px;
 }
-.report-controls > .workspace-refresh-control {
-  margin-left: auto;
-}
 .report-month-picker,
 .workspace-choice {
   display: grid;
@@ -2266,12 +2263,6 @@ span[data-motion-value='status'] {
 }
 .field-app .report-month-stepper button:hover:not(:disabled) {
   background: #f3f5f7;
-}
-.field-app .report-refresh {
-  min-width: 112px;
-  padding-inline: 18px;
-  border: 1px solid var(--line);
-  background: #fff;
 }
 .report-month-panel {
   position: absolute;
@@ -2460,13 +2451,9 @@ span[data-motion-value='status'] {
   .report-controls > .report-month-picker {
     flex: 1 1 100%;
   }
-  .report-controls > .workspace-refresh-control,
   .report-controls > button {
     flex: 1 1 130px;
     margin-left: 0;
-  }
-  .field-app .report-refresh {
-    width: 100%;
   }
   .report-results-heading {
     align-items: stretch;

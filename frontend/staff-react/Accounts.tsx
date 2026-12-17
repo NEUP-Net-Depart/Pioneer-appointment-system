@@ -42,7 +42,7 @@ import { WorkspaceSections } from './WorkspaceSections';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { StaffIdentity } from './StaffIdentity';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { MemberEditor } from './MemberEditor.tsx';
 import { staffPermission } from '../../shared/staff-access.ts';
 
@@ -138,7 +138,6 @@ export function Accounts({ user }: { user: StaffProfileDto }) {
 
 function AccountList({ user }: { user: StaffProfileDto }) {
   const active = useContext(ActivityContext);
-  const client = useQueryClient();
   const { query, setQuery, search, changing } = useStaffSearch();
   const [selected, setSelected] = useState<AccountItem | null>(null),
     [message, setMessage] = useState('');
@@ -167,12 +166,11 @@ function AccountList({ user }: { user: StaffProfileDto }) {
             placeholder="姓名或登录账号"
           />
         </label>
-        <RefreshButton
+        <RefreshTarget
+          failed={list.isError}
           data-track="staff.accounts.button.4"
           disabled={changing || list.isFetching}
-          onRefresh={() => client.resetQueries({ queryKey, exact: true }, { throwOnError: true })}
-          label="刷新账号"
-          compactOnMobile
+          onRefresh={() => list.refetch({ throwOnError: true, cancelRefetch: false })}
         />
         <span data-motion-value="number" role="status">
           {`${list.hasNextPage ? '已加载 ' : ''}${items.length} 个账号`}
@@ -306,7 +304,7 @@ export function AccountEditor(props: AccountEditorProps) {
         try {
           await onSaved();
         } catch {
-          setError('账号详情刷新失败，请手动刷新。');
+          setError('账号详情更新失败，请重新打开。');
         }
         return true;
       }
@@ -647,13 +645,14 @@ export function ActivationReview({
             }}
           />
         )}
-        <RefreshButton
+        <RefreshTarget
+          failed={currentList.isError}
           data-track="staff.accounts.button.16"
-          disabled={busy || changing || currentList.isFetching}
+          disabled={
+            busy || changing || currentList.isFetching || selected.length > 0 || !!selectedMember
+          }
           key={String(showInvitations)}
-          onRefresh={() => refresh()}
-          label="刷新"
-          compactOnMobile
+          onRefresh={() => currentList.refetch({ throwOnError: true, cancelRefetch: false })}
         />
         {!qualificationsOnly && (
           <div className="activation-review-tabs" role="group" aria-label="激活审核视图">

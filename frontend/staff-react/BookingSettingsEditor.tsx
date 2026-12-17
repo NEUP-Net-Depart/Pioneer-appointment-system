@@ -14,7 +14,7 @@ import { useUnsavedChanges } from './useUnsavedChanges.ts';
 import { formatInstant } from '../../shared/time.ts';
 import { DataExpansion } from './DataExpansion.tsx';
 import { TimePicker } from './TimePicker.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { HelpHint } from './HelpHint';
 
 // datetime-local always represents Shanghai here, regardless of device timezone.
@@ -36,7 +36,7 @@ export function BookingSettingsEditor({
   const [releaseTime, setReleaseTime] = useState<string | null>(null);
   const releaseRevision = useRef<number | null>(null);
   const queryKey = ['/api/booking-settings/manage', { campus }];
-  const result = useQuery<ManagedBookingDto>({ queryKey, enabled: active });
+  const result = useQuery<ManagedBookingDto>({ queryKey, enabled: active, refetchInterval: false });
   const data = result.data;
   const loading = result.isPending;
   const [editing, setEditing] = useState<ManagedNoticeDto | null>(null),
@@ -181,16 +181,15 @@ export function BookingSettingsEditor({
   const update = <K extends keyof ManagedNoticeDto>(key: K, value: ManagedNoticeDto[K]) =>
     setEditing((current) => current && { ...current, [key]: value });
   const refreshControl = (
-    <RefreshButton
+    <RefreshTarget
+      failed={result.isError}
       data-track="staff.bookingsettingseditor.button.1"
       key={`${campus}:${mode}`}
       disabled={busy || timeDirty || noticeDirty}
-      label={mode === 'release' ? '刷新放号规则' : '刷新公告'}
-      compactOnMobile={mode === 'release'}
       onRefresh={() => {
         setError('');
         setMessage('');
-        return result.refetch({ throwOnError: true });
+        return result.refetch({ throwOnError: true, cancelRefetch: false });
       }}
     />
   );

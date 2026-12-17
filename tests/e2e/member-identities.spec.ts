@@ -253,7 +253,7 @@ test('a new ordinary member applies without qualification configuration and a de
     .check();
   await approval.getByRole('button', { name: '批准申请', exact: true }).click();
   await expect(people.getByText(/已处理 1 条申请/)).toBeVisible();
-  await applicant.getByRole('button', { name: '刷新审核结果', exact: true }).click();
+  await context.clock.fastForward(31000);
   await expect(applicant.locator('#activation-status')).toContainText('审核已通过');
   await loginStaff(applicant, '20269907', 'MemberTest!2026');
 
@@ -264,7 +264,7 @@ test('a new ordinary member applies without qualification configuration and a de
   await expect(account).toContainText('正常');
 });
 
-test('mobile activation review keeps selections across batches and clears them on refresh @smoke', async ({ page }) => {
+test('mobile activation review protects selections across batches and clears them on search @smoke', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const firstId = '20269950';
   const laterId = '20269951';
@@ -300,12 +300,15 @@ test('mobile activation review keeps selections across batches and clears them o
   await expect(approval.getByRole('button', { name: '批准申请', exact: true })).toBeDisabled();
   await approval.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(approval).toBeHidden();
-  await people.getByRole('button', { name: '刷新', exact: true }).click();
-  await expect(later).toHaveCount(0);
-  await expect(first).not.toBeChecked();
+  const reads = seen.length;
+  await staffPage(page, '人员管理');
+  await expect(later).toBeChecked();
+  await expect(first).toBeChecked();
+  expect(seen).toHaveLength(reads);
   await people.getByRole('searchbox', { name: '查找申请' }).fill(laterId);
   await expect(later).toBeVisible();
   await expect(first).toHaveCount(0);
+  await expect(later).not.toBeChecked();
   await people.getByRole('searchbox', { name: '查找申请' }).clear();
   await expect(first).toBeVisible();
   await people.getByRole('button', { name: '已处理', exact: true }).click();

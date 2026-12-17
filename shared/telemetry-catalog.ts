@@ -916,7 +916,6 @@ export const CONTROL_IDS = [
   "student.index.button.4",
   "student.index.button.40",
   "student.index.button.41",
-  "student.index.button.46",
   "student.index.button.47",
   "student.index.button.49",
   "student.index.button.5",
@@ -1592,6 +1591,7 @@ export const ERROR_CODES = [
   "WARRANTY_UPSTREAM_FORMAT"
 ];
 export const SOURCE_FILES = [
+  "frontend/PullRefresh.tsx",
   "frontend/staff-react/AccountSettings.tsx",
   "frontend/staff-react/Accounts.tsx",
   "frontend/staff-react/ActualDayCapacity.tsx",
@@ -1695,6 +1695,7 @@ export const SOURCE_FILES = [
   "frontend/staff-react/web-update.ts",
   "frontend/staff-react/workspace-module.ts",
   "frontend/staff-react/workspace-navigation.ts",
+  "frontend/staff-react/workspace-session.ts",
   "frontend/user/AgreementDialog.tsx",
   "frontend/user/AppointmentDetail.tsx",
   "frontend/user/BookingNotices.tsx",

@@ -122,7 +122,7 @@ function StudentApp() {
               type="button"
               data-view-link="lookup"
               aria-current={ready && !bookingActive ? 'page' : undefined}
-              onClick={openList}
+              onClick={route.kind === 'lookup' ? () => void lookup.refresh({ force: true }) : openList}
             >
               我的预约
             </button>

@@ -78,7 +78,12 @@ export function useFieldWorkspace({
       (scene === 'mine'
         ? [resource, '/api/me/profile', '/api/me/volunteer-summary', '/api/me/roster']
         : [resource, '/api/attendance/staffing']
-      ).map((path) => client.invalidateQueries({ queryKey: [path] }, { throwOnError: true }))
+      ).map((path) =>
+        client.refetchQueries(
+          { queryKey: [path], type: 'active' },
+          { throwOnError: true, cancelRefetch: false }
+        )
+      )
     );
   function setCampus(value: string) {
     if (busy || !initial.campuses.some((item) => item.id === value)) return;

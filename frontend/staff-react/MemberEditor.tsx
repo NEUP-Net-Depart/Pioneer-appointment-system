@@ -3,7 +3,7 @@ import { failureFrom } from '../../shared/api-types.ts';
 import type { MemberDto, OrganizationUnitDto, StaffProfileDto } from '../../shared/staff-types.ts';
 import type { MemberDetailDto } from './management-types.ts';
 import { Select } from './SelectionControls.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { request } from './request.ts';
@@ -226,10 +226,11 @@ export function MemberEditor({
         <div>
           <div className="member-detail-summary">
             {detail && <StaffIdentity identities={detail.member.identities} />}
-            <RefreshButton
+            <RefreshTarget
+              failed={!!detail && (result.isError || departmentsQuery.isError)}
+              isolated
               data-track="staff.membereditor.refreshbutton.20"
               disabled={busy || !!dirty}
-              label="刷新人员详情"
               onRefresh={() => reload()}
             />
           </div>

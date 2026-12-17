@@ -13,25 +13,8 @@
   .field-modal:not(.field-side-panel):not(.workspace-confirm-dialog) > header {
     padding-top: 16px;
   }
-  .field-app .mobile-refresh-compact {
-    width: 44px;
-    min-width: 44px;
-  }
-  .field-app .mobile-refresh-compact > button {
-    width: 44px;
-    min-width: 44px;
-    padding: 0;
-  }
-  .mobile-refresh-compact .workspace-refresh-label {
-    display: none;
-  }
-  .mobile-refresh-compact .workspace-refresh-state {
-    width: max-content;
-    max-width: 180px;
-    inset-inline: auto 0;
-  }
   .field-app .field-content > .workspace-heading {
-    grid-template-columns: minmax(0, 1fr) 44px;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px 12px;
     margin-bottom: 20px;
   }
@@ -42,10 +25,6 @@
   .field-content > .workspace-heading .field-scope > span {
     grid-column: 1;
     grid-row: 3;
-  }
-  .field-content > .workspace-heading .workspace-refresh-control {
-    grid-column: 2;
-    grid-row: 2;
   }
   .field-app .attendance-shortcuts {
     grid-template-columns: minmax(0, 1fr);
@@ -104,21 +83,18 @@
   }
   .field-app .duty-attendance-actions {
     display: grid;
-    grid-template-columns: 44px repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
     margin: 0;
   }
   .field-app .duty-attendance-actions:not(:has(.attendance-code-action)) {
-    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
   .field-app .duty-attendance-actions > button {
     min-width: 0;
     padding: 0 8px;
     height: 44px;
     white-space: nowrap;
-  }
-  .duty-attendance-actions .workspace-refresh-state {
-    inset-inline: 0 auto;
   }
   .field-app .duty-planner-toolbar,
   .field-app .personal-duty-toolbar {
@@ -132,18 +108,6 @@
   .personal-duty-toolbar > .week-picker {
     grid-column: 1 / -1;
     width: 100%;
-  }
-  .field-app .duty-planner-toolbar > .workspace-refresh-control,
-  .field-app .personal-duty-toolbar > .workspace-refresh-control {
-    margin: 0;
-    width: 100%;
-    order: 0;
-  }
-  .field-app .personal-duty-toolbar > .workspace-refresh-control {
-    width: 44px;
-  }
-  .field-app .personal-duty-toolbar {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) 44px;
   }
   .week-picker {
     container-type: inline-size;
@@ -228,8 +192,8 @@
     width: 100%;
     max-width: none;
   }
-  .field-app .report-controls > .workspace-refresh-control,
   .field-app .report-controls > button {
+    grid-column: 1 / -1;
     width: 100%;
     margin: 0;
     min-width: 0;
@@ -290,21 +254,9 @@
   .accounts-workspace .workspace-list-tools > [role='status'] {
     grid-column: 1 / -1;
   }
-  .field-app .capacity-context:has(> .workspace-refresh-control) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px;
-    align-items: center;
-    gap: 12px;
-  }
   .field-app .capacity-context > .capacity-campus-switch {
     min-width: 0;
     width: 100%;
-  }
-  .field-app .capacity-section-heading:has(> .mobile-refresh-compact) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px;
-    align-items: center;
-    gap: 12px;
   }
   .field-app .capacity-save-bar {
     display: grid;

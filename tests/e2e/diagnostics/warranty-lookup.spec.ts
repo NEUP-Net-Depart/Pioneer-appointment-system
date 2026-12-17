@@ -488,7 +488,7 @@ test('a repair order links to the service center of its current brand', async ({
     })
   );
   const order = await onsiteOrder(page, { brand: '华硕' });
-  await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
+  await staffPage(page, '今日工作');
   await page.getByRole('button').filter({ hasText: order.id }).first().click();
   const dialog = page.getByRole('dialog', { name: '维修工单', exact: true });
   const link = dialog.getByRole('link', { name: '查找售后网点', exact: true });

@@ -2,7 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useContext } from 'react';
 import { ActivityContext, Notice, time } from './field/ui';
 import { WorkspaceHeader } from './WorkspaceHeader';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 
 type Record = {
   id: string;
@@ -30,8 +30,9 @@ export function Attendance({
     enabled: routeActive,
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor || undefined,
+    refetchOnWindowFocus: (query) => (query.state.data?.pages.length ?? 0) <= 1,
     staleTime: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? 120000 : 30000),
-    refetchInterval: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? 120000 : 30000)
+    refetchInterval: false
   });
   const items = [
     ...new Map(
@@ -58,10 +59,10 @@ export function Attendance({
       <section className="field-card" aria-busy={loading}>
         <div className="field-section-heading">
           <h2>本人签到历史</h2>
-          <RefreshButton
+          <RefreshTarget
+            failed={result.isError}
             data-track="staff.attendance.button.2"
-            onRefresh={() => result.refetch({ throwOnError: true })}
-            label="刷新本人签到"
+            onRefresh={() => result.refetch({ throwOnError: true, cancelRefetch: false })}
           />
         </div>
         {!items.length && !loading && !error && <p className="field-muted">暂无签到记录。</p>}

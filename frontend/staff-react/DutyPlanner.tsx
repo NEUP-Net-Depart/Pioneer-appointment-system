@@ -17,7 +17,7 @@ import { failureFrom } from '../../shared/api-types.ts';
 import type { CampusDutyProps } from './management-types.ts';
 import { WeekPicker } from './WeekPicker.tsx';
 import { HelpHint } from './HelpHint';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { Select } from './SelectionControls.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Settings, X } from 'lucide-react';
@@ -25,7 +25,8 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { ActivityContext, Modal } from './field/ui';
 import { request } from './request.ts';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
-import { addDays, dutyWeekKey, formatInstant } from '../../shared/time.ts';
+import { addDays, dutyWeekKey, formatInstant, validDate } from '../../shared/time.ts';
+import { useWorkspaceValue } from './workspace-session';
 import { activeMemberships, membershipLabel } from '../../shared/staff-organization.ts';
 import {
   dutyChanges,
@@ -84,7 +85,11 @@ export function DutyPlanner({
   const active = useContext(ActivityContext),
     lock = useRef(false),
     saveId = useRef(crypto.randomUUID());
-  const [week, setWeek] = useState(() => addDays(dutyWeekKey(), 7)),
+  const [week, setWeek] = useWorkspaceValue(
+      'planWeek',
+      addDays(dutyWeekKey(), 7),
+      (value) => validDate(value) && dutyWeekKey(value) === value
+    ),
     [draft, setDraft] = useState<DutyShift[]>([]),
     [draftSource, setDraftSource] = useState<CampusRosterDto | null | undefined>(null),
     [dirty, setDirty] = useState(false),
@@ -683,13 +688,24 @@ export function DutyPlanner({
             下周
           </button>
         )}
-        <RefreshButton
-          data-track="staff.dutyplanner.refreshbutton.13"
-          key={`${campusId}:${week}`}
-          label="读取最新班表"
-          disabled={busy || mergeConflicts.length > 0}
-          onRefresh={() => reload()}
-        />
+        {!dirty && !failure && (
+          <RefreshTarget
+            data-track="staff.dutyplanner.refreshbutton.13"
+            key={`${campusId}:${week}`}
+            disabled={busy || mergeConflicts.length > 0}
+            onRefresh={() => reload()}
+          />
+        )}
+        {dirty && !failure && (
+          <button
+            type="button"
+            data-track="staff.dutyplanner.refreshbutton.13"
+            disabled={busy || mergeConflicts.length > 0}
+            onClick={() => void reload().catch(() => {})}
+          >
+            合并最新班表
+          </button>
+        )}
       </div>
       {failure && (
         <p role="alert" className="react-error">

@@ -12,7 +12,7 @@ test('single-campus staff can open warranty lookup on a narrow screen', async ({
   await expect(window.locator('.work-window-counts')).toHaveCount(0);
   await expect(window.getByText('还未签到', { exact: true })).toBeVisible();
   await expect(window.getByRole('button', { name: '扫码', exact: true })).toBeVisible();
-  await expect(window.getByRole('button', { name: '刷新工作台', exact: true })).toBeVisible();
+  await expect(window.getByRole('button', { name: /刷新/ })).toHaveCount(0);
   const providers = page.waitForResponse(response => response.url().endsWith('/api/warranty/providers'));
   await page.getByRole('button', { name: '查询保修', exact: true }).click();
   expect((await providers).status()).toBe(200);

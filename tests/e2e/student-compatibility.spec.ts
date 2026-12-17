@@ -40,6 +40,12 @@ test('reloading after a disconnected submission recovers the original appointmen
   await success.getByRole('button', { name: '我的预约', exact: true }).click();
   const appointment = page.getByRole('button', { name: /笔记本 · 联想/ });
   await expect(appointment).toHaveCount(1);
+  const updated = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/appointments/' + originalId && response.ok()
+  );
+  await page.getByRole('button', { name: '我的预约', exact: true }).click();
+  await updated;
+  await expect(appointment).toHaveCount(1);
   await appointment.click();
   await expect(page.getByText(originalId, { exact: true }).filter({ visible: true })).toHaveCount(
     1

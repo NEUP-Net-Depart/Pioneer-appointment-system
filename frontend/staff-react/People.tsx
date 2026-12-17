@@ -3,6 +3,7 @@ import { useContext, useState } from 'react';
 import { ActivityContext } from './field/ui';
 import { WorkspaceHeader } from './WorkspaceHeader';
 import { WorkspaceSections } from './WorkspaceSections';
+import { useWorkspaceValue } from './workspace-session';
 import { staffPermission } from '../../shared/staff-access.ts';
 import { Members } from './Members.tsx';
 import { Accounts, ActivationReview } from './Accounts.tsx';
@@ -19,8 +20,10 @@ export function People({ user }: { user: StaffProfileDto }) {
         : [{ id: 'accounts', label: '激活与账号' }]
       : [])
   ];
-  const [selected, setSelected] = useState(sections[0]?.id),
-    [visited, setVisited] = useState([sections[0]?.id]);
+  const [selected, setSelected] = useWorkspaceValue('people', sections[0]?.id || '', (value) =>
+      sections.some((section) => section.id === value)
+    ),
+    [visited, setVisited] = useState([selected]);
   const [reviewTarget, setReviewTarget] = useState('');
   const section = sections.some((item) => item.id === selected) ? selected : sections[0]?.id;
   function openSection(id: string) {

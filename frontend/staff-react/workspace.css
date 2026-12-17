@@ -578,15 +578,6 @@
 .member-detail-summary > .staff-identities {
   flex: 1 1 8rem;
 }
-.member-detail-summary .workspace-refresh-control {
-  min-width: 0;
-}
-.member-detail-summary .workspace-refresh-state {
-  position: static;
-}
-.member-detail-summary .workspace-refresh-state:empty {
-  display: none;
-}
 .member-detail-editor > .field-muted {
   margin-top: 0;
 }
@@ -855,8 +846,7 @@
   font-weight: 400;
 }
 @media (max-width: 700px) {
-  .field-modal.member-detail-dialog > header > button,
-  .member-detail-summary .workspace-refresh-control > button {
+  .field-modal.member-detail-dialog > header > button {
     min-height: 44px;
     padding: 0 8px;
     border-color: transparent;
@@ -864,8 +854,7 @@
     background: transparent;
     font-size: 13px;
   }
-  .field-modal.member-detail-dialog > header > button:not(:disabled):is(:hover, :active),
-  .member-detail-summary .workspace-refresh-control > button:not(:disabled):is(:hover, :active) {
+  .field-modal.member-detail-dialog > header > button:not(:disabled):is(:hover, :active) {
     background: var(--workspace-subtle, #f7f8fa);
   }
   .field-modal.member-detail-dialog .workspace-section-nav {
@@ -992,24 +981,16 @@
 }
 .activation-review-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 280px) auto minmax(max-content, 1fr);
+  grid-template-columns: minmax(0, 280px) minmax(max-content, 1fr);
   align-items: center;
   gap: 8px 12px;
   margin-block-end: 16px;
-}
-.activation-review-toolbar > .workspace-refresh-control {
-  min-width: 0;
 }
 #staff-react-root .activation-review-search {
   width: 100%;
   min-width: 0;
   height: 44px;
   padding-block: 0;
-}
-.activation-review-toolbar .workspace-refresh-state {
-  top: auto;
-  bottom: calc(100% + 2px);
-  inset-inline: 0 auto;
 }
 .activation-review-tabs {
   display: flex;
@@ -1173,11 +1154,8 @@ label.activation-review-identity {
     padding: 12px;
   }
   .activation-review-toolbar {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     margin-block-end: 12px;
-  }
-  .activation-review-toolbar .workspace-refresh-state {
-    inset-inline: auto 0;
   }
   .activation-review-tabs {
     grid-column: 1 / -1;
@@ -1427,9 +1405,6 @@ label.activation-review-identity {
   align-items: center;
   gap: 16px;
   padding-block: 20px 16px;
-}
-.members-panel-heading:has(.workspace-refresh-control) {
-  padding-bottom: 28px;
 }
 .field-app .members-list-actions {
   display: flex;

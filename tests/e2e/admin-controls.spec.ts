@@ -4,6 +4,19 @@ import { present } from '../helpers/present.ts';
 import { test, expect } from './support/fixtures.ts';
 import { chooseOption, loginStaff, staffPage, dutyPage } from './support/staff.ts';
 
+test('restored workspace only uses preferences for the signed-in account and permitted pages', async ({ page }) => {
+  await loginStaff(page, '20261003');
+  for (const [account, view] of [['root001', 'duties'], ['20261003', 'permissions']]) {
+    await page.evaluate(({ account, view }) => {
+      sessionStorage.setItem('pioneerAccount', account);
+      sessionStorage.setItem('staff-workspace', JSON.stringify({ account, page: view }));
+    }, { account, view });
+    await page.reload();
+    await expect(page.getByRole('main')).toHaveAttribute('data-route', 'workbench');
+    await expect(page.locator('.today-work-window')).toBeVisible();
+  }
+});
+
 test('filters retain focus and selection', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await loginStaff(page);
@@ -54,16 +67,17 @@ test('an old refresh cannot report success for a newly selected statistics scope
   const total = statistics.getByRole('article').filter({ hasText: '预约总数' }).locator('strong');
   await expect(total).toContainText('1');
   hold = true;
-  await statistics.getByRole('button', { name: '刷新统计', exact: true }).click();
+  await staffPage(page, '统计分析');
   try {
     await expect.poll(() => delayed).toBe(true);
+    await expect(statistics.locator('.workspace-refresh-progress')).toBeVisible();
     await statistics.getByRole('textbox', { name: '查看单日', exact: true }).fill('2026-10-12');
-    await expect(statistics.getByRole('button', { name: '刷新统计', exact: true })).toBeEnabled();
+    await expect(statistics.locator('.workspace-refresh-progress')).toHaveCount(0);
     await expect(total).toContainText('2');
   } finally {
     release();
   }
-  await expect(statistics.locator('.workspace-refresh-state')).toHaveText('');
+  await expect(statistics.locator('.workspace-refresh-progress')).toHaveCount(0);
 });
 
 test('searchable choices stay usable inside member dialogs and return focus', async ({ page }) => {
@@ -125,6 +139,10 @@ test('campus belongs to each duty task and the weekly export inherits the report
     .getByRole('group', { name: '报表校区', exact: true })
     .getByRole('button', { name: '浑南', exact: true })
     .click();
+  await page.reload();
+  await expect(reports).toBeVisible();
+  await expect(reports.getByRole('textbox', { name: '月份', exact: true })).toHaveValue('2026-10');
+  await expect(scope.getByRole('button', { name: '浑南', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await reports.getByRole('button', { name: '按周核算与导出', exact: true }).click();
   const weekly = page.getByRole('dialog', { name: '按周核算并导出考勤', exact: true });
   await expect(weekly.getByText('浑南', { exact: true })).toBeVisible();
@@ -160,12 +178,7 @@ test('configuration tasks retain their own campus when changing views', async ({
     'aria-pressed',
     'true'
   );
-  await expect(
-    configuration.getByRole('button', { name: '刷新当日容量', exact: true })
-  ).toBeVisible();
-  await expect(
-    configuration.getByRole('button', { name: '刷新每周模板', exact: true })
-  ).toHaveCount(0);
+  await expect(configuration.getByRole('button', { name: /刷新/ })).toHaveCount(0);
   await configuration.getByRole('button', { name: '每周模板', exact: true }).click();
   await expect(campus.getByRole('button', { name: '南湖校区', exact: true })).toHaveAttribute(
     'aria-pressed',

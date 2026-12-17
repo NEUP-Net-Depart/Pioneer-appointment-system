@@ -7,7 +7,7 @@ import { failureFrom } from '../../shared/api-types.ts';
 import { DatePicker } from './SelectionControls.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { addDays, dateKey, formatInstant } from '../../shared/time.ts';
 import { request } from './request.ts';
 import { ActivityContext, Modal, Notice } from './field/ui';
@@ -28,10 +28,12 @@ export function ServiceLocationEditor({ campus }: { campus: string }) {
   const key = `${campus}/${date}`;
   const locations = useQuery<ItemsResponse<LocationDto>>({
     queryKey: ['/api/service-locations', { dateFrom: date, dateTo: date }],
+    refetchInterval: false,
     enabled: active && !!date
   });
   const history = useQuery<LocationHistoryDto>({
     queryKey: ['/api/service-locations/history', { campus, date }],
+    refetchInterval: false,
     enabled: active && !!date
   });
   const data =
@@ -164,13 +166,12 @@ export function ServiceLocationEditor({ campus }: { campus: string }) {
         <div>
           <h2>维修地点</h2>
         </div>
-        <RefreshButton
+        <RefreshTarget
+          failed={locations.isError || history.isError}
           data-track="staff.servicelocationeditor.button.1"
           key={`${campus}:${date}`}
-          disabled={busy || !date}
+          disabled={busy || !date || !!draft}
           onRefresh={refresh}
-          label="刷新维修地点"
-          compactOnMobile
         />
       </div>
       <div className="capacity-location-dates">

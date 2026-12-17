@@ -5,6 +5,8 @@ import { Github } from 'lucide-react';
 import { Modal } from './field/ui';
 import { WorkspaceLauncher } from './WorkspaceLauncher';
 import { WorkspaceIcon } from './WorkspaceIcon';
+import { PullRefresh } from '../PullRefresh';
+import { RefreshContext, type RefreshTask } from './WorkspaceToolbar';
 import { groupWorkspaceEntries, mobileWorkspaceEntries } from './workspace-navigation.ts';
 import { pendingEditors } from './useUnsavedChanges.ts';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
@@ -81,10 +83,15 @@ export function StaffWorkspace({
   const [manualSaveMessage, setManualSaveMessage] = useState('');
   const [navigationSaveLabel, setNavigationSaveLabel] = useState('');
   const navigationLock = useRef(false);
+  const [tasks] = useState(() => new Set<RefreshTask>());
+  const refreshPage = () => Promise.all(Array.from(tasks, (task) => task()));
   function choose(id: string) {
     if (navigationLock.current || pending) return;
     setMore(null);
-    if (id === active) return;
+    if (id === active) {
+      void refreshPage();
+      return;
+    }
     const editors = pendingEditors({ includeHidden: id === '__logout__' || id === '__refresh__' });
     if (editors.length) {
       const manualEditor = editors.find((editor) => !editor.canSave);
@@ -262,7 +269,13 @@ export function StaffWorkspace({
         </div>
         {projectLink}
       </aside>
-      {children}
+      <PullRefresh
+        key={active}
+        scope="main.workspace-route:not([hidden])"
+        canRefresh={() => tasks.size > 0}
+        onRefresh={refreshPage}
+      />
+      <RefreshContext.Provider value={tasks}>{children}</RefreshContext.Provider>
       {opening && (
         <div className="workspace-navigation-status" role="status">
           正在打开{opening}…

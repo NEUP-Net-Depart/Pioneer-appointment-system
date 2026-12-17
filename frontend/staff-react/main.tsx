@@ -43,6 +43,7 @@ import './workspace-foundation.css';
 import './workspace-design.css';
 import './workspace-mobile.css';
 import { workspaceEntry } from './workspace-navigation.ts';
+import { useWorkspaceValue, WorkspaceAccount } from './workspace-session';
 
 const pageModules = {
   duties: DutyModule,
@@ -64,7 +65,17 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
     },
     []
   );
-  const [page, setPage] = useState('workbench');
+  const [page, setPage] = useWorkspaceValue(
+    'page',
+    'workbench',
+    (view) =>
+      ['staff', 'duties', 'members', 'permissions', 'stats', 'settings'].includes(view) &&
+      staffViewAllowed(user, view) &&
+      (view !== 'permissions' || !!user.navigation?.some((entry) => entry.id === 'roles')) &&
+      (view !== 'members' ||
+        !!user.navigation?.some((entry) => entry.id === 'members') ||
+        staffPermission(user, 'accounts.manage'))
+  );
   const [fieldSelection, setFieldSelection] = useState({
     resource: '/api/field/home',
     campusId: ''
@@ -91,9 +102,13 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
       ),
     []
   );
-  const [workScene, setWorkScene] = useState<string | null>(null);
-  const [visited, setVisited] = useState(['workbench', 'duties']);
-  const [settingsSection, setSettingsSection] = useState('security');
+  const [workScene, setWorkScene] = useWorkspaceValue('scene', '', (value) => value === 'mine');
+  const [visited, setVisited] = useState(() => [...new Set(['workbench', 'duties', page])]);
+  const [settingsSection, setSettingsSection] = useWorkspaceValue(
+    'settings',
+    'security',
+    (value) => value === 'capacity' && staffViewAllowed(user, value)
+  );
   useEffect(() => {
     trackPage(
       'staff.' +
@@ -405,7 +420,9 @@ function WorkspaceSession(props: WorkspaceProps) {
           }}
         />
       ) : (
-        <Workspace {...props} />
+        <WorkspaceAccount.Provider value={props.user.account}>
+          <Workspace {...props} />
+        </WorkspaceAccount.Provider>
       )}
     </QueryClientProvider>
   );
