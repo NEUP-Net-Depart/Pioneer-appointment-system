@@ -1,6 +1,10 @@
 import { useEffect, useRef } from 'react';
 import './pull-refresh.css';
 
+export function hasOpenDialog() {
+  return !!document.querySelector('dialog[open], [aria-modal=true]');
+}
+
 export function PullRefresh({
   scope,
   onRefresh,
@@ -49,7 +53,7 @@ export function PullRefresh({
         target.closest(
           'input,textarea,select,button,a,canvas,[contenteditable=true],[draggable=true],[role=dialog],[role=listbox],[role=slider]'
         ) ||
-        document.querySelector('[aria-modal=true]') ||
+        hasOpenDialog() ||
         window.getSelection()?.isCollapsed === false ||
         (window.visualViewport?.scale ?? 1) > 1
       )
@@ -84,11 +88,7 @@ export function PullRefresh({
     };
     const end = async () => {
       if (!start) return;
-      if (
-        distance < threshold ||
-        action.current.canRefresh?.() === false ||
-        document.querySelector('[aria-modal=true]')
-      )
+      if (distance < threshold || action.current.canRefresh?.() === false || hasOpenDialog())
         return reset();
       pending = true;
       start = undefined;

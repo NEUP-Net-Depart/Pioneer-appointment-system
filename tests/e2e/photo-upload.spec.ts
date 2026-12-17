@@ -19,6 +19,7 @@ async function orderWithPhotos(page: import('@playwright/test').Page, { received
   await staffPage(page, '今日工作');
   await page.getByRole('button').filter({ hasText: order.id }).first().click();
   const dialog = page.getByRole('dialog', { name: '维修工单', exact: true });
+  await expect(dialog).toBeVisible();
   for (const side of selectPhotos ? ['正面', '背面'] : []) {
     const input = dialog.getByLabel(`设备${side}照片`, { exact: true });
     // setInputFiles can target disabled inputs while saved photos are being checked.

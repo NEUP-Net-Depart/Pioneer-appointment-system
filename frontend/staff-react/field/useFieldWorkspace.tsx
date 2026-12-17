@@ -1,4 +1,5 @@
 import { recentlyActive } from '../../../shared/telemetry-client.ts';
+import { hasOpenDialog } from '../../PullRefresh';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -76,7 +77,10 @@ export function useFieldWorkspace({
   async function refresh() {
     if (scene === 'today' && result.isSuccess) {
       const age = Math.max(0, Date.now() - result.dataUpdatedAt);
-      if (age < 500) await new Promise((resolve) => setTimeout(resolve, 500 - age));
+      if (age < 500) {
+        await new Promise((resolve) => setTimeout(resolve, 500 - age));
+        if (hasOpenDialog() || document.hidden) return;
+      }
     }
     return Promise.all(
       (scene === 'mine'
