@@ -6,6 +6,7 @@ import { isAwaitingArrival, statusText, studentStatusClass, timeLabel } from './
 import { AppointmentDetail } from './AppointmentDetail';
 import type { Appointment } from './types';
 import type { Lookup } from './use-lookup';
+import { PullRefresh } from '../PullRefresh';
 
 function RecordCard({ item, detail }: { item: Appointment; detail: (id: string) => void }) {
   const awaiting = isAwaitingArrival(item);
@@ -95,23 +96,14 @@ export function LookupView({
   }, [active, detailId, activation]);
   return (
     <section className={'view' + (active ? ' is-active' : '')} id="lookup-view" data-view="lookup">
+      {active && !empty && (
+        <PullRefresh scope="#lookup-view" onRefresh={() => lookup.refresh({ force: true })} />
+      )}
       <section id="lookup-list" hidden={detailId !== null}>
         <div className="student-heading title-row">
           <h1 ref={listHeading} tabIndex={-1}>
             我的预约
           </h1>
-          <div className="lookup-actions">
-            <button
-              data-track="student.index.button.46"
-              className="text-btn"
-              id="refresh-my-appointments"
-              type="button"
-              hidden={empty}
-              onClick={() => void lookup.refresh({ force: true })}
-            >
-              刷新
-            </button>
-          </div>
         </div>
         <p id="lookup-notice" className="notice" role="status" hidden={!notice}>
           {notice}

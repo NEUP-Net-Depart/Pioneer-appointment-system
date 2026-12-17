@@ -578,15 +578,6 @@
 .member-detail-summary > .staff-identities {
   flex: 1 1 8rem;
 }
-.member-detail-summary .workspace-refresh-control {
-  min-width: 0;
-}
-.member-detail-summary .workspace-refresh-state {
-  position: static;
-}
-.member-detail-summary .workspace-refresh-state:empty {
-  display: none;
-}
 .member-detail-editor > .field-muted {
   margin-top: 0;
 }
@@ -855,8 +846,7 @@
   font-weight: 400;
 }
 @media (max-width: 700px) {
-  .field-modal.member-detail-dialog > header > button,
-  .member-detail-summary .workspace-refresh-control > button {
+  .field-modal.member-detail-dialog > header > button {
     min-height: 44px;
     padding: 0 8px;
     border-color: transparent;
@@ -864,8 +854,7 @@
     background: transparent;
     font-size: 13px;
   }
-  .field-modal.member-detail-dialog > header > button:not(:disabled):is(:hover, :active),
-  .member-detail-summary .workspace-refresh-control > button:not(:disabled):is(:hover, :active) {
+  .field-modal.member-detail-dialog > header > button:not(:disabled):is(:hover, :active) {
     background: var(--workspace-subtle, #f7f8fa);
   }
   .field-modal.member-detail-dialog .workspace-section-nav {
@@ -992,24 +981,20 @@
 }
 .activation-review-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 280px) auto minmax(max-content, 1fr);
+  grid-template-columns: minmax(0, 280px) minmax(max-content, 1fr);
   align-items: center;
   gap: 8px 12px;
   margin-block-end: 16px;
 }
-.activation-review-toolbar > .workspace-refresh-control {
-  min-width: 0;
+.activation-review-toolbar > .workspace-retry {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
 #staff-react-root .activation-review-search {
   width: 100%;
   min-width: 0;
   height: 44px;
   padding-block: 0;
-}
-.activation-review-toolbar .workspace-refresh-state {
-  top: auto;
-  bottom: calc(100% + 2px);
-  inset-inline: 0 auto;
 }
 .activation-review-tabs {
   display: flex;
@@ -1173,15 +1158,15 @@ label.activation-review-identity {
     padding: 12px;
   }
   .activation-review-toolbar {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     margin-block-end: 12px;
-  }
-  .activation-review-toolbar .workspace-refresh-state {
-    inset-inline: auto 0;
   }
   .activation-review-tabs {
     grid-column: 1 / -1;
     justify-self: stretch;
+  }
+  .activation-review-toolbar:has(.activation-review-tabs) > .workspace-retry {
+    grid-row: 3;
   }
   #staff-react-root .activation-review-tabs > button {
     flex: 1;
@@ -1195,6 +1180,9 @@ label.activation-review-identity {
       'details details';
     gap: 6px 8px;
     padding: 12px;
+  }
+  .activation-review-details .activation-review-meta {
+    text-wrap: balance;
   }
   .activation-review-identity,
   .activation-review-actions {
@@ -1428,9 +1416,6 @@ label.activation-review-identity {
   gap: 16px;
   padding-block: 20px 16px;
 }
-.members-panel-heading:has(.workspace-refresh-control) {
-  padding-bottom: 28px;
-}
 .field-app .members-list-actions {
   display: flex;
   align-items: center;
@@ -1471,6 +1456,7 @@ label.activation-review-identity {
 @container (max-width: 640px) {
   .members-panel-heading {
     grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
     padding-block: 16px;
   }
   .members-filter-grid {
@@ -1482,10 +1468,17 @@ label.activation-review-identity {
   }
   .field-app .members-list-actions {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 74px), 1fr));
   }
-  .members-list-actions > .workspace-more-actions {
-    width: 100%;
+  .field-app .members-list-actions > button {
+    min-width: 0;
+    padding-inline: 2px;
+    font-size: 14px;
+    height: auto;
+    white-space: normal;
+  }
+  .members-list-actions > .workspace-retry {
+    grid-column: 1 / -1;
   }
 }
 .members-workspace .members-results {
@@ -1498,7 +1491,7 @@ label.activation-review-identity {
 }
 .members-results .react-row {
   min-height: 76px;
-  grid-template-columns: minmax(150px, 1.5fr) 0.7fr 0.7fr 1fr minmax(150px, 1fr);
+  grid-template-columns: minmax(145px, 1.5fr) 0.7fr minmax(68px, 0.7fr) 1fr 100px;
 }
 .members-results .react-row-head {
   min-height: 48px;
@@ -1531,6 +1524,7 @@ label.activation-review-identity {
   display: block;
   margin-top: 4px;
 }
+.members-results .react-row-head > span:last-child,
 .members-results .members-row-action {
   text-align: right;
 }
@@ -1624,6 +1618,15 @@ label.activation-review-identity {
   .members-result-count {
     padding-bottom: 0;
   }
+}
+@container (min-width: 465px) and (max-width: 640px) {
+  .field-app .members-results .react-row {
+    grid-template-columns: minmax(100px, 1.3fr) 44px 64px minmax(78px, 1fr) 94px;
+    gap: 10px;
+    padding-inline: 0;
+  }
+}
+@container (width < 465px) {
   .field-app .members-results .react-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
@@ -1646,6 +1649,7 @@ label.activation-review-identity {
     font-size: 12px;
     margin-bottom: 4px;
   }
+  .members-results [data-label='部门 / 学院'],
   .members-results .members-row-action {
     grid-column: 1 / -1;
   }

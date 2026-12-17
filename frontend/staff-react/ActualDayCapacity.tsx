@@ -6,7 +6,7 @@ interface ActualCapacityDto {
   staffing: Record<string, number> | null;
 }
 import { DatePicker } from './SelectionControls.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { HelpHint } from './HelpHint';
 import { DataValue } from './DataValue';
 import { TIME_SLOTS } from '../../shared/constants.ts';
@@ -32,13 +32,12 @@ export function ActualDayCapacity({ campus, onNavigate }: CampusEditorProps) {
         <div>
           <h2>日期实际容量</h2>
         </div>
-        <RefreshButton
+        <RefreshTarget
+          failed={result.isError}
           data-track="staff.actualdaycapacity.button.1"
           key={`${campus}:${date}`}
           disabled={!date}
-          onRefresh={() => result.refetch({ throwOnError: true })}
-          label="刷新当日容量"
-          compactOnMobile
+          onRefresh={() => result.refetch({ throwOnError: true, cancelRefetch: false })}
         />
       </div>
       <div className="capacity-actual-date">

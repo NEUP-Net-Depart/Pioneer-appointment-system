@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiJson, clearSession, useStaffSession } from '../../shared/api.ts';
 import { showToast } from '../../shared/utils.ts';
+import { clearWorkspace } from './workspace-session';
 import { identifyTelemetry, resetTelemetry } from '../../shared/telemetry-client.ts';
 
 useStaffSession();
@@ -23,6 +24,7 @@ export function useStaffIdentity() {
     attempt.current?.abort();
     client.clear();
     clearSession();
+    clearWorkspace();
     resetTelemetry();
     sessionStorage.removeItem('field-campus');
     setToken(null);

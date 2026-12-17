@@ -1,6 +1,6 @@
 import { Check, QrCode, ArrowUpRight, ScanLine } from 'lucide-react';
 import { StaffIdentity } from '../StaffIdentity';
-import { RefreshButton } from '../WorkspaceToolbar.tsx';
+import { RefreshTarget } from '../WorkspaceToolbar.tsx';
 import { DataValue } from '../DataValue';
 import { useWorkStaffing } from '../WorkStaffing.tsx';
 import { campusAttendance } from './attendance-state';
@@ -14,6 +14,7 @@ export function TodayWorkWindow({
   onScan,
   onCheckIn,
   onShowCode,
+  failed,
   onRefresh,
   onPeople
 }: {
@@ -23,6 +24,7 @@ export function TodayWorkWindow({
   onScan: () => void;
   onCheckIn: () => void;
   onShowCode: () => void;
+  failed: boolean;
   onRefresh: () => Promise<unknown>;
   onPeople: (kind: string) => void;
 }) {
@@ -113,11 +115,11 @@ export function TodayWorkWindow({
               {signed ? '展示签到码' : '到岗签到'}
             </button>
           )}
-          <RefreshButton
+          <RefreshTarget
+            key={data.campusId}
+            failed={failed || staffing.isError}
             data-track="staff.field.todayworkwindow.refresh"
-            label="刷新工作台"
-            compactOnMobile
-            disabled={busy}
+            disabled={busy && !failed}
             onRefresh={onRefresh}
           />
         </div>

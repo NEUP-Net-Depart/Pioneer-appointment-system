@@ -1,6 +1,6 @@
 import { runWorkflow } from '../fixtures/workflow-seed.ts';
 import { test, expect } from './support/fixtures.ts';
-import { dutyPage, loginStaff } from './support/staff.ts';
+import { dutyPage, loginStaff, staffPage } from './support/staff.ts';
 
 const people = [
   { memberId: 'member-20261002', name: '陈宇', status: 'arrived', workStatus: 'idle' },
@@ -50,7 +50,7 @@ test('staff can see duty status while both workloads load and refresh together',
   await expect(second.locator('dd').first()).toHaveText('9');
   expect(requests).toBe(1);
   monthly = 10;
-  await panel.getByRole('button', { name: '刷新值班', exact: true }).click();
+  await staffPage(page, /^(我的)?值班$/);
   await expect(counts.locator('dd').first()).toHaveText('10');
   await expect(second.locator('dd').first()).toHaveText('10');
   expect(requests).toBe(2);
@@ -101,7 +101,7 @@ test('workload failure is not shown as zero and refresh can recover', async ({ p
 
         run: async () => {
           failed = false;
-          await panel.getByRole('button', { name: '刷新值班', exact: true }).click();
+          await staffPage(page, /^(我的)?值班$/);
           await expect(counts.locator('dd').first()).toHaveText('0');
         }
       }

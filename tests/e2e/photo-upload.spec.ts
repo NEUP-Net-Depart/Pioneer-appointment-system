@@ -16,9 +16,10 @@ async function orderWithPhotos(page: import('@playwright/test').Page, { received
   if (received) await staffApi(page, `/api/appointments/${order.id}/receive`, {
     revision: 0, requestId: crypto.randomUUID(), photosCaptured: true, uploadTimedOut: true
   });
-  await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
+  await staffPage(page, '今日工作');
   await page.getByRole('button').filter({ hasText: order.id }).first().click();
   const dialog = page.getByRole('dialog', { name: '维修工单', exact: true });
+  await expect(dialog).toBeVisible();
   for (const side of selectPhotos ? ['正面', '背面'] : []) {
     const input = dialog.getByLabel(`设备${side}照片`, { exact: true });
     // setInputFiles can target disabled inputs while saved photos are being checked.
@@ -68,7 +69,7 @@ test('a stale repair dialog follows reception and only retries after a photo sup
   const path = `/api/appointments/${order.id}`;
   await staffApi(office, `${path}/receive`, { revision: 0, requestId: crypto.randomUUID(), photosCaptured: true, uploadTimedOut: true });
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
-  await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
+  await staffPage(page, '今日工作');
   await page.locator('.today-order').filter({ hasText: order.id }).first().click();
   const start = dialog.getByRole('button', { name: '开始维修', exact: true });
   await expect(start).toBeEnabled();
@@ -340,7 +341,7 @@ test('booking, onsite registration and repair correction share device questions'
   await expect(registration.getByRole('combobox', { name: 'Dell G15 / G16 系列', exact: true })).toHaveCount(0);
   await registration.getByRole('button', { name: '关闭', exact: true }).click();
   const order = await onsiteOrder(page, { brand: 'Dell', liquidMetal: '是', dellG15: '是' });
-  await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
+  await staffPage(page, '今日工作');
   await page.getByRole('button').filter({ hasText: order.id }).first().click();
   const dialog = page.getByRole('dialog', { name: '维修工单', exact: true });
   await dialog.getByRole('button', { name: '修改工单信息', exact: true }).click();
@@ -431,7 +432,7 @@ test('repair tools protect drafts when cancelling, switching and closing', async
   await loginStaff(page);
   await staffPage(page, '今日工作');
   const order = await onsiteOrder(page);
-  await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
+  await staffPage(page, '今日工作');
   await page.getByRole('button').filter({ hasText: order.id }).first().click();
   const dialog = page.getByRole('dialog', { name: '维修工单', exact: true });
   const modify = dialog.getByRole('button', { name: '修改工单信息', exact: true });

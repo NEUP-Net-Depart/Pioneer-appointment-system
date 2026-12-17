@@ -163,9 +163,6 @@
   margin-left: auto;
   min-width: 0;
 }
-.duty-toolbar > .workspace-refresh-control {
-  margin-left: auto;
-}
 .duty-toolbar > .workspace-campus-scope {
   align-self: end;
 }

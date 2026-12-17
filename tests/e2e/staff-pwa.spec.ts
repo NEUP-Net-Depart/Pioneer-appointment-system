@@ -1,9 +1,47 @@
 import { present } from '../helpers/present.ts';
 import { devices } from '@playwright/test';
 import { test, expect } from './support/fixtures.ts';
-import { loginStaff } from './support/staff.ts';
+import { loginStaff, staffPage } from './support/staff.ts';
 
 const installLabel = '安装到桌面';
+
+test.describe('mobile refresh', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
+
+  test('pull refresh only requests the current board once or uses navigation on unsupported browsers', async ({ page }) => {
+    await loginStaff(page);
+    await expect(page.locator('.today-work-window')).toBeVisible();
+    const supported = await page.evaluate(() => navigator.maxTouchPoints > 0 && CSS.supports('overscroll-behavior-y', 'contain'));
+    await expect(page.locator('html.pull-enabled')).toHaveCount(supported ? 1 : 0);
+    const requests: string[] = [];
+    page.on('request', request => {
+      if (request.url().includes('/api/field/board')) requests.push(request.url());
+    });
+    const updated = page.waitForResponse(response => response.url().includes('/api/field/board'));
+    if (supported) {
+      const handled = await page.getByRole('main').evaluate(main => {
+        function drag(horizontal: number, vertical: number) {
+          function dispatch(type: string, clientX: number, clientY: number) {
+            const event = new Event(type, { bubbles: true, cancelable: true });
+            Object.defineProperty(event, 'touches', { value: [{ identifier: 1, clientX, clientY }] });
+            return !main.dispatchEvent(event);
+          }
+          dispatch('touchstart', 0, 0);
+          const pulled = dispatch('touchmove', horizontal, vertical);
+          dispatch('touchend', horizontal, vertical);
+          return pulled;
+        }
+        return [drag(120, 80), drag(0, 20), drag(0, 100), drag(0, 100)];
+      });
+      expect(handled).toEqual([false, true, true, false]);
+    } else {
+      await staffPage(page, '今日工作');
+    }
+    await updated;
+    await expect(page.locator('.pull-refresh[data-busy]')).toHaveCount(0);
+    expect(requests).toHaveLength(1);
+  });
+});
 
 async function openMore(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: '更多', exact: true }).click();

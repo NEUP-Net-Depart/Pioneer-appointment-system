@@ -23,7 +23,7 @@ import { ScopeFields, ConditionFields } from './ScopeFields.tsx';
 import { setGrantEnabled, withGrantValidity } from './authorization-drafts.ts';
 import { WorkspaceSections } from './WorkspaceSections';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 
 const permissionGroups = [
   { id: 'all', label: '全部功能' },
@@ -163,16 +163,18 @@ export function Permissions() {
         title="系统权限"
         description="接待、维修、排班和值班考勤按任职部门、职位及授权校区自动确定，无需在此配置。"
       >
-        <RefreshButton
+        <RefreshTarget
+          failed={[definitions, rolesQuery, campusesQuery, departmentsQuery].some(
+            (query) => query.isError
+          )}
           data-track="staff.permissions.refreshbutton.12"
           disabled={busy || !!dirty}
-          label="刷新角色权限"
           onRefresh={async () => {
             const latest = await Promise.all([
-              definitions.refetch({ throwOnError: true }),
-              rolesQuery.refetch({ throwOnError: true }),
-              campusesQuery.refetch({ throwOnError: true }),
-              departmentsQuery.refetch({ throwOnError: true })
+              definitions.refetch({ throwOnError: true, cancelRefetch: false }),
+              rolesQuery.refetch({ throwOnError: true, cancelRefetch: false }),
+              campusesQuery.refetch({ throwOnError: true, cancelRefetch: false }),
+              departmentsQuery.refetch({ throwOnError: true, cancelRefetch: false })
             ]);
             const fresh = latest[1].data?.items.find((role) => role.id === selected?.id);
             if (fresh) {

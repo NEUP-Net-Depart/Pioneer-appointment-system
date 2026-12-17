@@ -2,7 +2,7 @@ import type { InfiniteData, Query } from '@tanstack/react-query';
 import type { PageResponse } from '../../shared/api-types.ts';
 import type { MemberDto, StaffRole, StaffProfileDto } from '../../shared/staff-types.ts';
 import { Select } from './SelectionControls.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { DataValue } from './DataValue';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,7 +11,6 @@ import { MemberEditor } from './MemberEditor.tsx';
 import { staffPermission } from '../../shared/staff-access.ts';
 import { MemberImport } from './MemberImport.tsx';
 import { EducationImport } from './EducationImport.tsx';
-import { WorkspaceMoreActions } from './WorkspaceMoreActions';
 import { StaffIdentity } from './StaffIdentity';
 import { MemberCreate } from './MemberCreate.tsx';
 import { preferredCampus } from './campus-preference.ts';
@@ -67,6 +66,7 @@ export function Members({
     enabled: active,
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor || undefined,
+    refetchOnWindowFocus: (query) => (query.state.data?.pages.length ?? 0) <= 1,
     staleTime: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? 120000 : 30000),
     refetchInterval: false
   });
@@ -178,21 +178,19 @@ export function Members({
                 <button data-track="staff.members.button.5" onClick={() => setImporting(true)}>
                   批量导入
                 </button>
-                <WorkspaceMoreActions>
-                  <button
-                    data-track="staff.members.button.6"
-                    onClick={() => setEducationImporting(true)}
-                  >
-                    批量补学院
-                  </button>
-                </WorkspaceMoreActions>
+                <button
+                  data-track="staff.members.button.6"
+                  onClick={() => setEducationImporting(true)}
+                >
+                  批量补学院
+                </button>
               </>
             )}
-            <RefreshButton
+            <RefreshTarget
+              failed={list.isError}
               data-track="staff.members.button.7"
               key={JSON.stringify([search, campus, status])}
-              onRefresh={() => list.refetch({ throwOnError: true })}
-              label="刷新人员"
+              onRefresh={() => list.refetch({ throwOnError: true, cancelRefetch: false })}
             />
           </div>
         </div>

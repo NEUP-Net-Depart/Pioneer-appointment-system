@@ -33,7 +33,7 @@ type AppointmentPage = PageResponse<Appointment> & {
 
 import { track } from '../../shared/telemetry-client.ts';
 import { DatePicker } from './SelectionControls.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { DataValue } from './DataValue';
 import { recordServiceDate } from '../../shared/record-filters.ts';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -43,7 +43,6 @@ import { addDays, dateKey, serviceDay, calendarWeekRange as weekRange } from '..
 import { ActivityContext, Notice, Status } from './field/ui';
 import { Repair } from './field/Repair';
 import { WorkspaceHeader } from './WorkspaceHeader';
-import { WorkspaceMoreActions } from './WorkspaceMoreActions';
 import { staffPermission } from '../../shared/staff-access.ts';
 import { preferredCampus } from './campus-preference.ts';
 import './records-workspace.css';
@@ -69,6 +68,7 @@ export function Records({ user }: { user: StaffProfileDto }) {
   const today = dateKey(),
     week = weekRange(today);
   const [defaultDate, setDefaultDate] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const defaultCampus = preferredCampus(user) || 'all';
   const [filters, setFilters] = useState(() => ({ ...cleanFilters, campus: defaultCampus })),
     [search, setSearch] = useState(''),
@@ -111,8 +111,14 @@ export function Records({ user }: { user: StaffProfileDto }) {
     enabled: active && defaultDate !== null,
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor || undefined,
+    refetchOnWindowFocus: (query) => (query.state.data?.pages.length ?? 0) <= 1,
     staleTime: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? 120000 : 30000),
-    refetchInterval: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? 120000 : 30000)
+    refetchInterval: (query) =>
+      (query.state.data?.pages.length ?? 0) > 1 ||
+      (filters.date && filters.date < today) ||
+      (filters.dateTo && filters.dateTo < today)
+        ? false
+        : 30000
   });
   const items = [
     ...new Map(
@@ -126,7 +132,8 @@ export function Records({ user }: { user: StaffProfileDto }) {
   });
   const countsResult = useQuery<Pick<AppointmentPage, 'counts' | 'filteredCounts'>>({
     queryKey: ['/api/appointments/counts', Object.fromEntries(countsQuery)],
-    enabled: active && defaultDate !== null && !!list.data && menu === 'status'
+    enabled: active && defaultDate !== null && !!list.data && menu === 'status',
+    refetchInterval: false
   });
   const overview = useQuery<AppointmentOverviewDto>({
     queryKey: ['/api/appointments/overview'],
@@ -169,7 +176,10 @@ export function Records({ user }: { user: StaffProfileDto }) {
   const refresh = (throwOnError = false) =>
     Promise.all(
       ['/api/appointments', '/api/appointments/counts', '/api/appointments/overview'].map((path) =>
-        client.invalidateQueries({ queryKey: [path] }, { throwOnError })
+        client.refetchQueries(
+          { queryKey: [path], type: 'active' },
+          { throwOnError, cancelRefetch: false }
+        )
       )
     );
   const update = (patch: Partial<typeof cleanFilters>) =>
@@ -203,6 +213,9 @@ export function Records({ user }: { user: StaffProfileDto }) {
     });
   }
   async function exportRecords() {
+    if (exporting) return;
+    setExporting(true);
+    setMessage('');
     try {
       const response = await apiFetch('/api/export/appointments.csv');
       if (!response.ok) throw new Error((await response.json()).error || '导出失败');
@@ -217,6 +230,8 @@ export function Records({ user }: { user: StaffProfileDto }) {
     } catch (failureValue) {
       const failure = failureFrom(failureValue);
       setMessage(failure.message);
+    } finally {
+      setExporting(false);
     }
   }
   const data = list.data ? { ...list.data.pages.at(-1), ...list.data.pages[0], items } : undefined,
@@ -285,18 +300,16 @@ export function Records({ user }: { user: StaffProfileDto }) {
   return (
     <section className="records-workspace">
       <WorkspaceHeader group="现场工作" title="预约记录">
-        <RefreshButton
+        <RefreshTarget
+          failed={overview.isError || (menu === 'status' && countsResult.isError)}
           data-track="staff.records.button.2"
           key={JSON.stringify([filters, sorts])}
           onRefresh={() => refresh(true)}
-          label="刷新记录"
         />
         {staffPermission(user, 'statistics.read') && (
-          <WorkspaceMoreActions>
-            <button data-track="staff.records.button.3" onClick={exportRecords}>
-              导出全部可见记录
-            </button>
-          </WorkspaceMoreActions>
+          <button data-track="staff.records.button.3" disabled={exporting} onClick={exportRecords}>
+            {exporting ? '正在导出…' : '导出全部可见记录'}
+          </button>
         )}
       </WorkspaceHeader>
       <Notice>{message}</Notice>

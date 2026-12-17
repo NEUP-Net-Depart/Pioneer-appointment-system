@@ -141,7 +141,6 @@ fieldset.field { padding: 0; border: 0; }
 @media(max-width:759px) { .success-layout { grid-template-columns: minmax(0,1fr); } .success-qr-panel { order: -1; } }
 #lookup-list .student-heading { margin-bottom: 8px; }
 #lookup-list .student-heading h1 { margin: 0; }
-.lookup-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .record-group { margin: 16px 0; }
 .record-group h2 { font-size: 17px; }
 .student-record { display: grid; width: 100%; gap: 5px; text-align: left; background: white; border: 1px solid var(--line); border-radius: var(--student-surface-radius); padding: 16px 20px; margin: 10px 0; }
@@ -270,7 +269,7 @@ fieldset.field { padding: 0; border: 0; }
 .photo-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; min-width: 0; }
 .photo-card img { width: 100%; height: 140px; object-fit: cover; border-radius: 6px; }
 .photo-card p { font-size: 12px; margin: 8px 0; overflow-wrap: anywhere; }
-.photo-card button, #refresh-my-appointments { min-width: 44px; min-height: 44px; }
+.photo-card button { min-width: 44px; min-height: 44px; }
 .photo-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .photo-card progress { width: 100%; }
 .photo-preview-button { display: block; padding: 0; border: 0; width: 100%; background: transparent; }
