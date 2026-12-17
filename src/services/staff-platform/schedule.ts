@@ -54,6 +54,8 @@ import {
   dutyAvailabilityLabel,
   dutyAvailabilityLabels,
   hasDutyAvailability,
+  dutySelfChange,
+  dutyWeekLoads,
   dutyPlanningReview
 } from '../../../shared/duty.ts';
 import { suggestDuties } from '../../modules/rosters/suggestions.ts';
@@ -347,6 +349,9 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
       repository.availabilityRows(ids, weekStart),
       repository.serviceDays(weekStart, addDays(weekStart, 6))
     ]);
+    const selfChanges = await repository.acceptedDutyChanges(
+      rosters.flatMap((roster) => roster.assignments)
+    );
     if (snapshot !== (await repository.scheduleSnapshot(campus, weekStart)))
       fail(409, '人员或班表已变化，请刷新');
     const pausedDates = new Set(
@@ -366,6 +371,7 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
       weekStart,
       campusId: campus,
       rosters,
+      selfChanges,
       availability,
       people: people.map((person) => {
         const fact = factsByMember.get(person.memberId);
@@ -394,6 +400,7 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
       weekStart: data.weekStart,
       campusId: data.campusId,
       rosters: data.rosters,
+      selfChanges: data.selfChanges,
       paused: data.paused,
       people: data.people.map(
         ({
@@ -437,7 +444,8 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
     people: readonly SchedulePerson[],
     paused: readonly string[]
   ): ScheduleItem[] {
-    if (!Array.isArray(values) || values.length > 300) fail(400, '班次格式不正确或过多');
+    if (!Array.isArray(values) || values.length > 300 || !values.every(isObject))
+      fail(400, '班次格式不正确或过多');
     const originals = new Map(before.assignments.map((row) => [row.id, row]));
     const preserved = before.assignments.filter((row) => paused.includes(row.businessDate));
     const items = (values as DraftAssignment[]).flatMap((row): ScheduleItem | ScheduleItem[] => {
@@ -505,7 +513,24 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
     const data = await campusWeekData(actor, input);
     if (input.sourceVersion && input.sourceVersion !== (await tokenDigest(data.snapshot)))
       fail(409, '空闲、人员或班表已变化，请刷新后重新核对');
-    if (!Array.isArray(input.assignments || [])) fail(400, '保留班次格式不正确');
+    const submitted = input.assignments;
+    if (submitted !== undefined) {
+      if (
+        !Array.isArray(submitted) ||
+        submitted.length > 600 ||
+        submitted.some(
+          (row) =>
+            !isObject(row) ||
+            typeof row.memberId !== 'string' ||
+            (row.id !== undefined && typeof row.id !== 'string') ||
+            (row.dutyType !== 'repair' && row.dutyType !== 'office') ||
+            !validDate(row.businessDate)
+        )
+      )
+        fail(400, '保留班次格式不正确');
+      const ids = submitted.flatMap((row) => (row.id ? [row.id] : []));
+      if (new Set(ids).size !== ids.length) fail(400, '不能重复提交同一班次');
+    }
     const excluded = input.excluded ?? [];
     if (
       !Array.isArray(excluded) ||
@@ -520,17 +545,42 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
       )
     )
       fail(400, '排除班次格式不正确');
+    const published = data.rosters.flatMap((row) => row.assignments);
+    const assignments = [...((submitted as DraftAssignment[] | undefined) ?? published)];
+    for (const shift of published) {
+      if (data.paused.includes(shift.businessDate) || !dutySelfChange(shift, data.selfChanges))
+        continue;
+      const explicitlyRemoved = (excluded as DutyAssignmentSummary[]).some(
+        (item) =>
+          item.memberId === shift.memberId &&
+          item.businessDate === shift.businessDate &&
+          item.dutyType === shift.dutyType
+      );
+      if (explicitlyRemoved) continue;
+      const existing = assignments.findIndex(
+        (item) =>
+          item.memberId === shift.memberId &&
+          item.businessDate === shift.businessDate &&
+          item.dutyType === shift.dutyType &&
+          (item.startAt || DUTY_START) === shift.startAt &&
+          (item.endAt || DUTY_END) === shift.endAt
+      );
+      if (assignments.some((item, index) => item.id === shift.id && index !== existing))
+        fail(409, '成员自行调班已生效，请刷新后核对调整');
+      if (existing < 0) assignments.push(shift);
+      else assignments[existing] = shift;
+    }
     const kept = data.rosters.flatMap((before) => {
-      const assignments = input.assignments as DraftAssignment[] | undefined;
-      const values = (assignments || data.rosters.flatMap((row) => row.assignments)).filter(
+      const values = assignments.filter(
         (row) =>
           row.dutyType === before.dutyType &&
           !data.paused.includes(row.businessDate) &&
-          canAssignDuty(
-            data.people.find((person) => person.memberId === row.memberId)?.memberships || [],
-            row.businessDate,
-            before.dutyType
-          )
+          (data.selfChanges.some((change) => change.assignmentId === row.id) ||
+            canAssignDuty(
+              data.people.find((person) => person.memberId === row.memberId)?.memberships || [],
+              row.businessDate,
+              before.dutyType
+            ))
       );
       const normalized = normalizeWeek(before, values, data.people, data.paused);
       return normalized.map((row, i) => ({
@@ -566,6 +616,7 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
     if (
       !Array.isArray(input.rosters) ||
       input.rosters.length !== 2 ||
+      !input.rosters.every(isObject) ||
       new Set((input.rosters as { dutyType: unknown }[]).map((row) => row.dutyType)).size !== 2
     )
       fail(400, '请同时提交维修和办公班表');
@@ -577,8 +628,24 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
       return { before, items: normalizeWeek(before, value.assignments, data.people, data.paused) };
     });
     const assignments = weeks.flatMap((row) => row.items);
+    const retainedIds = new Set(assignments.map((row) => row.id));
+    const replaced = data.selfChanges.filter((change) => !retainedIds.has(change.assignmentId));
+    const hasSuggestions = weeks.some(({ before, items }) =>
+      items.some(
+        (item) => item.source === 'auto' && !before.assignments.some((row) => row.id === item.id)
+      )
+    );
+    const confirmed = input.replacedAssignmentIds;
+    if (
+      (confirmed !== undefined || (hasSuggestions && replaced.length > 0)) &&
+      (!Array.isArray(confirmed) ||
+        confirmed.length !== replaced.length ||
+        replaced.some((change) => !confirmed.includes(change.assignmentId)))
+    )
+      fail(409, '即将覆盖的自行调班与确认内容不一致，请刷新后核对班表');
     const activeAssignments = assignments.filter((row) => !data.paused.includes(row.businessDate));
     assertNoOverlap(activeAssignments);
+    const loads = dutyWeekLoads(activeAssignments, data.selfChanges);
     const warnings = [];
     for (const person of data.people) {
       const mine = activeAssignments.filter((row) => row.memberId === person.memberId);
@@ -589,10 +656,11 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
               'repair'
             ) && !data.paused.includes(addDays(data.weekStart, weekday - 1))
         ) &&
-        mine.length > 1
+        (loads.get(person.memberId) ?? 0) > 1
       )
         warnings.push(`${person.name}本周有多次值班`);
       for (const row of mine) {
+        if (dutySelfChange(row, data.selfChanges)) continue;
         const label = dutyAvailabilityLabel(person, row, data.campusId, data.weekStart);
         if (label === dutyAvailabilityLabels.conflict || label === dutyAvailabilityLabels.missing)
           warnings.push(`${person.name} · ${row.businessDate} · ${label}`);
@@ -620,6 +688,7 @@ export function scheduleDomain({ repository, contextFor, evaluate }: StaffDomain
     }
     cmd.record.after = {
       rosters: weeks.map((row) => ({ ...row.before, assignments: row.items })),
+      replacedAssignmentIds: replaced.map((change) => change.assignmentId),
       warnings
     };
     await done(

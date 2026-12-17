@@ -7,6 +7,8 @@ import { database, seedStaff } from './helpers/database.ts';
 import { staffServices } from './fixtures/staff-services.ts';
 import { userRepository } from '../src/db/users.ts';
 import { staffPlatformRepository } from '../src/db/staff-platform.ts';
+import { dutyDraftShift, dutyRestorePlan, mergeDutyDraft, retainPublishedShifts, updateDutyExclusions } from '../frontend/staff-react/duty-draft.ts';
+import { dutyPlanningReview } from '../shared/duty.ts';
 const weekStart='2026-11-02',campusId='campus-nanhu',dutyType='repair';
 const coverCutoff = Date.parse(`${weekStart}T18:30:00+08:00`);
 const query={weekStart,campusId,dutyType};
@@ -69,6 +71,211 @@ test('publish without weekly questionnaires, member exchange, scoped edits and r
  assert.deepEqual(db.sqlite.prepare('PRAGMA foreign_key_check').all(),[]);
  }finally{db.sqlite.close();}
 });
+test('confirmed cover preserves weekly slots, leaving only genuinely missing members for supplementation', async (context) => {
+  const { db, staff, head, one, two } = await setup();
+  context.after(() => db.sqlite.close());
+  seedStaff(db, '20261005');
+  db.sqlite.exec(`INSERT INTO member_department_memberships(id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at)
+    VALUES('third','member-20261005','dept-hardware','member','primary',1,'2026-01-01','2026-01-01')`);
+  const third = present(await userRepository(db).find('20261005'));
+  const published = await staff.saveRosterWeek(head, {
+    ...query, revision: -1, assignments: [shift(one.memberId), shift(two.memberId, '2026-11-03')], requestId: request()
+  });
+  const first = present(published.assignments.find(row => row.memberId === one.memberId));
+  const invite = await staff.requestCover(one, first.id, {
+    revision: first.revision, toMemberId: two.memberId, requestId: request()
+  });
+  assert.deepEqual((await staff.campusWeek(head, query)).selfChanges, []);
+  await staff.respondCover(two, invite.id, { revision: 0, decision: 'accepted', requestId: request() });
+  const current = await staff.campusWeek(head, query);
+  assert.equal(current.selfChanges.length, 1);
+  const change = current.selfChanges[0];
+  assert.equal(change.kind, 'cover');
+  assert.equal(change.planningMemberId, one.memberId);
+  assert.equal(change.memberId, two.memberId);
+  const assignments = current.rosters.flatMap(row => row.assignments);
+  assert.deepEqual(dutyPlanningReview({ ...current, assignments }).unassigned.map(row => row.memberId), [third.memberId]);
+  const removed = assignments.filter(row => row.id !== first.id);
+  const protectedDraft = await staff.rosterSuggestions(head, { ...query, assignments: removed });
+  assert.equal(protectedDraft.assignments.find(row => row.id === first.id)?.memberId, two.memberId);
+  const manualDraft = await staff.rosterSuggestions(head, { ...query, assignments: removed, excluded: [change] });
+  assert.ok(!manualDraft.assignments.some(row => row.id === first.id));
+  assert.ok(manualDraft.assignments.some(row => row.memberId === one.memberId && row.suggested));
+  assert.ok(dutyPlanningReview({ ...current, assignments: removed }).unassigned.some(row => row.memberId === one.memberId));
+  assert.ok(dutyPlanningReview({ ...current, assignments, paused: [weekStart] }).unassigned.some(row => row.memberId === one.memberId));
+  const onlyCover = await staff.rosterSuggestions(head, { ...query, assignments: assignments.filter(row => row.id === first.id) });
+  assert.deepEqual(onlyCover.assignments.filter(row => row.suggested).map(row => row.memberId), [third.memberId]);
+  const suggestion = await staff.rosterSuggestions(head, { ...query, assignments, sourceVersion: current.sourceVersion });
+  assert.equal(suggestion.optimization.weeklyOnce, true);
+  assert.deepEqual(suggestion.unassigned, []);
+  assert.deepEqual(suggestion.assignments.filter(row => row.suggested).map(row => row.memberId), [third.memberId]);
+  assert.equal(suggestion.assignments.filter(row => row.memberId === two.memberId).length, 2);
+  assert.equal(suggestion.assignments.some(row => row.memberId === one.memberId), false);
+  const saved = await staff.publishCampusWeek(head, {
+    ...query, requestId: request(), sourceVersion: current.sourceVersion,
+    rosters: current.rosters.map(roster => ({ ...roster, assignments: suggestion.assignments.filter(row => row.dutyType === roster.dutyType) }))
+  });
+  assert.deepEqual(saved.selfChanges, current.selfChanges);
+  assert.ok(!saved.warnings?.some(message => message.includes('多次值班')));
+  const next = await staff.requestCover(two, first.id, {
+    revision: first.revision + 1, toMemberId: third.memberId, requestId: request()
+  });
+  await staff.respondCover(third, next.id, { revision: 0, decision: 'accepted', requestId: request() });
+  await assert.rejects(staff.rosterSuggestions(head, { ...query, sourceVersion: saved.sourceVersion, assignments }), { status: 409 });
+  await assert.rejects(staff.publishCampusWeek(head, {
+    ...query, requestId: request(), sourceVersion: saved.sourceVersion, rosters: saved.rosters
+  }), { status: 409 });
+  const latest = await staff.campusWeek(head, query);
+  assert.equal(latest.selfChanges[0].planningMemberId, one.memberId);
+  assert.equal(latest.selfChanges[0].previousMemberId, two.memberId);
+  assert.equal(latest.selfChanges[0].memberId, third.memberId);
+  assert.equal((await staff.rosterSuggestions(head, query)).assignments.length, 3);
+  await assert.rejects(staff.rosterSuggestions(head, {
+    ...query, selfChanges: [change], assignments: [shift(two.memberId), shift(two.memberId, '2026-11-03')].map(row => ({ ...row, dutyType }))
+  }), { status: 409, message: /多个班次/ });
+});
+
+async function exchangeFixture(context: import('node:test').TestContext) {
+  const { db, staff, head, one, two } = await setup();
+  context.after(() => db.sqlite.close());
+  const published = await staff.saveRosterWeek(head, {
+    ...query, revision: -1, assignments: [shift(one.memberId), shift(two.memberId, '2026-11-03')], requestId: request()
+  });
+  const [first, second] = published.assignments;
+  const swap = await staff.requestCover(one, first.id, exchange(first, second));
+  await staff.respondCover(two, swap.id, { revision: 0, decision: 'accepted', requestId: request() });
+  const current = await staff.campusWeek(head, query);
+  const rows = current.rosters.flatMap(roster => roster.assignments);
+  return { db, staff, head, one, two, first, second, current, rows };
+}
+
+test('confirmed exchange marks both sides and only permits a complete restoration plan', async (context) => {
+  const { staff, head, one, two, first, second, current, rows } = await exchangeFixture(context);
+  const changes = current.selfChanges;
+  assert.equal(changes.length, 2);
+  assert.ok(changes.every(change => change.kind === 'exchange'));
+  const plan = dutyRestorePlan(changes[0], changes, rows, () => '');
+  assert.equal(plan.issue, '');
+  assert.deepEqual(new Map(plan.affected.map(item => [item.current.id, item.memberId])), new Map([[first.id, one.memberId], [second.id, two.memberId]]));
+  assert.match(dutyRestorePlan(changes[0], changes, rows.slice(1), () => '').issue, /已变更或暂停/);
+  assert.match(dutyRestorePlan(changes[0], changes, rows, () => '班次重叠').issue, /班次重叠/);
+  const result = await staff.rosterSuggestions(head, { ...query, assignments: [] });
+  assert.equal(result.assignments.length, 2);
+  for (const row of rows) {
+    const retained = present(result.assignments.find(item => item.id === row.id));
+    assert.equal(retained.memberId, row.memberId);
+    assert.equal(retained.businessDate, row.businessDate);
+    assert.equal(retained.suggested, undefined);
+  }
+  assert.equal(result.optimization.weeklyOnce, true);
+});
+
+test('moving one exchanged duty keeps its partner fixed before and after joint publication', async (context) => {
+  const { staff, head, two, current, rows } = await exchangeFixture(context);
+  const [changed, partner] = rows;
+  const moved = dutyDraftShift(two, { businessDate: '2026-11-04', dutyType });
+  const draft = { ...query, sourceVersion: current.sourceVersion, assignments: [partner, moved], excluded: [changed] };
+  const first = await staff.rosterSuggestions(head, draft);
+  assert.equal(first.optimization.weeklyOnce, true);
+  assert.deepEqual(first.assignments.map(row => row.id).sort(), [partner.id, moved.id].sort());
+  const second = await staff.rosterSuggestions(head, { ...draft, assignments: first.assignments });
+  assert.deepEqual(second.assignments, first.assignments);
+  const publication = {
+    ...query, sourceVersion: current.sourceVersion, requestId: request(),
+    rosters: current.rosters.map(roster => ({ ...roster, assignments: roster.dutyType === dutyType ? second.assignments : [] }))
+  };
+  await assert.rejects(staff.publishCampusWeek(head, { ...publication, replacedAssignmentIds: [] }), { status: 409, message: /覆盖/ });
+  await assert.rejects(staff.publishCampusWeek(head, {
+    ...publication, rosters: publication.rosters.map(roster => ({ ...roster,
+      assignments: roster.assignments.map(row => row.id === moved.id ? { ...row, source: 'auto' } : row)
+    }))
+  }), { status: 409, message: /覆盖/ });
+  await assert.rejects(staff.publishCampusWeek(head, { ...publication, replacedAssignmentIds: [partner.id] }), { status: 409 });
+  const published = await staff.publishCampusWeek(head, { ...publication, replacedAssignmentIds: [changed.id] });
+  assert.equal(published.selfChanges.length, 1);
+  assert.equal(published.selfChanges[0].assignmentId, partner.id);
+  const saved = published.rosters.flatMap(roster => roster.assignments);
+  assert.deepEqual(saved.find(row => row.id === partner.id), partner);
+  assert.ok(!published.warnings?.some(message => message.includes('多次值班')));
+  assert.match(dutyRestorePlan(published.selfChanges[0], published.selfChanges, saved, () => '').issue, /已变更或暂停/);
+  const next = await staff.rosterSuggestions(head, query);
+  assert.equal(next.assignments.length, 2);
+  assert.ok(next.assignments.every(row => !row.suggested));
+});
+
+test('reassignment or pause on one side releases only the displaced exchange member', async (context) => {
+  const { db, staff, head, two, current, rows } = await exchangeFixture(context);
+  const [changed, partner] = rows;
+  const review = dutyPlanningReview({ ...current, assignments: rows, paused: [changed.businessDate] });
+  assert.deepEqual(review.unassigned.map(item => item.memberId), [two.memberId]);
+  seedStaff(db, '20261005');
+  db.sqlite.exec(`INSERT INTO member_department_memberships(id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at)
+    VALUES('third','member-20261005','dept-hardware','member','primary',1,'2026-01-01','2026-01-01')`);
+  const third = present(await userRepository(db).find('20261005'));
+  const replacement = dutyDraftShift(third, changed);
+  const result = await staff.rosterSuggestions(head, { ...query, assignments: [partner, replacement], excluded: [changed] });
+  assert.deepEqual(result.assignments.filter(row => row.suggested).map(row => row.memberId), [two.memberId]);
+  assert.ok(!result.assignments.some(row => row.memberId === two.memberId && row.businessDate === changed.businessDate));
+  assert.ok(result.assignments.some(row => row.id === partner.id && row.memberId === partner.memberId));
+  assert.ok(result.assignments.some(row => row.id === replacement.id && row.memberId === third.memberId));
+});
+
+test('a later exchange carries the original cover obligation even after its partner is archived', async (context) => {
+  const { db, staff, head, one, two } = await setup();
+  context.after(() => db.sqlite.close());
+  seedStaff(db, '20261005');
+  db.sqlite.exec(`INSERT INTO member_department_memberships(id,member_id,department_id,position_code,assignment_type,is_primary,effective_from,created_at)
+    VALUES('third','member-20261005','dept-hardware','member','primary',1,'2026-01-01','2026-01-01')`);
+  const third = present(await userRepository(db).find('20261005'));
+  const published = await staff.saveRosterWeek(head, {
+    ...query, revision: -1, assignments: [shift(one.memberId), shift(third.memberId, '2026-11-03')], requestId: request()
+  });
+  const [first, second] = published.assignments;
+  const invite = await staff.requestCover(one, first.id, { revision: first.revision, toMemberId: two.memberId, requestId: request() });
+  await staff.respondCover(two, invite.id, { revision: 0, decision: 'accepted', requestId: request() });
+  const swap = await staff.requestCover(two, first.id, exchange({ revision: first.revision + 1 }, second));
+  await staff.respondCover(third, swap.id, { revision: 0, decision: 'accepted', requestId: request() });
+  const current = await staff.campusWeek(head, query);
+  assert.equal(current.selfChanges.find(row => row.assignmentId === second.id)?.planningMemberId, one.memberId);
+  const partner = present(current.rosters.flatMap(row => row.assignments).find(row => row.id === second.id));
+  const moved = dutyDraftShift(third, { businessDate: '2026-11-04', dutyType });
+  const updated = await staff.publishCampusWeek(head, {
+    ...query, requestId: request(), sourceVersion: current.sourceVersion, replacedAssignmentIds: [first.id],
+    rosters: current.rosters.map(row => ({ ...row, assignments: row.dutyType === dutyType ? [partner, moved] : [] }))
+  });
+  assert.equal(updated.selfChanges[0].planningMemberId, one.memberId);
+  assert.equal(updated.selfChanges[0].memberId, two.memberId);
+  const result = await staff.rosterSuggestions(head, query);
+  assert.deepEqual(result.unassigned, []);
+  assert.equal(result.assignments.length, 2);
+});
+
+test('keeping a local move after an exchange conflict prevents supplementation from undoing it', async (context) => {
+  const { staff, head, first, second, two, rows, current } = await exchangeFixture(context);
+  const moved = dutyDraftShift(two, { businessDate: '2026-11-04', dutyType });
+  const merged = mergeDutyDraft([first, second], [first, moved], rows, true);
+  const conflict = present(merged.conflicts.find(item => item.memberId === two.memberId));
+  const originalExclusions = updateDutyExclusions([], [second], [moved]);
+  const excluded = updateDutyExclusions(originalExclusions, conflict.remote, conflict.local);
+  const assignments = [...merged.rows.filter(row => row.memberId !== two.memberId), ...conflict.local];
+  const result = await staff.rosterSuggestions(head, { ...query, sourceVersion: current.sourceVersion, assignments, excluded });
+  assert.deepEqual(result.assignments.map(row => row.id).sort(), [moved.id, second.id].sort());
+  assert.deepEqual(result.assignments.filter(row => row.memberId === two.memberId).map(row => row.businessDate), [moved.businessDate]);
+});
+
+test('refresh discards stale automatic suggestions and retains manual edits and accepted identities', async (context) => {
+  const { rows, one, two, current } = await exchangeFixture(context);
+  const manual = dutyDraftShift({ memberId: 'other', name: 'other' }, { businessDate: '2026-11-05', dutyType });
+  const automatic = { ...dutyDraftShift(two, { businessDate: '2026-11-04', dutyType }), suggested: true };
+  const merged = mergeDutyDraft([], [manual, automatic], rows, true);
+  assert.deepEqual(merged.conflicts, []);
+  assert.deepEqual(merged.rows, [manual, ...rows]);
+  const recreated = dutyDraftShift(one, rows[1]);
+  assert.deepEqual(retainPublishedShifts(rows, [recreated]), [rows[1]]);
+  const stale = [{ ...rows[0], memberId: one.memberId }, rows[1]];
+  assert.match(dutyRestorePlan(current.selfChanges[0], current.selfChanges, stale, () => '').issue, /已变更/);
+});
+
 test('request IDs bind the assignment and conflicting exchanges cannot replace a pending invitation',async()=>{
  const {db,staff,head,one,two}=await setup();try{
  const published=await staff.saveRosterWeek(head,{...query,revision:-1,assignments:[shift(one.memberId),shift(one.memberId,'2026-11-03'),shift(two.memberId),shift(two.memberId,'2026-11-04')],requestId:request()});

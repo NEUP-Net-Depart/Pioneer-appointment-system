@@ -1,4 +1,4 @@
-import type { AvailabilityPeriod, AvailabilityWindow, CampusId, DutyAssignmentSummary, DutyCandidate, DutyType, Membership } from './staff-types.ts';
+import type { AvailabilityPeriod, AvailabilityWindow, CampusId, DutyAssignmentSummary, DutyCandidate, DutySelfChange, DutyType, Membership } from './staff-types.ts';
 import { activeMemberships, leadershipPositions } from './staff-organization.ts';
 import { addDays, dateKey, weekRange } from './time.ts';
 
@@ -85,14 +85,36 @@ export function dutyAvailabilityLabel(person: DutyCandidate | null | undefined, 
 
 type DutyUnassignedReason = 'missing_availability' | 'other_campus' | 'paused' | 'not_scheduled' | 'no_eligible_day';
 
-export function dutyPlanningReview({ weekStart, campusId, people, assignments, paused }: {
+type PlanningShift = DutyAssignmentSummary & { id?: string };
+
+export function dutySelfChange(row: PlanningShift, changes: readonly DutySelfChange[] = []) {
+  return changes.find((change) => change.assignmentId === row.id && change.memberId === row.memberId &&
+    change.businessDate === row.businessDate && change.dutyType === row.dutyType);
+}
+
+export function dutyWeekLoads(rows: readonly PlanningShift[], changes: readonly DutySelfChange[] = []) {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (!dutySelfChange(row, changes)) counts.set(row.memberId, (counts.get(row.memberId) ?? 0) + 1);
+  }
+  for (const row of rows) {
+    const change = dutySelfChange(row, changes);
+    if (!change) continue;
+    if (!counts.has(change.planningMemberId)) counts.set(change.planningMemberId, 1);
+    if (!counts.has(row.memberId)) counts.set(row.memberId, 1);
+  }
+  return counts;
+}
+
+export function dutyPlanningReview({ weekStart, campusId, people, assignments, paused, selfChanges }: {
   weekStart: string; campusId: string; people: readonly (Pick<DutyCandidate, 'memberId' | 'name' | 'memberships'> & { availability: Pick<DutyCandidate['availability'], 'repair'> })[];
-  assignments: readonly DutyAssignmentSummary[]; paused: readonly string[];
+  assignments: readonly PlanningShift[]; paused: readonly string[]; selfChanges?: readonly DutySelfChange[];
 }) {
   const days = DUTY_WEEKDAYS.map((weekday) => addDays(weekStart, weekday - 1)).filter(
     (day) => !paused.includes(day)
   );
   const activeAssignments = assignments.filter((row) => !paused.includes(row.businessDate));
+  const loads = dutyWeekLoads(activeAssignments, selfChanges);
   const candidates = people.filter((person) =>
     days.some((day) => dutyCandidateTypes(person.memberships, day).length)
   );
@@ -112,7 +134,7 @@ export function dutyPlanningReview({ weekStart, campusId, people, assignments, p
     .filter((person) =>
       days.some((day) => dutyCandidateTypes(person.memberships, day).includes('repair'))
     )
-    .filter((person) => !activeAssignments.some((row) => row.memberId === person.memberId))
+    .filter((person) => !loads.has(person.memberId))
     .map((person) => {
       const windows = person.availability.repair;
       const dutyType = 'repair' as const;

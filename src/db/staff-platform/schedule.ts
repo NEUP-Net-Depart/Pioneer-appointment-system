@@ -2,6 +2,7 @@ import type { D1Result } from '@cloudflare/workers-types';
 import type {
   AvailabilityWindow,
   DutyExchangeCandidate,
+  DutySelfChange,
   DutyType,
   StaffRole
 } from '../../../shared/staff-types.ts';
@@ -267,6 +268,76 @@ export function scheduleRepository({
           ).map(assignment)
         : []
     };
+  }
+  async function acceptedDutyChanges(
+    assignments: StaffDutyAssignment[]
+  ): Promise<DutySelfChange[]> {
+    if (!assignments.length) return [];
+    const history = await list<{
+      coverId: string;
+      assignmentId: string;
+      kind: DutySelfChange['kind'];
+      previousMemberId: string;
+      previousName: string;
+      memberId: string;
+      revision: number;
+      partnerId: string | null;
+      partnerRevision: number | null;
+      decidedAt: string;
+    }>(
+      `WITH ids AS (
+         SELECT a.id FROM duty_assignments a JOIN roster_weeks w ON w.id=a.week_id
+         WHERE (w.campus_id,w.week_start) IN (SELECT campus_id,week_start FROM roster_weeks WHERE id=?)
+       ), changes AS (
+         SELECT id AS coverId, assignment_id AS assignmentId, assignment_revision AS revision,
+           CASE WHEN exchange_assignment_id IS NULL THEN 'cover' ELSE 'exchange' END AS kind,
+           from_member_id AS previousMemberId, to_member_id AS memberId, decided_at AS decidedAt,
+           exchange_assignment_id AS partnerId, exchange_revision AS partnerRevision
+         FROM roster_covers WHERE status='accepted' AND assignment_id IN ids
+         UNION ALL
+         SELECT id,exchange_assignment_id,exchange_revision,'exchange',to_member_id,from_member_id,decided_at,
+           assignment_id,assignment_revision
+         FROM roster_covers WHERE status='accepted' AND exchange_assignment_id IN ids
+       ) SELECT changes.*, m.name AS previousName FROM changes JOIN members m ON m.id=previousMemberId`,
+      assignments[0].weekId
+    );
+    const byVersion = new Map(
+      history.map((entry) => [`${entry.assignmentId}:${entry.revision + 1}`, entry])
+    );
+    const changes: DutySelfChange[] = [];
+    for (const shift of assignments) {
+      const latest = byVersion.get(`${shift.id}:${shift.revision}`);
+      if (!latest || latest.memberId !== shift.memberId) continue;
+      let planningMemberId = shift.memberId;
+      let planningName = shift.memberName;
+      let step: typeof latest | undefined = latest;
+      const visited = new Set<string>();
+      while (step && step.memberId === planningMemberId && !visited.has(step.coverId)) {
+        visited.add(step.coverId);
+        if (step.kind === 'cover') {
+          planningMemberId = step.previousMemberId;
+          planningName = step.previousName;
+          step = byVersion.get(`${step.assignmentId}:${step.revision}`);
+        } else {
+          step = byVersion.get(`${step.partnerId}:${step.partnerRevision}`);
+        }
+      }
+      changes.push({
+        coverId: latest.coverId,
+        assignmentId: shift.id,
+        memberId: shift.memberId,
+        kind: latest.kind,
+        previousMemberId: latest.previousMemberId,
+        previousName: latest.previousName,
+        decidedAt: latest.decidedAt,
+        businessDate: shift.businessDate,
+        dutyType: shift.dutyType,
+        planningMemberId,
+        planningName,
+        hasPriorChanges: latest.revision > 0
+      });
+    }
+    return changes;
   }
   async function assignmentById(id: string) {
     const row = await db.prepare(`${shifts} WHERE da.id=?`).bind(id).first<DutyAssignmentRow>();
@@ -749,6 +820,7 @@ export function scheduleRepository({
 
   return {
     scheduleWeek,
+    acceptedDutyChanges,
     assignmentById,
     coverAssignmentById,
     listAssignments,

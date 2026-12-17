@@ -277,9 +277,22 @@ export interface DutyPlannerPersonDto extends DutyCandidate {
   identities?: IdentityLabel[];
 }
 
+export interface DutySelfChange extends DutyAssignmentSummary {
+  coverId: string;
+  assignmentId: string;
+  planningMemberId: string;
+  planningName: string;
+  hasPriorChanges: boolean;
+  kind: 'exchange' | 'cover';
+  previousMemberId: string;
+  previousName: string;
+  decidedAt: string;
+}
+
 export interface CampusRosterDto {
   weekStart: string;
   campusId: string;
+  selfChanges?: DutySelfChange[];
   rosters: {
     dutyType: DutyType;
     revision: number;
