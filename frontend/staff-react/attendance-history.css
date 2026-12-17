@@ -9,6 +9,11 @@
   align-items: end;
   gap: 16px;
 }
+.attendance-reports[data-view='matrix'] .report-controls > .workspace-retry {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  margin: 0;
+}
 .history-tools {
   display: flex;
   align-items: center;

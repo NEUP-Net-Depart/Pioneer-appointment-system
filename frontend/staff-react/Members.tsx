@@ -11,7 +11,6 @@ import { MemberEditor } from './MemberEditor.tsx';
 import { staffPermission } from '../../shared/staff-access.ts';
 import { MemberImport } from './MemberImport.tsx';
 import { EducationImport } from './EducationImport.tsx';
-import { WorkspaceMoreActions } from './WorkspaceMoreActions';
 import { StaffIdentity } from './StaffIdentity';
 import { MemberCreate } from './MemberCreate.tsx';
 import { preferredCampus } from './campus-preference.ts';
@@ -179,14 +178,12 @@ export function Members({
                 <button data-track="staff.members.button.5" onClick={() => setImporting(true)}>
                   批量导入
                 </button>
-                <WorkspaceMoreActions>
-                  <button
-                    data-track="staff.members.button.6"
-                    onClick={() => setEducationImporting(true)}
-                  >
-                    批量补学院
-                  </button>
-                </WorkspaceMoreActions>
+                <button
+                  data-track="staff.members.button.6"
+                  onClick={() => setEducationImporting(true)}
+                >
+                  批量补学院
+                </button>
               </>
             )}
             <RefreshTarget

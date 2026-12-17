@@ -43,7 +43,6 @@ import { addDays, dateKey, serviceDay, calendarWeekRange as weekRange } from '..
 import { ActivityContext, Notice, Status } from './field/ui';
 import { Repair } from './field/Repair';
 import { WorkspaceHeader } from './WorkspaceHeader';
-import { WorkspaceMoreActions } from './WorkspaceMoreActions';
 import { staffPermission } from '../../shared/staff-access.ts';
 import { preferredCampus } from './campus-preference.ts';
 import './records-workspace.css';
@@ -69,6 +68,7 @@ export function Records({ user }: { user: StaffProfileDto }) {
   const today = dateKey(),
     week = weekRange(today);
   const [defaultDate, setDefaultDate] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const defaultCampus = preferredCampus(user) || 'all';
   const [filters, setFilters] = useState(() => ({ ...cleanFilters, campus: defaultCampus })),
     [search, setSearch] = useState(''),
@@ -213,6 +213,9 @@ export function Records({ user }: { user: StaffProfileDto }) {
     });
   }
   async function exportRecords() {
+    if (exporting) return;
+    setExporting(true);
+    setMessage('');
     try {
       const response = await apiFetch('/api/export/appointments.csv');
       if (!response.ok) throw new Error((await response.json()).error || '导出失败');
@@ -227,6 +230,8 @@ export function Records({ user }: { user: StaffProfileDto }) {
     } catch (failureValue) {
       const failure = failureFrom(failureValue);
       setMessage(failure.message);
+    } finally {
+      setExporting(false);
     }
   }
   const data = list.data ? { ...list.data.pages.at(-1), ...list.data.pages[0], items } : undefined,
@@ -302,11 +307,9 @@ export function Records({ user }: { user: StaffProfileDto }) {
           onRefresh={() => refresh(true)}
         />
         {staffPermission(user, 'statistics.read') && (
-          <WorkspaceMoreActions>
-            <button data-track="staff.records.button.3" onClick={exportRecords}>
-              导出全部可见记录
-            </button>
-          </WorkspaceMoreActions>
+          <button data-track="staff.records.button.3" disabled={exporting} onClick={exportRecords}>
+            {exporting ? '正在导出…' : '导出全部可见记录'}
+          </button>
         )}
       </WorkspaceHeader>
       <Notice>{message}</Notice>

@@ -81,7 +81,13 @@ export function RefreshTarget({
     return <span className="workspace-refresh-progress" role="status" aria-label="正在更新" />;
   if (!failed && state !== 'error') return null;
   return (
-    <button data-track={trackId} type="button" disabled={disabled} onClick={refresh}>
+    <button
+      className="workspace-retry"
+      data-track={trackId}
+      type="button"
+      disabled={disabled}
+      onClick={refresh}
+    >
       重试更新
     </button>
   );

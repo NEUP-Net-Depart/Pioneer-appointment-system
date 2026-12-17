@@ -1,3 +1,61 @@
+.duty-day {
+  container: attendance-day / inline-size;
+}
+.duty-day .attendance-toolbar {
+  margin-top: 0;
+}
+@container attendance-day (max-width: 680px) {
+  .field-app .duty-toolbar.attendance-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    margin-bottom: 16px;
+    padding-bottom: 16px;
+  }
+  .field-app .attendance-toolbar > .workspace-campus-scope {
+    width: 100%;
+  }
+  .field-app .attendance-toolbar:has(.duty-attendance-actions > button:only-of-type) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .attendance-toolbar .duty-date-controls {
+    grid-column: 1 / -1;
+  }
+  .attendance-toolbar .duty-attendance-actions:has(> button:only-of-type) {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .attendance-toolbar .duty-attendance-actions:not(:has(> button)) {
+    display: contents;
+  }
+  .field-app .duty-date-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 64px;
+    align-items: end;
+    gap: 12px;
+  }
+  .field-app .duty-date-controls > label {
+    max-width: none;
+    min-width: 0;
+    width: 100%;
+  }
+  .field-app .duty-attendance-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 0;
+  }
+  .field-app .duty-attendance-actions > button {
+    flex: 1 1 104px;
+    min-width: 0;
+    padding: 0 8px;
+    height: 44px;
+    white-space: nowrap;
+  }
+  .field-app .duty-attendance-actions > .workspace-retry:not(:only-of-type) {
+    flex-basis: 100%;
+  }
+}
 @media (max-width: 767px) {
   .field-modal:not(.field-side-panel):not(.workspace-confirm-dialog)[open] {
     inset: auto 0 0;
@@ -13,18 +71,20 @@
   .field-modal:not(.field-side-panel):not(.workspace-confirm-dialog) > header {
     padding-top: 16px;
   }
-  .field-app .field-content > .workspace-heading {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px 12px;
-    margin-bottom: 20px;
+  .field-app .workspace-page .workspace-section-nav {
+    margin-bottom: 16px;
   }
-  .field-content > .workspace-heading .workspace-heading-actions,
-  .field-content > .workspace-heading .field-scope {
-    display: contents;
+  .field-app .duty-workspace > .workspace-section-nav {
+    grid-template-columns: repeat(var(--workspace-section-count), minmax(0, 1fr));
+    gap: 4px;
   }
-  .field-content > .workspace-heading .field-scope > span {
-    grid-column: 1;
-    grid-row: 3;
+  .field-app .duty-workspace > .workspace-section-nav button {
+    padding-inline: 0;
+    min-height: 44px;
+    text-wrap: balance;
+  }
+  .field-app .duty-workspace > .workspace-section-nav:has(> button:nth-child(4)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.25fr);
   }
   .field-app .attendance-shortcuts {
     grid-template-columns: minmax(0, 1fr);
@@ -60,41 +120,6 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
-  }
-  .field-app .duty-toolbar.attendance-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-    padding-bottom: 24px;
-  }
-  .attendance-toolbar > .workspace-campus-scope {
-    justify-self: start;
-  }
-  .field-app .duty-date-controls {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 64px;
-    align-items: end;
-    gap: 12px;
-  }
-  .field-app .duty-date-controls > label {
-    max-width: none;
-    min-width: 0;
-    width: 100%;
-  }
-  .field-app .duty-attendance-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    margin: 0;
-  }
-  .field-app .duty-attendance-actions:not(:has(.attendance-code-action)) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .field-app .duty-attendance-actions > button {
-    min-width: 0;
-    padding: 0 8px;
-    height: 44px;
-    white-space: nowrap;
   }
   .field-app .duty-planner-toolbar,
   .field-app .personal-duty-toolbar {
@@ -183,8 +208,9 @@
   }
   .field-app .report-controls {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px 12px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding-bottom: 16px;
   }
   .field-app .report-controls > .report-month-picker,
   .field-app .report-controls > .workspace-campus-scope {
@@ -197,6 +223,7 @@
     width: 100%;
     margin: 0;
     min-width: 0;
+    padding-inline: 8px;
   }
   .field-app .report-controls > .workspace-campus-scope:has(> button:nth-child(3)) {
     grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
@@ -205,12 +232,10 @@
     padding-inline: 8px;
   }
   .field-app .report-type-switch {
+    margin-bottom: 12px;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
-  }
-  .field-app .report-controls > button {
-    padding-inline: 8px;
   }
   .field-app .report-filters {
     display: grid;
