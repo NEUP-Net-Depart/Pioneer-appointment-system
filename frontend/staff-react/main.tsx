@@ -54,6 +54,18 @@ const pageModules = {
   capacity: AccountSettingsModule,
   users: MembersModule
 };
+const sectionDestinations: Record<string, { route: 'duties' | 'capacity'; section: string }> = {
+  'duty-today': { route: 'duties', section: 'today' },
+  'duty-plan': { route: 'duties', section: 'plan' },
+  'duty-mine': { route: 'duties', section: 'mine' },
+  'duty-history': { route: 'duties', section: 'history' },
+  'capacity-template': { route: 'capacity', section: 'template' },
+  'capacity-actual': { route: 'capacity', section: 'actual' },
+  'capacity-locations': { route: 'capacity', section: 'locations' },
+  'capacity-serviceDays': { route: 'capacity', section: 'serviceDays' },
+  'capacity-rules': { route: 'capacity', section: 'rules' },
+  'capacity-notices': { route: 'capacity', section: 'notices' }
+};
 
 function Workspace({ user, identityError, onRetryIdentity, onLogout }: WorkspaceProps) {
   const [opening, setOpening] = useState<string | null>(null);
@@ -94,6 +106,8 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
   const [workScene, setWorkScene] = useState<string | null>(null);
   const [visited, setVisited] = useState(['workbench', 'duties']);
   const [settingsSection, setSettingsSection] = useState('security');
+  const [dutySection, setDutySection] = useState('today');
+  const [capacityMode, setCapacityMode] = useState('template');
   useEffect(() => {
     trackPage(
       'staff.' +
@@ -141,14 +155,16 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
   }, [home.data]);
   const navigate = (view: string) => {
     if (view === 'users') view = 'members';
+    const sectionDestination = sectionDestinations[view];
+    const targetView = sectionDestination?.route || view;
     if (
-      !(view.startsWith('scene:')
-        ? staffSceneAllowed(profileRef.current, field, view.slice(6))
-        : staffViewAllowed(profileRef.current, view))
+      !(targetView.startsWith('scene:')
+        ? staffSceneAllowed(profileRef.current, field, targetView.slice(6))
+        : staffViewAllowed(profileRef.current, targetView))
     )
       return;
     const sequence = ++navigationSequence.current;
-    const module = pageModules[view as keyof typeof pageModules];
+    const module = pageModules[targetView as keyof typeof pageModules];
     if (module && !module.ready()) {
       setOpening(view);
       // Keep the current page, focus and draft intact while code is in flight.
@@ -164,9 +180,19 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
       return;
     }
     setOpening(null);
-    if (view === 'capacity') {
+    if (sectionDestination?.route === 'duties') {
+      setDutySection(sectionDestination.section);
+      view = 'duties';
+    } else if (sectionDestination?.route === 'capacity') {
+      setCapacityMode(sectionDestination.section);
       setSettingsSection('capacity');
       view = 'settings';
+    } else if (view === 'capacity') {
+      setCapacityMode('template');
+      setSettingsSection('capacity');
+      view = 'settings';
+    } else if (view === 'duties') {
+      setDutySection('today');
     } else if (view === 'settings') setSettingsSection('security');
     if (view.startsWith('scene:')) {
       setWorkScene(view.slice(6));
@@ -184,21 +210,25 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
   const published = new Set((field?.navigation || user.navigation || []).map((entry) => entry.id));
   const publishedView = (id: string, view: string) =>
     published.has(id) && staffViewAllowed(effectiveUser, view);
+  const canManageDuties = staffViewAllowed(effectiveUser, 'duties');
+  const canPlan = staffPermission(effectiveUser, 'roster.manage');
+  const canStaffToday =
+    staffPermission(effectiveUser, 'attendance.correct') ||
+    staffPermission(effectiveUser, 'attendance.token.issue');
+  const canSeeDutyHistory =
+    staffPermission(effectiveUser, 'attendance.export') ||
+    staffPermission(effectiveUser, 'settings.manage');
   const workspaceLinks = [
     ...(field?.contexts || [])
       .filter((context) => staffSceneAllowed(effectiveUser, field, context.id))
       .map((context) => ({ ...context, id: `scene:${context.id}` })),
     ...(field ? [{ id: 'scene:mine', label: '个人中心' }] : []),
-    ...(staffViewAllowed(effectiveUser, 'duties')
+    ...(canManageDuties
       ? [
-          {
-            id: 'duties',
-            label:
-              staffPermission(effectiveUser, 'attendance.correct') ||
-              staffPermission(effectiveUser, 'roster.manage')
-                ? '值班'
-                : '我的值班'
-          }
+          ...(canStaffToday ? [{ id: 'duty-today', label: '今日值班' }] : []),
+          ...(canPlan ? [{ id: 'duty-plan', label: '安排下周' }] : []),
+          { id: 'duty-mine', label: '我的值班' },
+          ...(canSeeDutyHistory ? [{ id: 'duty-history', label: '统计与历史' }] : [])
         ]
       : []),
     ...(staffPermission(effectiveUser, 'repair.summary.read')
@@ -213,15 +243,24 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
       : []),
     { id: 'settings', label: '账号安全' },
     ...(staffPermission(effectiveUser, 'booking.manage')
-      ? [{ id: 'capacity', label: '预约配置' }]
+      ? [
+          { id: 'capacity-template', label: '每周模板' },
+          { id: 'capacity-actual', label: '日期实际容量' },
+          { id: 'capacity-locations', label: '维修地点' },
+          { id: 'capacity-serviceDays', label: '暂停日期' },
+          { id: 'capacity-rules', label: '放号时间' },
+          { id: 'capacity-notices', label: '校区公告' }
+        ]
       : [])
   ].map(workspaceEntry);
   const active =
     page === 'workbench'
       ? `scene:${workScene}`
       : page === 'settings' && settingsSection === 'capacity'
-        ? 'capacity'
-        : page;
+        ? `capacity-${capacityMode}`
+        : page === 'duties'
+          ? `duty-${dutySection}`
+          : page;
   // Keep loaded data, filters, selected records and retained drafts mounted.
   // Hidden routes stop polling and device-backed UI.
   const visible = (view: string) => page === view;
@@ -247,11 +286,11 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
         onNavigate={requestNavigate}
         onPeople={(campusId, kind) => {
           setDutyFocus({ campusId, kind, id: crypto.randomUUID() });
-          requestNavigate('duties');
+          requestNavigate('duty-today');
         }}
         onDutyRequests={() => {
           setDutyFocus({ campusId: field.campusId, kind: 'requests', id: crypto.randomUUID() });
-          requestNavigate('duties');
+          requestNavigate('duty-mine');
         }}
         onLogout={() => requestNavigate('__logout__')}
         requestedScene={workScene}
@@ -268,7 +307,13 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
   );
   const dutyRoute = route(
     'duties',
-    <DutyWorkspace user={effectiveUser} initialCampus={field?.campusId} focus={dutyFocus} />
+    <DutyWorkspace
+      user={effectiveUser}
+      initialCampus={field?.campusId}
+      focus={dutyFocus}
+      section={dutySection}
+      onSectionChange={setDutySection}
+    />
   );
   const moduleRoutes = [
     route(
@@ -286,6 +331,8 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
       <AccountSettings
         user={effectiveUser}
         section={settingsSection}
+        capacityMode={capacityMode}
+        onCapacityModeChange={setCapacityMode}
         onNavigate={requestNavigate}
       />
     ),
@@ -313,8 +360,9 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
         active={active}
         onSelect={navigate}
         onPrepare={(view) => {
-          if (staffViewAllowed(profileRef.current, view))
-            pageModules[view as keyof typeof pageModules]?.preload().catch(() => {});
+          const targetView = sectionDestinations[view]?.route || view;
+          if (staffViewAllowed(profileRef.current, targetView))
+            pageModules[targetView as keyof typeof pageModules]?.preload().catch(() => {});
         }}
         opening={workspaceLinks.find((entry) => entry.id === opening)?.label}
         onLogout={onLogout}

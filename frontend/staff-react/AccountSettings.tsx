@@ -6,13 +6,26 @@ import { WorkspaceHeader } from './WorkspaceHeader';
 import { CapacityEditor } from './CapacityEditor';
 import { staffPermission } from '../../shared/staff-access.ts';
 
+const capacityTitles: Record<string, string> = {
+  template: '每周模板',
+  actual: '日期实际容量',
+  locations: '维修地点',
+  serviceDays: '暂停日期',
+  rules: '放号时间',
+  notices: '校区公告'
+};
+
 export function AccountSettings({
   user,
   section,
+  capacityMode,
+  onCapacityModeChange,
   onNavigate
 }: {
   user: StaffProfileDto;
   section: string;
+  capacityMode: string;
+  onCapacityModeChange: (mode: string) => void;
   onNavigate?: (view: string) => void;
 }) {
   const active = useContext(ActivityContext);
@@ -78,7 +91,7 @@ export function AccountSettings({
     <section className="settings-workspace">
       <WorkspaceHeader
         group={security ? '我的' : '业务设置'}
-        title={security ? '账号安全' : '预约配置'}
+        title={security ? '账号安全' : capacityTitles[capacityMode] || '每周模板'}
       />
       <div hidden={!security} className="security-layout">
         <section className="field-card security-profile">
@@ -179,7 +192,13 @@ export function AccountSettings({
       </div>
       {allowed && (
         <div hidden={security}>
-          <CapacityEditor user={user} active={active && !security} onNavigate={onNavigate} />
+          <CapacityEditor
+            user={user}
+            active={active && !security}
+            initialMode={capacityMode}
+            onModeChange={onCapacityModeChange}
+            onNavigate={onNavigate}
+          />
         </div>
       )}
       {confirm && (
