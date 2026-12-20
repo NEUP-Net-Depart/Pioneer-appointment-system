@@ -19,18 +19,15 @@ export function attachmentService(
   attachments: Pick<ReturnType<typeof attachmentRepository>, 'list' | 'find' | 'create' | 'reserve' | 'photoCount' | 'markDeleting' | 'release'>,
   bucket: Pick<R2Bucket, 'get' | 'put' | 'delete'>,
   maxBytes: number,
-  field?: Pick<FieldWorkflow, 'detail' | 'requireIntake'>,
+  field?: Pick<FieldWorkflow, 'requireDetail' | 'requireIntake'>,
   observation?: Pick<Observation, 'failure'>
 ) {
   async function authorize(id: string, user: StaffAccountDto | null, accessToken: string) {
     if (!user) return guestAppointment(appointments,id,accessToken);
     const item = await appointments.find(id);
     if (!item) fail(404, '预约或附件不存在');
-    {
-      if (!field) throw new Error('Missing staff attachment workflow');
-      const visible=await field.detail(user,id);
-      if(!visible.canReadDetails)fail(403,'没有该预约附件的访问权限');
-    }
+    if (!field) throw new Error('Missing staff attachment workflow');
+    await field.requireDetail(user, item);
     return item;
   }
   return {

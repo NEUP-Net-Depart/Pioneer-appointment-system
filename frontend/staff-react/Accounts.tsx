@@ -194,7 +194,7 @@ function AccountList({ user }: { user: StaffProfileDto }) {
               </span>
             </div>
             <div>
-              <span className="account-label">任职与身份</span>
+              <span className="account-label">任职身份</span>
               <StaffIdentity identities={item.identities} />
             </div>
             <div>

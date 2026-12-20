@@ -123,6 +123,7 @@ export function useRepair({ id, boardRevision }: { id: string; boardRevision?: n
           '/api/appointments/overview',
           '/api/field/home',
           '/api/field/board',
+          '/api/field/member-repairs',
           '/api/stats/summary',
           '/api/attendance/workload',
           '/api/attendance/day'
@@ -216,15 +217,17 @@ export function useRepair({ id, boardRevision }: { id: string; boardRevision?: n
     }
   }
   async function run(action: () => Promise<unknown>) {
-    if (actionRunning.current) return;
+    if (actionRunning.current) return false;
     actionRunning.current = true;
     setBusy(true);
     setError('');
     try {
       await action();
+      return true;
     } catch (failure) {
       const message = failureFrom(failure).message;
       if (message !== photoTask.snapshot().error) setError(message);
+      return false;
     } finally {
       actionRunning.current = false;
       skipWaiting.current = null;

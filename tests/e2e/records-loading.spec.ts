@@ -133,6 +133,42 @@ test('records initialize the service date, restore filters and append pages', as
           await expect(page.getByText('预约同学0', { exact: true })).toHaveCount(1);
           await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
           await expect(page.locator('.records-table-wrap tbody tr')).toHaveCount(60);
+          await page.setViewportSize({ width: 390, height: 844 });
+          const loadThrough = async (counts: number[]) => {
+            for (const count of counts) {
+              await page.locator('.records-load-sentinel').scrollIntoViewIfNeeded();
+              await expect(page.locator('.records-table-wrap tbody tr')).toHaveCount(count);
+            }
+          };
+          await loadThrough([90, 120]);
+          const end = page.getByRole('navigation', { name: '继续浏览预约' });
+          await end.scrollIntoViewIfNeeded();
+          await expect(page.locator('.records-toolbar')).not.toBeInViewport();
+          const previous = end.getByRole('button', { name: '上一个服务日，10/15 周四' });
+          await expect(previous).toHaveText('《10/15 周四');
+          await expect(end.getByRole('button', { name: '下一个服务日，10/20 周二' })).toHaveText('10/20 周二》');
+          await previous.click();
+          await expect.poll(() => present(requests.at(-1)).get('date')).toBe('2026-10-15');
+          await expect(page.getByText('预约同学0', { exact: true })).toBeInViewport();
+          const beforeMenus = requests.length;
+          const quick = page.locator('.records-filter-actions');
+          await expect(quick).toBeInViewport({ ratio: 1 });
+          for (const button of ['10/15 周四', '筛选校区', '筛选预约时段']) {
+            await quick.getByRole('button', { name: button }).click();
+            await expect(page.locator('.records-filter-popover')).toBeVisible();
+            await page.keyboard.press('Escape');
+          }
+          expect(requests).toHaveLength(beforeMenus);
+          await loadThrough([60, 90, 120]);
+          await end.getByRole('button', { name: '筛选', exact: true }).click();
+          const sheet = page.getByRole('dialog', { name: '筛选预约' });
+          const before = requests.length;
+          await sheet.getByRole('button', { name: '维修中' }).click();
+          await sheet.getByRole('button', { name: '19:00–19:30' }).click();
+          expect(requests).toHaveLength(before);
+          await sheet.getByRole('button', { name: '查看预约' }).click();
+          await expect.poll(() => present(requests.at(-1)).get('status')).toBe('in_progress');
+          expect(requests.at(-1)?.get('timeSlot')).toBe('19:00–19:30');
         }
       }
     ]

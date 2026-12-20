@@ -264,7 +264,7 @@
   border: 1px solid var(--line);
   border-radius: 16px;
   background: white;
-  overflow: hidden;
+  overflow: clip;
 }
 .records-toolbar {
   padding: 20px;
@@ -273,13 +273,6 @@
   align-items: end;
   gap: 16px;
   border-bottom: 1px solid var(--line);
-}
-.records-toolbar > label {
-  display: grid;
-  gap: 8px;
-  min-width: 240px;
-  flex: 1;
-  max-width: 520px;
 }
 .records-filter-actions {
   display: flex;
@@ -303,63 +296,71 @@
 }
 .records-table {
   width: 100%;
-  min-width: 950px;
+  min-width: 0;
   border-collapse: collapse;
   table-layout: fixed;
   text-align: left;
 }
 .records-table th {
-  background: #f8f9fb;
+  background: var(--workspace-subtle);
   border-bottom: 1px solid var(--line);
-  color: #546171;
-  padding: 16px;
-  vertical-align: top;
+  color: var(--muted);
+  padding: 0 16px;
+  vertical-align: middle;
   font-size: 13px;
-}
-.records-table th:nth-child(-n + 4) {
-  padding: 0;
+  font-weight: 500;
 }
 .records-table th:first-child {
-  width: 25%;
+  width: 23%;
 }
 .records-table th:nth-child(2) {
-  width: 17%;
+  width: 27%;
 }
 .records-table th:nth-child(3) {
-  width: 13%;
+  width: 16%;
 }
 .records-table th:nth-child(4) {
   width: 10%;
 }
 .records-table th:nth-child(5) {
-  width: 24%;
+  width: 12%;
 }
 .records-table th:last-child {
-  width: 11%;
+  width: 12%;
 }
-.field-app .record-sort {
-  display: grid;
-  align-content: start;
-  gap: 6px;
-  min-height: 84px;
-  padding: 16px;
+#staff-react-root .records-table .record-sort {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
   text-align: left;
   width: 100%;
   height: 100%;
   border: 0;
   border-radius: 0;
   background: transparent;
+  color: inherit;
+  font-size: 13px;
 }
-.record-sort > span {
-  font-size: 11px;
-  color: var(--muted);
-  font-weight: 400;
+.records-table .record-sort strong {
+  font-weight: 500;
+}
+.records-table .record-sort:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.records-table tbody tr {
+  position: relative;
+}
+.records-table tbody tr:is(:hover, :focus-within) {
+  background: var(--workspace-subtle);
 }
 .records-table td {
-  padding: 18px 16px;
-  border-bottom: 1px solid #edf0f4;
-  vertical-align: top;
+  padding: 16px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
   overflow-wrap: anywhere;
+  font-size: 14px;
 }
 .records-table tr:last-child td {
   border-bottom: 0;
@@ -368,13 +369,52 @@
 .records-table td > span:not(.field-status) {
   display: block;
 }
-.records-table td > span:not(.field-status) {
+.records-table td > span:not(.field-status, .records-owner) {
   color: var(--muted);
   margin-top: 5px;
   font-size: 12px;
 }
-.records-mobile-sort {
+.records-table .records-owner-label {
   display: none;
+}
+#staff-react-root .records-table .records-open-order {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  outline-offset: -3px;
+  cursor: pointer;
+}
+.records-table .records-customer {
+  font-weight: 600;
+  color: var(--ink);
+}
+.records-table td[data-label='设备'] > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.records-table td[data-label='设备'] strong,
+.records-table td[data-label='预约时间'] strong {
+  font-weight: 500;
+}
+@media (min-width: 768px) and (max-width: 1180px) {
+  .records-table .records-id-separator {
+    display: none;
+  }
+  .records-table .records-order-id,
+  .records-table .records-matched-id {
+    display: block;
+  }
+  .records-table td,
+  .records-table th {
+    padding-inline: 7px;
+  }
 }
 .record-filter-panel {
   display: grid;
@@ -464,31 +504,11 @@
   .records-toolbar {
     padding: 16px;
   }
-  .records-toolbar > label {
-    min-width: 0;
-    max-width: none;
-    flex-basis: 100%;
-  }
   .records-filter-actions button {
     flex: 1 1 auto;
   }
   .records-result-meta {
     padding: 16px;
-  }
-  .records-mobile-sort {
-    display: flex;
-    align-items: end;
-    flex-wrap: wrap;
-    gap: 12px;
-    padding: 0 16px 16px;
-  }
-  .records-mobile-sort label {
-    display: grid;
-    gap: 6px;
-    flex: 1;
-  }
-  .records-result-meta .records-sort-hint {
-    display: none;
   }
   .records-table {
     display: block;
@@ -498,17 +518,21 @@
     display: none;
   }
   .records-table tbody {
-    display: grid;
-    gap: 16px;
-    padding: 0 16px 16px;
+    display: block;
+    padding: 0 16px;
   }
   .records-table tr {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(90px, 1.2fr) minmax(64px, 1fr) minmax(30px, 0.6fr);
-    gap: 16px 10px;
-    padding: 18px 16px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
+    grid-template-columns: minmax(0, max-content) minmax(max-content, 1fr) auto;
+    grid-template-areas: 'person person status' 'device device device' 'time campus owner';
+    gap: 8px 10px;
+    align-items: start;
+    padding: 16px 0;
+    border-top: 1px solid var(--line);
+  }
+  .records-table tr:first-child {
+    border-top: 0;
   }
   .records-table td {
     display: block;
@@ -516,24 +540,62 @@
     border: 0;
     min-width: 0;
   }
-  .records-table td[data-label]::before {
-    content: attr(data-label);
-    display: block;
+  .records-table td:first-child {
+    grid-area: person;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-items: baseline;
+    align-self: center;
+    font-size: 16px;
+  }
+  .records-table td:first-child .records-identity {
+    margin: 0;
+  }
+  .records-table .records-order-id,
+  .records-table td > strong.records-same-day {
+    display: none;
+  }
+  .records-table td[data-label='预约时间'],
+  .records-table td[data-label='校区'],
+  .records-table td[data-label='主修'] {
+    font-size: 12px;
+    line-height: 20px;
     color: var(--muted);
-    font-size: 11px;
-    margin-bottom: 6px;
+    margin: 0;
   }
-  .records-table td:first-child,
-  .records-table td:nth-child(5),
-  .records-table td:last-child {
-    grid-column: 1 / -1;
+  .records-table td[data-label='预约时间'] {
+    grid-area: time;
+    max-width: 46vw;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 8px;
   }
-  .records-table td:last-child button {
-    width: 100%;
+  .records-table td[data-label='预约时间'] > span:not(.field-status) {
+    margin: 0;
   }
-  .records-table td:nth-child(2) strong,
-  .records-table td:nth-child(2) > span {
+  .records-table td[data-label='状态'] {
+    grid-area: status;
+    justify-self: end;
+  }
+  .records-table td[data-label='主修'] {
+    grid-area: owner;
+    text-align: right;
+    max-width: 100px;
+  }
+  .records-table .records-owner-label {
+    display: inline;
+  }
+  .records-table td[data-label='校区'] {
+    grid-area: campus;
     white-space: nowrap;
+  }
+  .records-table td[data-label='校区']::after {
+    content: '校区';
+  }
+  .records-table td[data-label='设备'] {
+    grid-area: device;
   }
 }
 .workspace-section-nav {
@@ -874,10 +936,11 @@
     padding-bottom: 0;
     margin-bottom: 12px;
   }
-  .field-modal.member-detail-dialog .workspace-section-nav > button {
+  #staff-react-root .member-detail-dialog .workspace-section-nav > button {
     min-height: 44px;
     padding-inline: 0;
-    font-size: 13px;
+    font-size: clamp(12px, 3.4vw, 13px);
+    white-space: nowrap;
   }
   .member-memberships {
     gap: 16px;

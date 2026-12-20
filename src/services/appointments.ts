@@ -27,6 +27,7 @@ import { encryptText, decryptText, readStoredContact } from '../lib/privacy.ts';
 import {
   addDays,
   dateKey,
+  validDate,
   serviceDay,
   slotDeadline,
   expirationDeadline,
@@ -150,6 +151,13 @@ export function appointmentService(
         appointment: { ...(await this.lookup(item.id, token)), accessToken: token }
       };
     },
+    async overviewDay(user: StaffAccountDto, date: string) {
+      if (!validDate(date)) fail(400, '日期不正确');
+      const actor = await staffPlatform.scopedActor(user, 'repair.summary.read');
+      const { campuses } = appointmentScope(actor);
+      const rows = await appointments.overview(date, date, campuses, null);
+      return { items: overviewItems(rows, [date], clock()) };
+    },
     async overview(user: StaffAccountDto) {
       user = await staffPlatform.scopedActor(user, 'repair.summary.read');
       const instant = clock(),
@@ -163,33 +171,12 @@ export function appointmentService(
         serviceDay
       );
       if (nextServiceDate && nextServiceDate > end) {
-        const next = await appointments.overview(nextServiceDate, nextServiceDate, campuses);
+        const next = await appointments.overview(nextServiceDate, nextServiceDate, campuses, null);
         totals.push(...next.totals);
         capacities.push(...next.capacities);
       }
       if (nextServiceDate && !dates.includes(nextServiceDate)) dates.push(nextServiceDate);
-      const makeItems = (days: string[]) =>
-        capacities
-          .filter((row) => days.includes(row.date))
-          .map((row) => {
-            const { campus, date, time_slot: timeSlot, capacity } = row;
-            const total = totals.find(
-              (row) => row.campus === campus && row.date === date && row.time_slot === timeSlot
-            );
-            const occupied = total?.occupied ?? 0;
-            return {
-              campus,
-              date,
-              timeSlot,
-              capacity,
-              occupied,
-              paused: !!row.paused,
-              remaining: row.paused ? 0 : Math.max(0, capacity - occupied),
-              booked: total?.booked ?? 0,
-              inProgress: total?.in_progress ?? 0,
-              ended: Date.parse(slotDeadline(date, timeSlot)) <= instant.getTime()
-            };
-          });
+      const makeItems = (days: string[]) => overviewItems({ capacities, totals }, days, instant);
       const weekDates = Array.from({ length: 7 }, (_, index) => addDays(week.start, index)).filter(
         serviceDay
       );
@@ -432,4 +419,31 @@ export function appointmentService(
       },permission);
     }
   };
+}
+
+function overviewItems(
+  { capacities, totals }: Pick<Awaited<ReturnType<AppointmentRepository['overview']>>, 'capacities' | 'totals'>,
+  days: string[], instant: Date
+) {
+  return capacities
+    .filter((row) => days.includes(row.date))
+    .map((row) => {
+      const { campus, date, time_slot: timeSlot, capacity } = row;
+      const total = totals.find(
+        (row) => row.campus === campus && row.date === date && row.time_slot === timeSlot
+      );
+      const occupied = total?.occupied ?? 0;
+      return {
+        campus,
+        date,
+        timeSlot,
+        capacity,
+        occupied,
+        paused: !!row.paused,
+        remaining: row.paused ? 0 : Math.max(0, capacity - occupied),
+        booked: total?.booked ?? 0,
+        inProgress: total?.in_progress ?? 0,
+        ended: Date.parse(slotDeadline(date, timeSlot)) <= instant.getTime()
+      };
+    });
 }
