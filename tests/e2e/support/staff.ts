@@ -71,12 +71,8 @@ export async function staffPage(page: Page, label: string | RegExp) {
 }
 
 export async function dutyPage(page: import('@playwright/test').Page, tab: string) {
-  const content = await staffPage(page, /^(我的)?值班$/);
-  const task = content
-    .getByRole('navigation', { name: '值班任务', exact: true })
-    .getByRole('button', { name: tab, exact: true });
-  await task.click();
-  await expect(task).toHaveAttribute('aria-pressed', 'true');
+  const content = await staffPage(page, tab);
+  await expect(content.getByRole('heading', { level: 1, name: tab, exact: true })).toBeVisible();
   const panel = content.getByRole('region', { name: tab, exact: true });
   await expect(panel).toBeVisible();
   return panel;

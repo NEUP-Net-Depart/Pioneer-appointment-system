@@ -15,14 +15,18 @@ const destinations: Partial<
   'scene:today': ['现场工作', 'desk', '接待 接收 扫码 登记 接单 维修 保修 签到'],
   staff: ['现场工作', 'records', '预约 查询 返修 工单'],
   stats: ['现场工作', 'chart', '统计 工作量'],
-  duties: [
-    '排班考勤',
-    'calendar',
-    '今日 值班 排班 空闲 签到 考勤 补录 接替 调岗 志愿 时长 报表 导出'
-  ],
+  'duty-today': ['排班考勤', 'calendar', '今日值班 签到 考勤 补录'],
+  'duty-plan': ['排班考勤', 'dutyPlan', '安排下周 排班 空闲'],
+  'duty-mine': ['排班考勤', 'dutyMine', '我的值班 调班 接替 志愿 时长'],
+  'duty-history': ['排班考勤', 'chart', '统计与历史 报表 导出'],
   members: ['人员权限', 'people', '人员 成员 部门 导入 激活 账号 审核'],
   permissions: ['人员权限', 'shield', '角色 权限 授权'],
-  capacity: ['业务设置', 'settings', '预约 配置 名额 暂停 公告 地点 放号'],
+  'capacity-template': ['业务设置', 'template', '每周模板 预约 名额'],
+  'capacity-actual': ['业务设置', 'capacity', '日期实际容量 每日 名额'],
+  'capacity-locations': ['业务设置', 'location', '维修地点 地址'],
+  'capacity-serviceDays': ['业务设置', 'pausedCalendar', '暂停日期 停止服务'],
+  'capacity-rules': ['业务设置', 'clock', '放号时间 预约规则'],
+  'capacity-notices': ['业务设置', 'notice', '校区公告 通知'],
   'scene:mine': ['我的', 'person', '个人 资料'],
   settings: ['我的', 'shield', '账号 安全 密码 退出']
 };
@@ -47,11 +51,9 @@ export function groupWorkspaceEntries<T extends WorkspaceEntry>(entries: readonl
 }
 
 export function mobileWorkspaceEntries<T extends WorkspaceEntry>(entries: readonly T[]) {
-  const ids = ['duties', 'scene:today'];
-  const work = ids
-    .map((id) => entries.find((entry) => entry.id === id))
-    .filter((entry): entry is T => entry !== undefined)
-    .slice(0, 2);
+  const duty = entries.find((entry) => entry.id === 'duty-today' || entry.id === 'duty-mine');
+  const today = entries.find((entry) => entry.id === 'scene:today');
+  const work = [duty, today].filter((entry): entry is T => entry !== undefined);
   const records = entries.find((entry) => entry.id === 'staff');
   return [...work, ...(records ? [records] : [])];
 }

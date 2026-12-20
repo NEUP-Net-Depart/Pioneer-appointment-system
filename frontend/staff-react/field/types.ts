@@ -1,11 +1,12 @@
 import type { AppointmentSummaryDto, StoredRepairLink } from '../../../shared/appointment-types.ts';
 import type { IdentityLabel, PermissionDecisions } from '../../../shared/staff-types.ts';
+import type { WorkspaceEntry } from '../workspace-navigation.ts';
 
 export type { AttendanceRecordDto as AttendanceRecord } from '../../../shared/staff-types.ts';
 import type { AttendanceRecordDto } from '../../../shared/staff-types.ts';
 
 export interface FieldNavigationProps {
-  workspaceLinks?: { id: string; label: string; group?: string }[];
+  workspaceLinks?: WorkspaceEntry[];
   onLogout: () => void;
   onNavigate: (view: string) => void;
 }

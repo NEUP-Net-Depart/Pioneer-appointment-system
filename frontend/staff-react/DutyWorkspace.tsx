@@ -14,7 +14,6 @@ import { AttendanceManagement } from './AttendanceManagement.tsx';
 import { AttendanceReports } from './AttendanceReports.tsx';
 import { AttendancePersonHistory } from './AttendancePersonHistory.tsx';
 import { CampusScope } from './CampusScope.tsx';
-import { WorkspaceSections } from './WorkspaceSections';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
 import { pendingEditors } from './useUnsavedChanges.ts';
 import { staffPermission } from '../../shared/staff-access.ts';
@@ -30,11 +29,15 @@ interface PersonView {
 export function DutyWorkspace({
   user,
   initialCampus,
-  focus
+  focus,
+  section,
+  onSectionChange
 }: {
   user: StaffProfileDto;
   initialCampus?: string;
   focus?: DutyFocus | null;
+  section: string;
+  onSectionChange: (section: string) => void;
 }) {
   const active = useContext(ActivityContext);
   const manage = staffPermission(user, 'attendance.correct'),
@@ -57,7 +60,7 @@ export function DutyWorkspace({
   const openedRequests = useRef<string>(undefined);
   const campusFor = (task: keyof typeof scopes) =>
     campuses.includes(scopes[task]) ? scopes[task] : preferred;
-  const [tab, setTab] = useState(staffing ? 'today' : plan ? 'plan' : 'mine'),
+  const [tab, setTabState] = useState(section),
     [, setMineDirty] = useState(false),
     [dayDirty, setDayDirty] = useState(false),
     [planDirty, setPlanDirty] = useState(false),
@@ -67,6 +70,11 @@ export function DutyWorkspace({
     } | null>(null),
     [navigationBusy, setNavigationBusy] = useState(false),
     [navigationError, setNavigationError] = useState('');
+  useEffect(() => setTabState(section), [section]);
+  function setTab(next: string) {
+    setTabState(next);
+    onSectionChange(next);
+  }
   function navigateFromPlan(next: () => void) {
     if (pendingNavigation) return;
     if (tab !== 'plan' || !planDirty) {
@@ -178,18 +186,9 @@ export function DutyWorkspace({
   );
   return (
     <section className="react-page schedule-page duty-workspace">
-      <WorkspaceHeader group="排班考勤" title={staffing || plan ? '值班' : '我的值班'} />
-      <WorkspaceSections
-        label="值班任务"
-        items={tabs.map(([id, label]) => ({ id, label }))}
-        value={tab}
-        onChange={(id) => {
-          if (id !== tab)
-            navigateFromPlan(() => {
-              setReturnPerson(null);
-              setTab(id);
-            });
-        }}
+      <WorkspaceHeader
+        group="排班考勤"
+        title={tabs.find(([id]) => id === tab)?.[1] || '我的值班'}
       />
       {staffing &&
         panel(

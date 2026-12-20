@@ -41,7 +41,6 @@ import { ActivityContext, Modal, Notice } from './field/ui';
 import { ServiceDayEditor } from './ServiceDayEditor';
 import { ActualDayCapacity } from './ActualDayCapacity';
 import { ServiceLocationEditor } from './ServiceLocationEditor';
-import { WorkspaceSections } from './WorkspaceSections';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
 import { BookingSettingsEditor } from './BookingSettingsEditor';
 import './capacity.css';
@@ -61,11 +60,15 @@ const single = {
 export function CapacityEditor({
   user,
   active,
-  onNavigate
+  onNavigate,
+  initialMode = 'template',
+  onModeChange
 }: {
   user: StaffProfileDto;
   active: boolean;
   onNavigate?: (view: string) => void;
+  initialMode?: string;
+  onModeChange?: (mode: string) => void;
 }) {
   const rulesEditor = useRef<EditorHandle | null>(null);
   const noticesEditor = useRef<EditorHandle | null>(null),
@@ -113,7 +116,7 @@ export function CapacityEditor({
   const [drafts, setDrafts] = useState<CapacityDrafts>({});
   const [taskCampuses, setTaskCampuses] = useState<Record<string, string>>({}),
     [day, setDay] = useState(1),
-    [mode, setMode] = useState('template');
+    [mode, setModeState] = useState(initialMode);
   const [error, setError] = useState(''),
     [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false);
@@ -123,6 +126,11 @@ export function CapacityEditor({
   const [selections, setSelections] = useState<Record<string, GridSelection>>({}),
     [copied, setCopied] = useState(''),
     [extend, setExtend] = useState(false);
+  useEffect(() => setModeState(initialMode), [initialMode]);
+  function setMode(next: string) {
+    setModeState(next);
+    onModeChange?.(next);
+  }
   const [bulk, setBulk] = useState('5'),
     [scope, setScope] = useState('day'),
     [copyTarget, setCopyTarget] = useState(''),
@@ -574,21 +582,6 @@ export function CapacityEditor({
 
   return (
     <div className="capacity-editor">
-      <WorkspaceSections
-        label="预约配置视图"
-        items={[
-          { id: 'template', label: '每周模板' },
-          { id: 'actual', label: '日期实际容量' },
-          { id: 'locations', label: '维修地点' },
-          { id: 'serviceDays', label: '暂停日期' },
-          { id: 'rules', label: '放号时间' },
-          { id: 'notices', label: '校区公告' }
-        ]}
-        value={mode}
-        onChange={(value) => {
-          if (value !== mode) switchView(() => setMode(value));
-        }}
-      />
       <div className="capacity-context">
         <div className="capacity-campus-switch" role="group" aria-label="当前配置校区">
           {campuses.map((name) => (

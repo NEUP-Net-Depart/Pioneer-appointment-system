@@ -147,7 +147,7 @@ export function FieldApp({
             onCheckIn={openAttendance}
           />
         )}
-        {pendingExchanges > 0 && workspaceLinks.some((entry) => entry.id === 'duties') && (
+        {pendingExchanges > 0 && workspaceLinks.some((entry) => entry.id.startsWith('duty-')) && (
           <section className="field-roster-todo" aria-label="待查看的调班请求">
             <p>
               <span data-motion-value="text">

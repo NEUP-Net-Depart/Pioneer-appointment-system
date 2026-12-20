@@ -148,14 +148,20 @@ test('configuration tasks retain their own campus when changing views', async ({
     await route.fulfill({ response, json: { ...(await response.json()), homeCampus: '浑南' } });
   });
   await loginStaff(page);
-  const configuration = await staffPage(page, '预约配置');
+  let configuration = await staffPage(page, '每周模板');
+  await expect(
+    configuration.getByRole('heading', { level: 1, name: '每周模板', exact: true })
+  ).toBeVisible();
   const campus = configuration.getByRole('group', { name: '当前配置校区', exact: true });
   await expect(campus.getByRole('button', { name: '浑南校区', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true'
   );
   await campus.getByRole('button', { name: '南湖校区', exact: true }).click();
-  await configuration.getByRole('button', { name: '日期实际容量', exact: true }).click();
+  configuration = await staffPage(page, '日期实际容量');
+  await expect(
+    configuration.getByRole('heading', { level: 1, name: '日期实际容量', exact: true })
+  ).toBeVisible();
   await expect(campus.getByRole('button', { name: '浑南校区', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true'
@@ -166,12 +172,12 @@ test('configuration tasks retain their own campus when changing views', async ({
   await expect(
     configuration.getByRole('button', { name: '刷新每周模板', exact: true })
   ).toHaveCount(0);
-  await configuration.getByRole('button', { name: '每周模板', exact: true }).click();
+  await staffPage(page, '每周模板');
   await expect(campus.getByRole('button', { name: '南湖校区', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true'
   );
-  await configuration.getByRole('button', { name: '放号时间', exact: true }).click();
+  await staffPage(page, '放号时间');
   await expect(campus.getByRole('button', { name: '浑南校区', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true'

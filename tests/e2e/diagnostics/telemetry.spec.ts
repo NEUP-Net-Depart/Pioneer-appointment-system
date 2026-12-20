@@ -303,8 +303,7 @@ test('calendar, help and time gestures retain their field context and bound gest
       )
     ).toBe(true);
 
-  const configuration = await staffPage(page, '预约配置');
-  await configuration.getByRole('button', { name: '放号时间', exact: true }).click();
+  await staffPage(page, '放号时间');
   const field = page.getByLabel('放号时间（北京时间）', { exact: true });
   const id = await field.getAttribute('data-track');
   await page.getByRole('button', { name: '选择放号时间', exact: true }).click();

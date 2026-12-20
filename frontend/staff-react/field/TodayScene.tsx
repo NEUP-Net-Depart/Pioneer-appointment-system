@@ -111,7 +111,7 @@ function Orders({
                 onClick={() => onSelect(item.id)}
               >
                 <strong>
-                  {item.name} · {item.brand} {item.deviceModel || item.deviceType}
+                  {item.name} · {item.brand} {item.series} {item.deviceModel || item.deviceType}
                 </strong>
                 <span className="today-order-number">{item.id}</span>
                 <span>
