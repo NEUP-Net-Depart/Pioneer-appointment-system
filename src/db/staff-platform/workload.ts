@@ -2,14 +2,21 @@ import type { Database } from '../../platform/environment.ts';
 import type { MemberRepairDto } from '../../../shared/appointment-types.ts';
 import { rows } from './shared.ts';
 
-function firstHandledSql(campus?: string) {
-  return `
-        WITH requested AS (SELECT value AS member_id FROM json_each(?)),
+function firstHandled(members: string | readonly string[], asOf: string, campus?: string) {
+  const single = typeof members === 'string';
+  const requested = single ? '' : 'requested AS (SELECT value AS member_id FROM json_each(?)),';
+  const memberFilter = single ? '= ?' : 'IN (SELECT member_id FROM requested)';
+  const scope = campus ? [asOf, campus] : [asOf];
+  const args = single
+    ? [members, ...scope, members, ...scope]
+    : [JSON.stringify(members), ...scope, ...scope];
+  const sql = `
+        WITH ${requested}
         handled AS MATERIALIZED (
           SELECT actor_member_id AS member_id,
             json_extract(source_ref,'$.id') AS appointment_id, occurred_at AS handled_at
           FROM audit_events
-          WHERE actor_member_id IS NOT NULL AND actor_member_id IN (SELECT member_id FROM requested)
+          WHERE actor_member_id IS NOT NULL AND actor_member_id ${memberFilter}
             AND action IN ('repairs.started','repairs.transferred')
             AND json_extract(source_ref,'$.module')='repairs'
             AND json_extract(source_ref,'$.type')='appointment'
@@ -21,7 +28,7 @@ function firstHandledSql(campus?: string) {
           UNION ALL
           SELECT s.member_id,a.id,a.started_at
           FROM staff_accounts s JOIN appointments a INDEXED BY idx_appointments_assigned ON a.assigned_to=s.account
-          WHERE s.member_id IN (SELECT member_id FROM requested)
+          WHERE s.member_id ${memberFilter}
             AND a.started_at IS NOT NULL AND julianday(a.started_at)<=julianday(?)
             ${campus ? 'AND a.campus=?' : ''}
             AND NOT EXISTS (
@@ -31,22 +38,20 @@ function firstHandledSql(campus?: string) {
           SELECT member_id,appointment_id,MIN(julianday(handled_at)) AS handled_at
           FROM known GROUP BY member_id,appointment_id
         )`;
+  return { sql, args };
 }
 
 export function workloadRepository({ db }: { db: Database }) {
-  function handlingArgs(memberIds: readonly string[], asOf: string, campus?: string) {
-    const scope = campus ? [campus] : [];
-    return [JSON.stringify(memberIds), asOf, ...scope, asOf, ...scope];
-  }
   async function memberRepairMonths(memberId: string, asOf: string, campus: string) {
+    const { sql, args } = firstHandled(memberId, asOf, campus);
     return rows(
       await db
         .prepare(
-          `${firstHandledSql(campus)}
+          `${sql}
       SELECT strftime('%Y-%m',handled_at,'+8 hours') AS month,COUNT(*) AS orders
       FROM first_handled GROUP BY month ORDER BY month DESC`
         )
-        .bind(...handlingArgs([memberId], asOf, campus))
+        .bind(...args)
         .all<{ month: string; orders: number }>()
     );
   }
@@ -57,10 +62,11 @@ export function workloadRepository({ db }: { db: Database }) {
     { campus, monthEnd }: { campus?: string; monthEnd?: string } = {}
   ) {
     if (!memberIds.length) return [];
+    const { sql, args } = firstHandled(memberIds, asOf, campus);
     return rows(
       await db
         .prepare(
-          `${firstHandledSql(campus)}
+          `${sql}
         SELECT requested.member_id AS memberId,
           COUNT(first_handled.appointment_id) AS total,
           COALESCE(SUM(first_handled.handled_at>=julianday(?)${monthEnd ? ' AND first_handled.handled_at<julianday(?)' : ''}),0) AS monthly
@@ -68,7 +74,7 @@ export function workloadRepository({ db }: { db: Database }) {
         GROUP BY requested.member_id
       `
         )
-        .bind(...handlingArgs(memberIds, asOf, campus), monthStart, ...(monthEnd ? [monthEnd] : []))
+        .bind(...args, monthStart, ...(monthEnd ? [monthEnd] : []))
         .all<{ memberId: string; total: number; monthly: number }>()
     );
   }
@@ -80,7 +86,8 @@ export function workloadRepository({ db }: { db: Database }) {
     cursor: string
   ) {
     const limit = 20;
-    const args = [...handlingArgs([memberId], asOf), ...campuses];
+    const { sql, args } = firstHandled(memberId, asOf);
+    args.push(...campuses);
     const where = [`a.campus IN (${campuses.map(() => '?').join(',')})`];
     if (month) {
       where.push("strftime('%Y-%m',h.handled_at,'+8 hours')=?");
@@ -95,7 +102,7 @@ export function workloadRepository({ db }: { db: Database }) {
     const page = rows(
       await db
         .prepare(
-          `${firstHandledSql()}
+          `${sql}
       SELECT a.id, strftime('%Y-%m-%dT%H:%M:%fZ',h.handled_at) AS handledAt,
         a.campus,a.brand,a.device_model AS deviceModel,a.device_type AS deviceType,
         a.fault_type AS faultType,a.status,a.outcome

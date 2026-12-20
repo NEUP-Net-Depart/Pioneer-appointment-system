@@ -351,12 +351,11 @@ export function appointmentRepository(db: Database) {
       const [totals, capacities, pauses, nextService] = await db.batch([
         db
           .prepare(
-            `SELECT campus,date,time_slot,COUNT(*) FILTER (WHERE source='booking') AS occupied,
+            `SELECT campus,date,time_slot,COUNT(*) AS occupied,
           COUNT(CASE WHEN status='booked' THEN 1 END) AS booked,
           COUNT(CASE WHEN status='in_progress' THEN 1 END) AS in_progress
         FROM appointments WHERE ${scope} AND date>=? AND date<=?
-          AND (source='booking' OR status IN ('booked','in_progress'))
-          AND status<>'cancelled' GROUP BY campus,date,time_slot`
+          AND source='booking' AND status<>'cancelled' GROUP BY campus,date,time_slot`
           )
           .bind(...campuses, start, end),
         scheduleStatement(db, start, end, campuses),

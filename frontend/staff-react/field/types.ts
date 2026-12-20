@@ -11,6 +11,7 @@ export interface FieldNavigationProps {
 }
 
 export interface Appointment extends AppointmentSummaryDto {
+  source?: 'booking' | 'onsite';
   receivedAt?: string;
   receivedBy?: string;
   receivedByName?: string;

@@ -60,18 +60,30 @@ test('repair detail counts available extra photos separately from intake photos 
   assert.equal(detail.intake, null);
 });
 
-test('onsite repairs appear in overview status counts without using online capacity', async t => {
-  const { db, order } = repairScenario(t);
-  const date = '2026-11-05';
-  const slot = { date, time_slot: '19:00–19:30', source: 'onsite' } as const;
-  order('walk-in', { ...slot, status: 'in_progress' });
-  order('waiting', { ...slot, status: 'booked' });
-  order('elsewhere', { ...slot, campus: '浑南', status: 'booked' });
-  const { totals } = await appointmentRepository(db).overview(date, date, ['南湖'], null);
+test('onsite repairs appear in day records but never in the placeholder booking slot', async t => {
+  const { repo, users, service, order, calendar } = repairScenario(t, { time: '19:05' });
+  const actor = present(await users.find('20260001'));
+  const date = calendar.serviceDay;
+  const timeSlot = '19:00–19:30';
+  for (const source of ['booking', 'onsite']) {
+    for (const status of ['booked', 'in_progress'] as const) {
+      order(`${source}-${status}`, { source, status, time_slot: timeSlot });
+    }
+  }
+  order('cancelled', { source: 'booking', status: 'cancelled', time_slot: timeSlot });
+  order('elsewhere', { source: 'booking', campus: '浑南', time_slot: timeSlot });
+  const { totals } = await repo.overview(date, date, ['南湖'], null);
   assert.equal(totals.length, 1);
-  assert.equal(totals[0].occupied, 0);
+  assert.equal(totals[0].occupied, 2);
   assert.equal(totals[0].booked, 1);
   assert.equal(totals[0].in_progress, 1);
+  const slot = await service.list({ date, timeSlot, status: 'pending' }, actor);
+  assert.deepEqual(slot.items.map(item => item.id).sort(), ['booking-booked', 'booking-in_progress']);
+  assert.equal(slot.filteredCounts.booked, totals[0].booked);
+  assert.equal(slot.filteredCounts.in_progress, totals[0].in_progress);
+  const day = await service.list({ date, status: 'pending' }, actor);
+  assert.equal(day.items.length, 4);
+  assert.equal(day.items.filter(item => item.source === 'onsite').length, 2);
 });
 
 test('record defaults choose today when service is scheduled, including full and ended slots', () => {

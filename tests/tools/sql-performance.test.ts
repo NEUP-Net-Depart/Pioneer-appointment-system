@@ -46,8 +46,8 @@ test('staff pages bound D1 reads and isolate reports and queues from unrelated h
     assert.equal(response.status, 200, body);
     return { body, rows: profiler.snapshot().rowsRead, bytes: Buffer.byteLength(body) };
   }
-  async function sample(path: string) {
-    const { body, ...metrics } = await request(path);
+  async function sample(path: string, credential = token) {
+    const { body, ...metrics } = await request(path, credential);
     const page = JSON.parse(body) as { items: unknown[]; nextCursor: string | null };
     return { items: page.items.length, next: page.nextCursor, ...metrics };
   }
@@ -116,10 +116,26 @@ test('staff pages bound D1 reads and isolate reports and queues from unrelated h
   assert.deepEqual(report.rows.find(({ memberId, campusId }) => memberId === `member-${technician}` && campusId === 'campus-nanhu')?.workload, { monthly: 1, total: 1 });
   t.diagnostic(`${matrix} ${beforeNoise.rows} rows regardless of unrelated repair events`);
 
-  // The planner used to scan all completed orders and unrelated audit events for one detail.
+  // Use the same actions for another member to expose scans by action instead of by member.
+  await native.prepare(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<5020)
+    INSERT INTO audit_events(id,actor_member_id,actor_account,action,source_ref,occurred_at)
+    SELECT 'handling-'||x,member_id,account,
+      CASE WHEN x%2=0 THEN 'repairs.started' ELSE 'repairs.transferred' END,
+      json_object('module','repairs','type','appointment','id','noise-'||(2+(x-1)%999)),
+      '2026-10-28T11:00:00Z' FROM n JOIN staff_accounts ON account=CASE WHEN x<=20 THEN ? ELSE ? END`)
+    .bind(technician, leader).run();
+  const repairs = `/api/field/member-repairs?memberId=member-${technician}`;
   const technicianToken = signToken(present(await userRepository(native).find(technician)), secret);
   for (const statistics of ['fresh', 'analyzed']) {
     if (statistics === 'analyzed') await native.prepare('ANALYZE').run();
+    const first = await sample(repairs, adminToken);
+    assert.equal(first.items, 20);
+    assert.ok(first.next);
+    const second = await sample(`${repairs}&cursor=${encodeURIComponent(first.next)}`, adminToken);
+    assert.equal(second.items, 1);
+    assert.equal(second.next, null);
+    t.diagnostic(`${repairs} (${statistics}) ${first.rows} first-page rows, ${second.rows} second-page rows`);
+    assert.ok(first.rows < 1000 && second.rows < 1000, `Member pagination scanned unrelated events (${statistics})`);
     for (const credential of [technicianToken, adminToken]) {
       const detail = await request('/api/field/appointments/noise-1', credential);
       assert.equal(!!JSON.parse(detail.body).repairHistory, credential === adminToken);

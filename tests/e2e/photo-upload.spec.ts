@@ -509,11 +509,13 @@ test('records show the assigned technician and extra photos before opening the a
   await search.fill('现场测试同学');
   const row = page.locator('.records-table tbody tr').filter({ hasText: order.id });
   await expect(row).toContainText('主修：周宁');
+  await expect(row.locator('[data-label="预约时间"]')).toContainText('现场登记');
   expect(searches).toEqual(['现场测试同学']);
   await expect(page.getByRole('navigation', { name: '继续浏览预约' })).toHaveCount(0);
   await expect(row.getByRole('button', { name: /查看详情/ })).toBeVisible();
   await row.click({ position: { x: 10, y: 10 } });
   const dialog = page.getByRole('dialog', { name: '维修工单', exact: true });
+  await expect(dialog).toContainText('现场登记 · 南湖');
   const photos = dialog.getByRole('button', { name: '查看照片，补充 1 张 · 故障 1 张' });
   await expect(photos).toBeVisible();
   const trigger = dialog.getByRole('button', { name: '查看照片与附件' });

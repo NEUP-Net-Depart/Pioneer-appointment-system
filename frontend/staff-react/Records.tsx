@@ -489,7 +489,9 @@ export function Records({ user }: { user: StaffProfileDto }) {
                       >
                         {dayLabel(item.date)}
                       </strong>
-                      <span data-motion-value="text">{item.timeSlot}</span>
+                      <span data-motion-value="text">
+                        {item.source === 'onsite' ? '现场登记' : item.timeSlot}
+                      </span>
                     </td>
                     <td data-label="校区">{item.campus}</td>
                     <td data-label="主修">

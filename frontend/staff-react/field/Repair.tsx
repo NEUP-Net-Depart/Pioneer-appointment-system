@@ -123,7 +123,9 @@ function RepairOrder({
           <dt>预约时间</dt>
           <dd>
             <DataValue label="预约时间和校区">
-              {item ? `${item.date} ${item.timeSlot} · ${item.campus}` : undefined}
+              {item
+                ? `${item.date} ${item.source === 'onsite' ? '现场登记' : item.timeSlot} · ${item.campus}`
+                : undefined}
             </DataValue>
           </dd>
           <dt>故障</dt>
