@@ -1,25 +1,124 @@
-#staff-react-root .records-workspace .records-toolbar {
-  display: grid;
-  grid-template-columns: minmax(240px, 1fr) auto;
-  align-items: end;
-  gap: 12px;
-  padding: 16px 20px 8px;
-  border-bottom: 0;
-}
-#staff-react-root .records-workspace .records-toolbar > label {
-  width: auto;
-  min-width: 0;
-  max-width: none;
-}
-#staff-react-root .records-workspace .records-filter-actions {
+.records-query-context {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 20px 6px;
 }
-#staff-react-root .records-workspace .records-filter-actions > button {
-  min-height: 44px;
+.records-search {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  max-width: 520px;
+}
+.records-search svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+#staff-react-root .records-workspace .records-search input {
+  width: 100%;
+  height: 44px;
+  background: var(--workspace-subtle);
+  border: 1px solid transparent;
+  padding-left: 40px;
+}
+#staff-react-root .records-workspace .records-search input:focus {
+  background: white;
+  border-color: var(--muted);
+}
+.records-search input::placeholder {
+  font-size: clamp(12px, 3.5vw, 14px);
+  text-overflow: ellipsis;
+}
+.field-app .records-workspace .records-filter-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+  width: auto;
+}
+#staff-react-root .records-workspace .records-filter-actions > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: auto;
+  min-width: max-content;
+  min-height: 42px;
+  padding: 0 14px;
   white-space: nowrap;
+  border: 0;
+  border-radius: 0;
+  background: white;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+#staff-react-root .records-workspace .records-filter-actions > * + * {
+  border-left: 1px solid var(--line);
+}
+#staff-react-root
+  .records-workspace
+  .records-filter-actions
+  button:is(:hover, [aria-expanded='true']) {
+  background: var(--workspace-subtle);
+  color: var(--ink);
+}
+#staff-react-root .records-workspace .records-filter-actions button:focus-visible {
+  outline-offset: -3px;
+}
+#staff-react-root .records-workspace .records-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 0 20px 0 6px;
+  border-bottom: 1px solid var(--line);
+}
+#staff-react-root .records-workspace .records-result-meta {
+  padding: 0;
+  margin: 0;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+#staff-react-root .records-workspace .records-reset {
+  padding: 0;
+  min-height: 40px;
+  color: var(--ink);
+  border: 0;
+  background: transparent;
+  font-weight: 500;
+}
+#staff-react-root .records-filter-popover[data-kind='date'] .record-options {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#staff-react-root .records-filter-popover[data-kind='date'] .record-options button {
+  justify-content: center;
+  padding-inline: 2px;
+}
+.records-quick-days {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding-block: 6px;
+}
+#staff-react-root .records-quick-days button {
+  border: 1px solid transparent;
+  background: var(--workspace-subtle);
+  color: var(--ink);
+  min-height: 42px;
+}
+#staff-react-root .records-quick-days button:is(:hover, [aria-pressed='true']) {
+  border-color: var(--ink);
+  color: var(--ink);
 }
 .records-status-navigation {
   position: relative;
@@ -27,7 +126,7 @@
   align-items: stretch;
   overflow: hidden;
   border-bottom: 0;
-  padding-inline: 20px;
+  padding-inline: 0;
 }
 .records-status-measure {
   position: absolute;
@@ -37,71 +136,11 @@
   height: 0;
   overflow: hidden;
 }
-.records-active-filters {
-  display: flex;
-  align-items: center;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  gap: 8px;
-  padding: 16px 20px 4px;
-}
-.records-workspace .records-active-filters,
 .records-workspace .records-periods {
   scrollbar-width: none;
 }
-.records-workspace .records-active-filters::-webkit-scrollbar,
 .records-workspace .records-periods::-webkit-scrollbar {
   display: none;
-}
-.records-results {
-  min-height: calc(100dvh - 120px);
-}
-.records-query-context {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 20px 4px;
-}
-.records-query-context .records-active-filters {
-  flex: 1;
-  min-width: 0;
-  padding: 4px;
-  min-height: 44px;
-}
-#staff-react-root .records-workspace .records-query-context .records-result-meta {
-  flex-shrink: 0;
-  padding: 0;
-  white-space: nowrap;
-}
-#staff-react-root .records-active-filters > span,
-#staff-react-root .records-active-filters > button {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  height: 36px;
-  min-height: 36px;
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 4px 10px;
-  border: 1px solid transparent;
-  border-radius: 18px;
-  background: transparent;
-  color: #525b67;
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 20px;
-  margin: 0;
-  box-shadow: none;
-}
-#staff-react-root .records-active-filters > button,
-#staff-react-root .records-active-filters > span {
-  background: white;
-  color: var(--ink);
-  box-shadow:
-    0 2px 7px #17202b14,
-    0 0 0 1px #17202b08;
 }
 .records-filter-popover {
   position: fixed;
@@ -109,7 +148,7 @@
   padding: 8px;
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
-  border: 1px solid #e1e4e8;
+  border: 1px solid var(--line);
   border-radius: 12px;
   background: white;
   box-shadow: 0 8px 28px #17202b1f;
@@ -131,12 +170,11 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #333;
+  color: var(--ink);
   text-align: left;
 }
 #staff-react-root .records-filter-popover .record-options button:hover {
-  background: #f0f1f3;
-  color: #111;
+  background: var(--workspace-subtle);
 }
 #staff-react-root .records-filter-popover .record-options button[aria-pressed='true'] {
   background: transparent;
@@ -182,46 +220,11 @@
   background: currentColor;
   pointer-events: none;
 }
-#staff-react-root .records-workspace .records-toolbar input {
-  background: #f6f7f8;
-  border-color: transparent;
-}
-#staff-react-root .records-workspace .records-toolbar input:focus {
-  background: white;
-  border-color: #a3aab4;
-}
-#staff-react-root .records-workspace .records-filter-actions > button:not(.records-reset) {
-  background: transparent;
-  border-color: transparent;
-  color: var(--ink);
-}
-#staff-react-root .records-workspace .records-filter-actions > button:not(.records-reset)::after {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin: 0 0 3px 10px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
-}
-#staff-react-root .records-workspace .records-result-tools {
-  padding: 4px 20px 12px;
-}
-#staff-react-root .records-workspace .records-result-meta {
-  margin: 0;
-  padding: 0;
-  justify-content: flex-start;
-}
-#staff-react-root .records-active-filters > button:hover {
-  background: #f1f2f4;
-  color: var(--ink);
-}
 .records-filter-popover label {
   display: grid;
   gap: 8px;
   padding: 12px;
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--line);
   font-size: 13px;
 }
 #staff-react-root .records-filter-popover[data-kind='status'] .record-options button {
@@ -230,61 +233,262 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-#staff-react-root .records-workspace .records-reset {
-  border: 1px solid transparent;
-  background: #f1f2f4;
-  color: var(--ink);
-  font-weight: 500;
+@media (min-width: 901px) and (max-width: 1100px) {
+  #staff-react-root .records-workspace .records-filter-actions > * {
+    padding-inline: 9px;
+  }
+  .records-search input::placeholder {
+    font-size: 12px;
+  }
 }
 @media (max-width: 900px) {
-  .records-workspace .records-result-tools {
-    display: none;
+  .records-query-context {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px 16px 0;
+  }
+  .records-search {
+    max-width: none;
+  }
+  .field-app .records-workspace .records-filter-actions {
+    justify-content: space-between;
+  }
+  #staff-react-root .records-workspace .records-filter-actions > * {
+    padding: 0 6px;
+    flex: auto;
+    font-size: 13px;
+    gap: 4px;
   }
   #staff-react-root .records-workspace .records-toolbar {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-    padding: 16px 16px 4px;
+    padding: 0 10px 0 6px;
+    gap: 4px;
   }
-  #staff-react-root .records-workspace .records-filter-actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  }
-  #staff-react-root .records-workspace .records-filter-actions > button {
-    width: 100%;
-    min-width: 0;
-    padding-inline: 10px;
-    font-size: 13px;
-  }
-  .records-status-navigation {
-    padding-inline: 12px;
-  }
-  .records-active-filters {
-    padding-inline: 16px;
-  }
-  .records-query-context {
-    padding-inline: 16px;
-    gap: 8px;
-  }
-  .records-query-context .records-active-filters {
-    padding: 4px;
-    min-height: 44px;
-    max-height: 44px;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    gap: 6px;
-  }
-  #staff-react-root .records-workspace .records-result-tools {
-    padding-inline: 16px;
+  #staff-react-root .records-workspace .records-result-meta > span {
+    display: none;
   }
 }
-@media (max-width: 900px) {
-  #staff-react-root .records-active-filters > span,
-  #staff-react-root .records-active-filters > button {
-    height: 36px;
-    min-height: 36px;
-    border-radius: 18px;
+@media (max-width: 430px) {
+  #staff-react-root .records-workspace .records-filter-actions > * {
+    padding: 0 3px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 374px) {
+  .records-search svg {
+    display: none;
+  }
+  #staff-react-root .records-workspace .records-search input {
     padding-inline: 8px;
-    font-size: 11px;
+  }
+  #staff-react-root .records-workspace .records-filter-actions > * {
+    font-size: 12px;
+  }
+  .records-filter-actions svg {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  #staff-react-root .records-workspace > .workspace-heading {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  #staff-react-root .records-workspace .workspace-heading-actions {
+    width: auto;
+    gap: 6px;
+  }
+  .field-app .records-workspace .records-overview {
+    margin-bottom: 16px;
+  }
+  #staff-react-root .records-workspace .records-overview-disclosure > summary {
+    padding-inline: 16px;
+    align-items: center;
+  }
+  .records-workspace .records-overview-disclosure {
+    border-radius: 16px;
+  }
+  .field-app .records-campus-grid .records-campus,
+  .field-app .records-workspace .records-slot-main {
+    padding-inline: 0;
+  }
+  .records-workspace .records-slot-main > span {
+    justify-self: start;
+  }
+  .field-app .records-workspace .records-periods {
+    margin: 0 0 8px;
+    gap: 16px;
+    mask-image: linear-gradient(to right, black calc(100% - 18px), transparent);
+    padding-right: 18px;
+  }
+  .field-app .records-workspace .records-periods button {
+    padding-inline: 0;
+  }
+}
+.records-end {
+  display: flex;
+  justify-content: space-around;
+  padding: 8px 0;
+  margin: 0 16px;
+  border-top: 1px solid var(--line);
+}
+#staff-react-root .records-end button {
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  font-size: 14px;
+  padding: 0 6px;
+  min-height: 44px;
+}
+#staff-react-root .records-end button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.field-modal.records-filter-sheet[open] {
+  width: min(600px, calc(100vw - 32px));
+}
+.field-modal.records-filter-sheet > header {
+  padding-block: 14px;
+}
+#staff-react-root .records-filter-sheet > header button {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 0;
+}
+.records-filter-sheet .workspace-dialog-body {
+  display: grid;
+  gap: 22px;
+  scrollbar-gutter: auto;
+}
+.records-sheet-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+#staff-react-root .records-sheet-actions button {
+  min-width: 100px;
+  min-height: 44px;
+}
+#staff-react-root .records-sheet-actions .field-primary {
+  min-width: 160px;
+}
+.records-filter-sheet fieldset,
+.records-sheet-dates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  position: relative;
+}
+.records-filter-sheet fieldset[data-filter='timeSlot'] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.records-sheet-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.records-sheet-heading .workspace-date-field {
+  width: 160px;
+}
+#staff-react-root .records-sheet-heading h3,
+.records-filter-sheet legend {
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.records-filter-sheet legend {
+  margin-bottom: 10px;
+}
+.records-sheet-dates {
+  display: flex;
+  overflow-x: auto;
+  gap: 6px;
+}
+#staff-react-root
+  .records-filter-sheet
+  .workspace-dialog-body
+  :is(fieldset, .records-sheet-dates)
+  > button {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--workspace-subtle);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  min-height: 44px;
+  padding: 0 6px;
+}
+#staff-react-root .records-filter-sheet .workspace-dialog-body .records-sheet-dates > button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  flex: 1 0 46px;
+  min-height: 62px;
+  padding: 0;
+}
+.records-sheet-dates span {
+  font-size: 12px;
+}
+#staff-react-root
+  .records-filter-sheet
+  .workspace-dialog-body
+  :is(fieldset, .records-sheet-dates)
+  > button[aria-pressed='true'] {
+  border-color: var(--ink);
+  font-weight: 600;
+}
+#staff-react-root
+  .records-filter-sheet
+  .workspace-dialog-body
+  fieldset
+  > button.records-sheet-any-slot {
+  position: absolute;
+  right: 0;
+  top: -43px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+}
+.records-sheet-any-slot[aria-pressed='true'] {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+@media (max-width: 600px) {
+  .records-filter-sheet fieldset[data-filter='timeSlot'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .records-sheet-actions {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+  }
+  #staff-react-root .records-sheet-actions button,
+  #staff-react-root .records-sheet-actions .field-primary {
+    min-width: 0;
+  }
+  .records-filter-sheet .workspace-dialog-body {
+    gap: 18px;
+  }
+  .records-sheet-dates {
+    gap: 4px;
+  }
+  #staff-react-root .records-filter-sheet .workspace-dialog-body .records-sheet-dates > button {
+    flex-basis: 42px;
+    font-size: 13px;
   }
 }

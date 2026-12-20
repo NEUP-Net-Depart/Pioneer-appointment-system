@@ -310,17 +310,19 @@ test(
             await dialog.getByLabel('部分解决', { exact: true }).check();
             await dialog.getByLabel('简短处理说明').fill('系统恢复，键盘仍需更换（内部）');
             await dialog.getByRole('button', { name: '结束本次服务' }).click();
-            await expect(dialog.getByRole('button', { name: '保存结果更正' })).toBeVisible();
+            await expect(dialog.getByRole('button', { name: '更正结果' })).toBeVisible();
           }
         },
         {
           event: 'CORRECT',
 
           run: async () => {
+            await dialog.getByRole('button', { name: '更正结果' }).click();
             await dialog.getByLabel('已解决', { exact: true }).check();
             await dialog.getByLabel('简短处理说明').fill('键盘更换后通过复核（内部）');
             await dialog.getByRole('button', { name: '保存结果更正' }).click();
-            await expect(dialog.getByText('已解决 · 键盘更换后通过复核（内部）')).toBeVisible();
+            await expect(dialog.getByText('键盘更换后通过复核（内部）', { exact: true })).toBeVisible();
+            await expect(dialog.getByText('已解决', { exact: true })).toBeVisible();
           }
         },
         {
@@ -412,7 +414,8 @@ test('office reception lets hardware take over and a manager finish with the ori
           await dialog.getByLabel('部分解决', { exact: true }).check();
           await dialog.getByLabel('简短处理说明').fill('系统恢复，键盘仍需更换');
           await dialog.getByRole('button', { name: '结束本次服务', exact: true }).click();
-          await expect(dialog.getByText('部分解决 · 系统恢复，键盘仍需更换')).toBeVisible();
+          await expect(dialog.getByText('系统恢复，键盘仍需更换', { exact: true })).toBeVisible();
+          await expect(dialog.getByText('部分解决', { exact: true })).toBeVisible();
           await expect(dialog.locator('.repair-summary-fields').getByText('周宁', { exact: true })).toBeVisible();
         }
       }

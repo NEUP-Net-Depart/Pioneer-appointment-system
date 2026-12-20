@@ -39,6 +39,34 @@ function PhotoStatus({
   );
 }
 
+export function useStoredPhoto(id: string, photoId?: string) {
+  const active = useContext(ActivityContext);
+  const [remote, setRemote] = useState(''),
+    [error, setError] = useState(''),
+    [retry, setRetry] = useState(0);
+  useEffect(() => {
+    setRemote('');
+    setError('');
+    if (!active || !photoId) return;
+    const controller = new AbortController();
+    let url = '';
+    apiBlob(attachmentUrl(id, photoId), { signal: controller.signal })
+      .then((blob: Blob) => {
+        if (controller.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        setRemote(url);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError('照片加载失败');
+      });
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [active, id, photoId, retry]);
+  return { remote, error, retryLoad: () => setRetry((value) => value + 1) };
+}
+
 export function PhotoUpload<T extends PhotoSide | 'supplement'>({
   id,
   side,
@@ -102,10 +130,8 @@ export function PhotoUpload<T extends PhotoSide | 'supplement'>({
     setFilename(files[0].name);
     onFile(side, files[0]);
   }
-  const [remote, setRemote] = useState(''),
-    [error, setError] = useState(''),
-    [expanded, setExpanded] = useState(false),
-    [retry, setRetry] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  const { remote, error, retryLoad } = useStoredPhoto(id, preview ? undefined : photoId);
   const title = customLabel || `设备${side === 'front' ? '正面' : '背面'}`;
   const label = customLabel || `${title}照片`;
   useEffect(() => {
@@ -121,26 +147,8 @@ export function PhotoUpload<T extends PhotoSide | 'supplement'>({
     };
   }, [active]);
   useEffect(() => {
-    setRemote('');
-    setError('');
     setExpanded(false);
-    if (!active || !photoId || preview) return;
-    const controller = new AbortController();
-    let url = '';
-    apiBlob(attachmentUrl(id, photoId), { signal: controller.signal })
-      .then((blob: Blob) => {
-        if (controller.signal.aborted) return;
-        url = URL.createObjectURL(blob);
-        setRemote(url);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError('照片加载失败');
-      });
-    return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [active, id, photoId, preview, retry]);
+  }, [active, id, photoId, preview]);
   const src = preview || remote;
   return (
     <div
@@ -258,11 +266,7 @@ export function PhotoUpload<T extends PhotoSide | 'supplement'>({
       )}
       {checking && <small role="status">正在检查照片…</small>}
       {error && (
-        <button
-          data-track="staff.field.intakephotos.button.3"
-          type="button"
-          onClick={() => setRetry((value) => value + 1)}
-        >
+        <button data-track="staff.field.intakephotos.button.3" type="button" onClick={retryLoad}>
           重试加载
         </button>
       )}

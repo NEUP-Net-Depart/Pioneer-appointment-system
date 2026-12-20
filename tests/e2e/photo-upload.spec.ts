@@ -4,7 +4,7 @@ import type { AttachmentDto } from '../../shared/appointment-types.ts';
 import type { FieldOrder } from './support/staff.ts';
 import { runWorkflow } from '../fixtures/workflow-seed.ts';
 import { test, expect } from './support/fixtures.ts';
-import { loginStaff, staffPage, onsiteOrder, staffApi, chooseOption } from './support/staff.ts';
+import { loginStaff, staffPage, onsiteOrder, staffApi, chooseOption, dutyPage, publishDuty } from './support/staff.ts';
 import { PHOTO, chooseTime } from './support/student.ts';
 import { writeFile } from 'node:fs/promises';
 import { cameraPhoto, CORRUPT_JPEG, CORRUPT_HEIC } from '../fixtures/photos.ts';
@@ -483,6 +483,106 @@ test('repair tools protect drafts when cancelling, switching and closing', async
   await expect(dialog).toHaveCount(0);
 });
 
+test('records show the assigned technician and extra photos before opening the attachment list', async ({ page }) => {
+  await loginStaff(page, '20261003');
+  const order = await onsiteOrder(page);
+  await staffApi(page, `/api/appointments/${order.id}/status`, {
+    revision: order.revision, requestId: crypto.randomUUID(), status: 'in_progress',
+    photosCaptured: true, uploadTimedOut: true
+  }, 'PATCH');
+  for (const purpose of ['general', 'student_photo']) {
+    await staffApi(page, `/api/appointments/${order.id}/attachments`, {
+      filename: `${purpose}.png`, purpose, mimeType: 'image/png', data: PHOTO.toString('base64')
+    });
+  }
+  await staffPage(page, '预约记录');
+  const search = page.getByRole('searchbox', { name: '查找预约' });
+  await expect(search).not.toHaveAttribute('placeholder', /主修/);
+  const searches: string[] = [];
+  const photoReads: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith(`/api/appointments/${order.id}/attachments/`)) photoReads.push(url.pathname);
+    if (url.pathname === '/api/appointments' && !url.searchParams.get('date'))
+      searches.push(url.searchParams.get('q') || '');
+  });
+  await search.fill('现场测试同学');
+  const row = page.locator('.records-table tbody tr').filter({ hasText: order.id });
+  await expect(row).toContainText('主修：周宁');
+  expect(searches).toEqual(['现场测试同学']);
+  await expect(page.getByRole('navigation', { name: '继续浏览预约' })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: /查看详情/ })).toBeVisible();
+  await row.click({ position: { x: 10, y: 10 } });
+  const dialog = page.getByRole('dialog', { name: '维修工单', exact: true });
+  const photos = dialog.getByRole('button', { name: '查看照片，补充 1 张 · 故障 1 张' });
+  await expect(photos).toBeVisible();
+  const trigger = dialog.getByRole('button', { name: '查看照片与附件' });
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await photos.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(dialog.getByRole('button', { name: /general.png/ })).toBeInViewport();
+  await expect(dialog.getByRole('button', { name: /student_photo.png/ })).toBeVisible();
+  expect(photoReads).toHaveLength(0);
+  await dialog.getByRole('button', { name: /general.png/ }).click();
+  const preview = page.getByRole('dialog', { name: '补充照片', exact: true });
+  const image = preview.getByRole('img', { name: 'general.png' });
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await preview.getByRole('button', { name: '放大照片' }).click();
+  await preview.getByRole('button', { name: '适应窗口' }).click();
+  const download = page.waitForEvent('download');
+  await preview.getByRole('link', { name: '下载原图' }).click();
+  expect((await download).suggestedFilename()).toBe('general.png');
+  await preview.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  expect(photoReads).toHaveLength(1);
+});
+
+test('member and duty details load orders on demand and open the same repair', async ({ page, context }) => {
+  await loginStaff(page, '20261003');
+  const order = await onsiteOrder(page);
+  await staffApi(page, `/api/appointments/${order.id}/status`, {
+    revision: order.revision, requestId: crypto.randomUUID(), status: 'in_progress',
+    photosCaptured: true, uploadTimedOut: true
+  }, 'PATCH');
+  const manager = await context.newPage();
+  await loginStaff(manager);
+  await publishDuty(manager, { weekStart: '2026-10-05' });
+  const reads: URLSearchParams[] = [];
+  manager.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/field/member-repairs') reads.push(url.searchParams);
+  });
+  const people = await staffPage(manager, '人员管理');
+  await people.locator('.react-row').filter({ hasText: '周宁' }).getByRole('button', { name: '人员详情' }).click();
+  const editor = manager.getByRole('dialog', { name: '周宁', exact: true });
+  await expect(editor.getByRole('button', { name: '接单记录' })).toBeVisible();
+  await expect(editor.getByRole('button', { name: '任职身份', exact: true })).toBeVisible();
+  const sections = editor.getByRole('navigation', { name: '成员详情' }).getByRole('button');
+  expect(await sections.evaluateAll(buttons => buttons.every(button =>
+    button.getBoundingClientRect().top === buttons[0].getBoundingClientRect().top && button.scrollWidth <= button.clientWidth
+  ))).toBe(true);
+  expect(reads).toHaveLength(0);
+  await editor.getByRole('button', { name: '接单记录' }).click();
+  await editor.getByRole('button').filter({ hasText: order.id }).click();
+  const dialog = manager.getByRole('dialog', { name: '维修工单', exact: true });
+  await expect(dialog).toContainText(order.id);
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await editor.getByRole('button', { name: '关闭', exact: true }).click();
+  const history = await dutyPage(manager, '统计与历史');
+  await history.getByRole('button', { name: '考勤记录', exact: true }).click();
+  await history.getByRole('button', { name: '查看周宁的个人考勤' }).click();
+  const person = manager.getByRole('dialog', { name: '周宁 · 个人考勤' });
+  await person.getByRole('button', { name: /本月接单/ }).click();
+  await person.getByRole('button').filter({ hasText: order.id }).click();
+  await expect(dialog).toContainText(order.id);
+  expect(reads.map(params => params.get('memberId'))).toEqual(['member-20261003', 'member-20261003']);
+  expect(reads[1].get('month')).toBe('2026-10');
+  expect(reads[1].get('campusId')).toBe('campus-nanhu');
+});
+
 test('supplemental photos accept large originals through the shared dropzone and compress before upload', async ({ page }) => {
   const { order, dialog } = await orderWithPhotos(page, { received: true, selectPhotos: false });
   const attachments = dialog.getByRole('region', { name: '附件与设备照片', exact: true });
@@ -498,9 +598,15 @@ test('supplemental photos accept large originals through the shared dropzone and
   await panel.locator('.field-intake-photo').dispatchEvent('drop', { dataTransfer });
   await dataTransfer.dispose();
   await expect(panel.getByRole('img', { name: '补充照片', exact: true })).toBeVisible();
+  let detailReads = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === `/api/field/appointments/${order.id}`) detailReads++;
+  });
   await panel.getByRole('button', { name: '确认上传照片', exact: true }).click();
   await expect(panel).toHaveCount(0);
   await expect(attachments.getByRole('button', { name: /维修过程/ })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '查看照片，补充 1 张' })).toBeVisible();
+  expect(detailReads).toBe(0);
   const detail = await staffApi<FieldOrder>(page, `/api/field/appointments/${order.id}`, null, 'GET');
   expect(detail.frontPhotoId).toBeFalsy();
   expect(detail.backPhotoId).toBeFalsy();
@@ -569,7 +675,7 @@ for (const skip of [false, true]) test(`slow binary photos survive 30 seconds ${
     await dialog.getByLabel('已解决', { exact: true }).check();
     await dialog.getByLabel('简短处理说明').fill('照片上传期间完成维修');
     await dialog.getByRole('button', { name: '结束本次服务', exact: true }).click();
-    await expect(dialog.getByRole('button', { name: '保存结果更正', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '更正结果', exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(dialog).toBeHidden();
   }

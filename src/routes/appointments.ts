@@ -14,7 +14,10 @@ export const appointmentRoutes: Route[] = [
     return json(await context.services.appointments.edit(decodeURIComponent(match[1]),await readBody(context.request),await context.role('technician')));
   }],
   ['GET', /^\/api\/appointments\/overview$/, async context => {
-    return json(await context.services.appointments.overview(await context.role('technician')));
+    const user = await context.role('technician');
+    return json(context.query.date === undefined
+      ? await context.services.appointments.overview(user)
+      : await context.services.appointments.overviewDay(user, context.query.date));
   }],
   ['POST', /^\/api\/appointments\/([^/]+)\/link$/, async(context,match: string[])=>{
     await context.limit('write');

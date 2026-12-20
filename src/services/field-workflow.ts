@@ -32,6 +32,7 @@ type FieldAppointment = Omit<AppointmentRecord, RestrictedAppointmentField> &
 export type FieldWorkflow = ReturnType<typeof fieldWorkflow>;
 
 import { fail } from '../lib/http.ts';
+import { stringField } from '../lib/validation.ts';
 import { dateKey } from '../platform/time.ts';
 import { campusId } from '../modules/authorization/scopes.ts';
 import { scanCode } from '../lib/scan-code.ts';
@@ -72,6 +73,20 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
     if (!summaryRules.length) fail(403,'没有工单查询权限');
     const identityRules = appointmentAccessRules(authorizer,actor,'customer.identity.read',context);
     return {context,summaryRules,identityRules,searchCapabilities:searchCapabilities(context)};
+  }
+  async function memberRepairs(actor: StaffAccountDto, query: CampusQuery & { memberId?: string; month?: string; cursor?: string }) {
+    const memberId = stringField(query.memberId, '成员编号', 128, true);
+    const month = stringField(query.month, '接单月份', 7);
+    if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) fail(400, '月份不正确');
+    const cursor = stringField(query.cursor, '工单游标', 128);
+    const { context, summaryRules } = await listAccess(actor);
+    const campuses = summaryRules.map(rule => rule.campus).filter(campus => {
+      const target = { campusId: campusId(campus), memberId };
+      if (query.campusId && query.campusId !== target.campusId) return false;
+      return allowed(context, 'members.manage', target) || allowed(context, 'attendance.correct', target) || allowed(context, 'attendance.export', target);
+    });
+    if (!campuses.length) fail(403, '没有查看该人员接单记录的权限');
+    return repository.memberRepairs(memberId, new Date().toISOString(), campuses, month, cursor);
   }
   async function projectList(actor: StaffAccountDto,items: readonly AppointmentRecord[],providedContext?: StaffContext) {
     const context = providedContext || await staff.contextFor(actor);
@@ -194,19 +209,24 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
     return { items, hasMore: false };
   }
 
-  async function detail(actor: StaffAccountDto,id: string) {
-    const item = await appointments.find(id);
-    if (!item) fail(404,'工单不存在');
+  async function requireDetail(actor: StaffAccountDto, item: AppointmentRecord) {
     const context = await staff.contextFor(actor);
     const visible = await project(actor,item,context,true);
     if (!visible) fail(403,'没有该工单的访问权限');
     await repository.audit({actorMemberId:context.actor.memberId,actorAccount:actor.account,
-      action:'customer.contact.read',sourceRef:{module:'repairs',type:'appointment',id},
+      action:'customer.contact.read',sourceRef:{module:'repairs',type:'appointment',id:item.id},
       occurredAt:new Date().toISOString()});
+    return { context, visible };
+  }
+  async function detail(actor: StaffAccountDto,id: string) {
+    const item = await appointments.find(id);
+    if (!item) fail(404,'工单不存在');
+    const { context, visible } = await requireDetail(actor, item);
     const own = item.assignedMemberId === context.actor.memberId;
     const canInspect = allowed(context,'repair.correct',appointmentTarget(item));
     const canCorrect = item.status==='completed' && ((own && allowed(context,'repair.finish.own',appointmentTarget(item))) || allowed(context,'repair.correct',appointmentTarget(item)));
-    return {...visible,businessDate:dateKey(),serverNow:new Date().toISOString(),
+    const serverNow = new Date().toISOString();
+    return {...visible,businessDate:dateKey(),serverNow,
       canStart:allowed(context,'repair.start',appointmentTarget(item)) && item.status==='booked' && (!!item.receivedAt || item.date===dateKey()),
       canReceive:allowed(context,'repair.receive',appointmentTarget(item)) && item.status==='booked' && !item.receivedAt && item.date===dateKey(),
       canTransfer:allowed(context,'repair.transfer',appointmentTarget(item)) && item.status==='in_progress' && !own,
@@ -219,7 +239,7 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
           brand:item.brand,series:item.series,deviceModel:item.deviceModel,issue:item.issue,warranty:item.warranty,liquidMetal:item.liquidMetal,dellG15:item.dellG15}
       } : {}),
       customerHistory:(await appointments.customerHistory(item.studentId,actor.authorizedCampuses)).filter(row=>row.id!==id).map(row=>({id:row.id,date:row.date,brand:row.brand,series:row.series,deviceModel:row.deviceModel,faultType:row.faultType,outcome:row.outcome,repairNote:row.repairNote})),
-      intake:await repository.latestIntake(id),
+      ...await repository.intakeAndPhotoCounts(id,serverNow),
       repairCode:scanCode(item.id,secret)};
   }
   function campusScope(actor: StaffAccountDto,query: CampusQuery) {
@@ -286,5 +306,5 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
     }
     return {payloadHash:hash, requestId: key};
   }
-  return {projectList,listAccess,contactMatches,search,home,board,detail,requireEligible,requireIntake,receipt};
+  return {projectList,listAccess,contactMatches,search,home,board,detail,requireDetail,requireEligible,requireIntake,receipt,memberRepairs};
 }

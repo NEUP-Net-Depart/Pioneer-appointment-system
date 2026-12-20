@@ -115,6 +115,17 @@ test('staff pages bound D1 reads and isolate reports and queues from unrelated h
   assert.deepEqual(new Set(report.rows.map(({ campusId }) => campusId)), new Set(['campus-nanhu', 'campus-hunnan']));
   assert.deepEqual(report.rows.find(({ memberId, campusId }) => memberId === `member-${technician}` && campusId === 'campus-nanhu')?.workload, { monthly: 1, total: 1 });
   t.diagnostic(`${matrix} ${beforeNoise.rows} rows regardless of unrelated repair events`);
+
+  // The planner used to scan all completed orders and unrelated audit events for one detail.
+  const technicianToken = signToken(present(await userRepository(native).find(technician)), secret);
+  for (const statistics of ['fresh', 'analyzed']) {
+    if (statistics === 'analyzed') await native.prepare('ANALYZE').run();
+    for (const credential of [technicianToken, adminToken]) {
+      const detail = await request('/api/field/appointments/noise-1', credential);
+      assert.equal(!!JSON.parse(detail.body).repairHistory, credential === adminToken);
+      assert.ok(detail.rows < 200, `Repair detail (${statistics}) read ${detail.rows} rows`);
+    }
+  }
 });
 
 test('SQL budgets, S/M scaling and the issue #144 negative controls', async () => {

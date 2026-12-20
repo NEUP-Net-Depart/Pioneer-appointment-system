@@ -53,6 +53,7 @@ test('repair-induced relationship requires renewed confirmation and displays its
           await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
           await page.getByRole('button').filter({ hasText: child.id }).first().click();
           dialog = page.getByRole('dialog', { name: '维修工单', exact: true });
+          await dialog.locator('.repair-relations > summary').click();
           await chooseOption(
             page,
             dialog.getByRole('combobox', { name: '选择原工单', exact: true }),

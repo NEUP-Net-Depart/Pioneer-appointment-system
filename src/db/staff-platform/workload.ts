@@ -1,4 +1,5 @@
 import type { Database } from '../../platform/environment.ts';
+import type { MemberRepairDto } from '../../../shared/appointment-types.ts';
 import { rows } from './shared.ts';
 
 function firstHandledSql(campus?: string) {
@@ -71,5 +72,44 @@ export function workloadRepository({ db }: { db: Database }) {
         .all<{ memberId: string; total: number; monthly: number }>()
     );
   }
-  return { memberRepairWorkload, memberRepairMonths };
+  async function memberRepairs(
+    memberId: string,
+    asOf: string,
+    campuses: string[],
+    month: string,
+    cursor: string
+  ) {
+    const limit = 20;
+    const args = [...handlingArgs([memberId], asOf), ...campuses];
+    const where = [`a.campus IN (${campuses.map(() => '?').join(',')})`];
+    if (month) {
+      where.push("strftime('%Y-%m',h.handled_at,'+8 hours')=?");
+      args.push(month);
+    }
+    if (cursor) {
+      where.push(`(h.handled_at,h.appointment_id) <
+        (SELECT handled_at,appointment_id FROM first_handled WHERE appointment_id=?)`);
+      args.push(cursor);
+    }
+    // Start with this member's deduplicated IDs, even on large campuses.
+    const page = rows(
+      await db
+        .prepare(
+          `${firstHandledSql()}
+      SELECT a.id, strftime('%Y-%m-%dT%H:%M:%fZ',h.handled_at) AS handledAt,
+        a.campus,a.brand,a.device_model AS deviceModel,a.device_type AS deviceType,
+        a.fault_type AS faultType,a.status,a.outcome
+      FROM first_handled h CROSS JOIN appointments a ON a.id=h.appointment_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY h.handled_at DESC,h.appointment_id DESC LIMIT ?`
+        )
+        .bind(...args, limit + 1)
+        .all<MemberRepairDto>()
+    );
+    return {
+      items: page.slice(0, limit),
+      nextCursor: page.length > limit ? page[limit - 1].id : null
+    };
+  }
+  return { memberRepairWorkload, memberRepairMonths, memberRepairs };
 }

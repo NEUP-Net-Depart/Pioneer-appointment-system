@@ -106,14 +106,23 @@ export function fieldDomain({
     );
   }
 
-  async function latestIntake(id: string) {
+  async function intakeAndPhotoCounts(id: string, now: string) {
     const row = await db
       .prepare(
-        'SELECT verification_json FROM repair_intake_records WHERE appointment_id=? ORDER BY verified_at DESC,rowid DESC LIMIT 1'
+        `SELECT (SELECT verification_json FROM repair_intake_records WHERE appointment_id=?
+                  ORDER BY verified_at DESC,rowid DESC LIMIT 1) AS verification_json,
+                COUNT(*) FILTER (WHERE purpose='general') AS supplemental,
+                COUNT(*) FILTER (WHERE purpose='student_photo') AS student
+         FROM appointment_attachments
+         WHERE appointment_id=? AND expires_at>? AND mime_type LIKE 'image/%'`
       )
-      .bind(id)
-      .first<{ verification_json: string }>();
-    return parseJson(row?.verification_json, null);
+      .bind(id, id, now)
+      .first<{ verification_json: string | null; supplemental: number; student: number }>();
+    return {
+      intake: parseJson(row?.verification_json, null),
+      supplementalPhotoCount: row?.supplemental ?? 0,
+      studentPhotoCount: row?.student ?? 0
+    };
   }
 
   async function fieldContexts(memberIds: readonly string[], day: string | undefined) {
@@ -146,7 +155,7 @@ export function fieldDomain({
     listDepartments,
     listLocations,
     dutyEvent,
-    latestIntake,
+    intakeAndPhotoCounts,
     fieldContexts,
     busyRepairMembers
   };
