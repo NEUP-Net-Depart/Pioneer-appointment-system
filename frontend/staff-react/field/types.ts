@@ -11,6 +11,7 @@ export interface FieldNavigationProps {
 }
 
 export interface Appointment extends AppointmentSummaryDto {
+  source?: 'booking' | 'onsite';
   receivedAt?: string;
   receivedBy?: string;
   receivedByName?: string;
@@ -54,6 +55,8 @@ export interface Appointment extends AppointmentSummaryDto {
   businessDate?: string;
   frontPhotoId?: string;
   backPhotoId?: string;
+  supplementalPhotoCount?: number;
+  studentPhotoCount?: number;
   deviceType: string;
   brand: string;
   series: string;
@@ -61,6 +64,7 @@ export interface Appointment extends AppointmentSummaryDto {
   faultType: string;
   issue?: string;
   warranty?: string;
+  assignedTo?: string;
   assignedToName?: string;
   assignedMemberId?: string;
   startedAt?: string;

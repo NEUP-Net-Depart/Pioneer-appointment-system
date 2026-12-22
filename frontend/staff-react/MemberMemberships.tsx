@@ -220,7 +220,7 @@ export function MemberMemberships({
   return (
     <div className="member-memberships">
       <div className="member-memberships-heading">
-        <h3>任职与身份</h3>
+        <h3>任职身份</h3>
         {editable && !editing && (
           <div className="member-membership-actions" role="group" aria-label="任职管理操作">
             {detail.actions?.editSpecialIdentities && !retirementScheduled && (
@@ -437,7 +437,7 @@ export function MemberMemberships({
                 ? '退休返聘'
                 : target
                   ? `${correcting ? '修正' : '结束'} ${membershipLabel(target)}`
-                  : '新增任职与身份'}
+                  : '新增任职身份'}
             </legend>
             {retirementStart !== null ? (
               <>

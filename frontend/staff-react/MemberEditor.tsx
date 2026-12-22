@@ -15,6 +15,7 @@ import { UnsavedChangesDialog } from './UnsavedChangesDialog.tsx';
 import { CollegeSelect } from './CollegeSelect.tsx';
 import { MemberMemberships } from './MemberMemberships.tsx';
 import { MemberAccount } from './MemberAccount.tsx';
+import { MemberRepairs } from './MemberRepairs.tsx';
 import { MemberHistory } from './MemberHistory.tsx';
 import { staffPermission } from '../../shared/staff-access.ts';
 
@@ -242,7 +243,10 @@ export function MemberEditor({
             }}
             items={[
               { id: 'profile', label: '基本资料' },
-              { id: 'memberships', label: '任职与身份' },
+              { id: 'memberships', label: '任职身份' },
+              ...(staffPermission(user, 'repair.summary.read')
+                ? [{ id: 'repairs', label: '接单记录' }]
+                : []),
               ...(staffPermission(user, 'accounts.manage')
                 ? [{ id: 'participation', label: '账号管理' }]
                 : []),
@@ -410,6 +414,7 @@ export function MemberEditor({
                   </div>
                 )}
               {section === 'history' && <MemberHistory memberId={member.memberId} />}
+              {section === 'repairs' && <MemberRepairs memberId={member.memberId} />}
             </>
           )}
         </div>

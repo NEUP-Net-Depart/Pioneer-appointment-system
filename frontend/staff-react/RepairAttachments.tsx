@@ -1,18 +1,99 @@
 import type { PhotoProgress } from './field/intake-upload.ts';
+import { Download, Eye } from 'lucide-react';
+import type { Appointment } from './field/types.ts';
 import type { AttachmentDto } from '../../shared/appointment-types.ts';
 import type { ItemsResponse } from '../../shared/api-types.ts';
 import { failureFrom } from '../../shared/api-types.ts';
 import { track } from '../../shared/telemetry-client.ts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useContext, useEffect, useId, useState } from 'react';
-import { apiFetch } from '../../shared/api.ts';
+import {
+  type Ref,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState
+} from 'react';
+import { apiBlob } from '../../shared/api.ts';
 import { attachmentSize, attachmentUrl, uploadAttachments } from '../../shared/attachments.ts';
-import { ActivityContext, Notice } from './field/ui';
-import { PhotoUpload } from './field/IntakePhotos';
+import { ActivityContext, Modal, Notice } from './field/ui';
+import { PhotoUpload, useStoredPhoto } from './field/IntakePhotos';
 import { supplementalPhotoError } from './field/photos';
 import { useRepairTool } from './RepairTools';
 
-export function RepairAttachments({ id }: { id: string }) {
+const photoLabels = {
+  general: '补充照片',
+  student_photo: '故障照片',
+  intake_front: '接收正面照片',
+  intake_back: '接收背面照片'
+};
+
+function AttachmentPreview({
+  id,
+  file,
+  onClose
+}: {
+  id: string;
+  file: AttachmentDto;
+  onClose: () => void;
+}) {
+  const { remote, error, retryLoad } = useStoredPhoto(id, file.id);
+  const [unreadable, setUnreadable] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  return (
+    <Modal title={photoLabels[file.purpose]} onClose={onClose} className="repair-photo-dialog">
+      {error ? (
+        <>
+          <Notice>{error}</Notice>
+          <button type="button" data-track="staff.repairattachments.retry" onClick={retryLoad}>
+            重试加载
+          </button>
+        </>
+      ) : !remote ? (
+        <p role="status">正在加载照片…</p>
+      ) : (
+        <>
+          {unreadable ? (
+            <Notice>浏览器无法显示这张照片，请下载原图查看。</Notice>
+          ) : (
+            <div className="repair-photo-viewport">
+              <button
+                type="button"
+                data-track="staff.repairattachments.zoom"
+                aria-label={zoomed ? '适应窗口' : '放大照片'}
+                onClick={() => setZoomed(!zoomed)}
+              >
+                <img
+                  className={zoomed ? 'is-zoomed' : 'field-photo-enlarged'}
+                  src={remote}
+                  alt={file.filename}
+                  onError={() => setUnreadable(true)}
+                />
+              </button>
+            </div>
+          )}
+          <div className="repair-photo-caption">
+            <span>{file.filename}</span>
+            <a data-track="staff.repairattachments.original" download={file.filename} href={remote}>
+              <Download size={16} aria-hidden="true" />
+              下载原图
+            </a>
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+export function RepairAttachments({
+  id,
+  filesTrigger
+}: {
+  id: string;
+  filesTrigger: Ref<HTMLButtonElement>;
+}) {
   const active = useContext(ActivityContext);
   const filesId = useId(),
     uploadId = useId();
@@ -52,6 +133,12 @@ export function RepairAttachments({ id }: { id: string }) {
     enabled: active && filesTool.open
   });
   const files = result.data?.items;
+  const [viewing, setViewing] = useState<AttachmentDto | null>(null);
+  const filesPanel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (filesTool.open && !result.isPending)
+      filesPanel.current?.scrollIntoView({ block: 'nearest' });
+  }, [filesTool.open, result.isPending]);
   async function upload() {
     if (!selected || busy || checkingPhoto) return false;
     setBusy('upload');
@@ -66,6 +153,14 @@ export function RepairAttachments({ id }: { id: string }) {
           })
       });
       setSelected(null);
+      const detailKey = [`/api/field/appointments/${encodeURIComponent(id)}`];
+      // Only this photo changed. Keep the original freshness window for the rest of the order.
+      client.setQueryData<Appointment>(
+        detailKey,
+        (item) =>
+          item && { ...item, supplementalPhotoCount: (item.supplementalPhotoCount ?? 0) + 1 },
+        { updatedAt: client.getQueryState(detailKey)?.dataUpdatedAt }
+      );
       await client.invalidateQueries({ queryKey });
       return true;
     } catch (failureValue) {
@@ -82,9 +177,7 @@ export function RepairAttachments({ id }: { id: string }) {
     setBusy(file.id);
     setError('');
     try {
-      const response = await apiFetch(attachmentUrl(id, file.id));
-      if (!response.ok) throw new Error('附件读取失败，请重试。');
-      const url = URL.createObjectURL(await response.blob());
+      const url = URL.createObjectURL(await apiBlob(attachmentUrl(id, file.id)));
       const link = document.createElement('a');
       link.setAttribute('data-track', 'staff.repairattachments.dynamic.download');
       link.href = url;
@@ -103,6 +196,7 @@ export function RepairAttachments({ id }: { id: string }) {
     <section className="repair-attachments repair-action-row" aria-label="附件与设备照片">
       <button
         data-track="staff.repairattachments.button.1"
+        ref={filesTrigger}
         type="button"
         className="repair-tool-trigger"
         aria-expanded={filesTool.open}
@@ -125,7 +219,7 @@ export function RepairAttachments({ id }: { id: string }) {
       </button>
       <Notice>{error}</Notice>
       {filesTool.open && (
-        <div id={filesId} className="repair-attachment-list repair-control-panel">
+        <div ref={filesPanel} id={filesId} className="repair-attachment-list repair-control-panel">
           <Notice>{result.error?.message}</Notice>
           {result.error && (
             <button data-track="staff.repairattachments.button.3" onClick={() => result.refetch()}>
@@ -136,24 +230,37 @@ export function RepairAttachments({ id }: { id: string }) {
           {files ? (
             files.length ? (
               <ul className="record-attachments">
-                {files.map((file) => (
-                  <li data-motion-item="" key={file.id}>
-                    <button
-                      data-track="staff.repairattachments.button.4"
-                      disabled={!!busy}
-                      onClick={() => download(file)}
-                    >
-                      {busy === file.id ? '正在读取…' : file.filename}
-                      <small data-motion-value="text">{attachmentSize(file.size)}</small>
-                    </button>
-                  </li>
-                ))}
+                {files.map((file) => {
+                  const isPhoto = file.mimeType.startsWith('image/');
+                  const Icon = isPhoto ? Eye : Download;
+                  return (
+                    <li data-motion-item="" key={file.id}>
+                      <button
+                        type="button"
+                        data-track="staff.repairattachments.button.4"
+                        disabled={!!busy}
+                        aria-haspopup={isPhoto ? 'dialog' : undefined}
+                        onClick={() => (isPhoto ? setViewing(file) : download(file))}
+                      >
+                        <span>{busy === file.id ? '正在读取…' : file.filename}</span>
+                        <small data-motion-value="text">
+                          {isPhoto && `${photoLabels[file.purpose]} · `}
+                          {attachmentSize(file.size)}
+                        </small>
+                        <Icon size={16} aria-hidden="true" />
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className="field-muted">暂无可用附件。</p>
             )
           ) : null}
         </div>
+      )}
+      {viewing && filesTool.open && active && (
+        <AttachmentPreview id={id} file={viewing} onClose={() => setViewing(null)} />
       )}
       {uploadTool.open && (
         <form

@@ -54,166 +54,179 @@ export function RepairRelations({
       setBusy(false);
     }
   }
-  if (!historical.length && !item.parentAppointmentId && item.status !== 'completed') return null;
+  if (
+    !historical.length &&
+    !item.parentAppointmentId &&
+    !(item.status === 'completed' && item.canEdit)
+  )
+    return null;
   return (
-    <section className="field-form">
-      <h3>维修历史与工单关联</h3>
-      <Notice>{error}</Notice>
-      {item.parentAppointmentId && (
-        <p>
-          本次关联原单{' '}
-          <button
-            data-track="staff.repairrelations.button.1"
-            onClick={() => item.parentAppointmentId && onOpen(item.parentAppointmentId)}
-          >
-            {item.parentAppointmentId}
-          </button>
-          {' · '}
-          {(item.linkKind && repairLinkLabels[item.linkKind]) || '历史关联'}
-        </p>
-      )}
-      {parent && (
-        <p>
-          原单结果：{outcomeLabels[parent.outcome as keyof typeof outcomeLabels]} ·{' '}
-          {parent.repairNote}
-        </p>
-      )}
-      {!!historical.length && (
-        <div className="repair-history">
-          <button
-            data-track="staff.repairrelations.button.2"
-            type="button"
-            aria-expanded={historyOpen}
-            aria-controls={historyId}
-            onClick={() => setHistoryOpen((value) => !value)}
-          >
-            {historyOpen ? '收起历史维修' : '查看历史维修'}（{historical.length}）
-          </button>
-          {historyOpen && (
-            <ul id={historyId} className="repair-history-list">
-              {historical.map((row) => (
-                <li key={row.id}>
-                  <button
-                    data-track="staff.repairrelations.button.3"
-                    type="button"
-                    onClick={() => onOpen(row.id)}
-                  >
-                    {row.id}
-                  </button>
-                  <span>
-                    {row.date} · {row.brand} {row.deviceModel}
-                  </span>
-                  <span>
-                    {row.faultType} · {outcomeLabels[row.outcome as keyof typeof outcomeLabels]}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      {item.canEdit &&
-        !item.parentAppointmentId &&
-        ['booked', 'in_progress'].includes(item.status) && (
-          <label>
-            选择原工单
-            <Select
-              data-track="staff.repairrelations.select.4"
-              value={parentId}
-              onChange={(e) => {
-                setParentId(e.target.value);
-                setConfirmed(false);
-              }}
+    <details
+      className="repair-relations"
+      data-track="staff.repairrelations.details"
+      open={!!item.parentAppointmentId}
+    >
+      <summary data-track="staff.repairrelations.summary">
+        维修历史与工单关联{historical.length ? `（${historical.length}）` : ''}
+      </summary>
+      <div className="field-form">
+        <Notice>{error}</Notice>
+        {item.parentAppointmentId && (
+          <p>
+            本次关联原单{' '}
+            <button
+              data-track="staff.repairrelations.button.1"
+              onClick={() => item.parentAppointmentId && onOpen(item.parentAppointmentId)}
             >
-              <option value="">不关联原工单</option>
-              {historical.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.id} · {row.faultType}
-                </option>
-              ))}
-            </Select>
-          </label>
+              {item.parentAppointmentId}
+            </button>
+            {' · '}
+            {(item.linkKind && repairLinkLabels[item.linkKind]) || '历史关联'}
+          </p>
         )}
-      {item.canEdit &&
-        ((!item.parentAppointmentId &&
-          ['booked', 'in_progress'].includes(item.status) &&
-          parentId) ||
-          item.status === 'completed') && (
-          <>
+        {parent && (
+          <p>
+            原单结果：{outcomeLabels[parent.outcome as keyof typeof outcomeLabels]} ·{' '}
+            {parent.repairNote}
+          </p>
+        )}
+        {!!historical.length && (
+          <div className="repair-history">
+            <button
+              data-track="staff.repairrelations.button.2"
+              type="button"
+              aria-expanded={historyOpen}
+              aria-controls={historyId}
+              onClick={() => setHistoryOpen((value) => !value)}
+            >
+              {historyOpen ? '收起历史维修' : '查看历史维修'}（{historical.length}）
+            </button>
+            {historyOpen && (
+              <ul id={historyId} className="repair-history-list">
+                {historical.map((row) => (
+                  <li key={row.id}>
+                    <button
+                      data-track="staff.repairrelations.button.3"
+                      type="button"
+                      onClick={() => onOpen(row.id)}
+                    >
+                      {row.id}
+                    </button>
+                    <span>
+                      {row.date} · {row.brand} {row.deviceModel}
+                    </span>
+                    <span>
+                      {row.faultType} · {outcomeLabels[row.outcome as keyof typeof outcomeLabels]}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {item.canEdit &&
+          !item.parentAppointmentId &&
+          ['booked', 'in_progress'].includes(item.status) && (
             <label>
-              关联原因
+              选择原工单
               <Select
-                data-track="staff.repairrelations.select.5"
-                value={kind}
+                data-track="staff.repairrelations.select.4"
+                value={parentId}
                 onChange={(e) => {
-                  setKind(e.target.value);
+                  setParentId(e.target.value);
                   setConfirmed(false);
                 }}
               >
-                {repairLinkKinds.map((value) => (
-                  <option key={value} value={value}>
-                    {repairLinkLabels[value]}
+                <option value="">不关联原工单</option>
+                {historical.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.id} · {row.faultType}
                   </option>
                 ))}
               </Select>
             </label>
-            <label className="field-check">
-              <input
-                data-track="staff.repairrelations.input.6"
-                type="checkbox"
-                checked={confirmed}
-                onChange={(e) => setConfirmed(e.target.checked)}
-              />
-              <span>
-                {kind === 'repair_induced'
-                  ? '已核对为同一设备，且新故障由原维修引入'
-                  : '已核对为同一设备的原故障；无关的新故障不关联'}
-              </span>
-            </label>
-            {item.status === 'completed' && (
+          )}
+        {item.canEdit &&
+          ((!item.parentAppointmentId &&
+            ['booked', 'in_progress'].includes(item.status) &&
+            parentId) ||
+            item.status === 'completed') && (
+            <>
               <label>
-                本次已预约的工单编号
-                <input
-                  data-track="staff.repairrelations.input.7"
-                  value={targetId}
+                关联原因
+                <Select
+                  data-track="staff.repairrelations.select.5"
+                  value={kind}
                   onChange={(e) => {
-                    setTargetId(e.target.value.trim());
+                    setKind(e.target.value);
                     setConfirmed(false);
                   }}
-                />
+                >
+                  {repairLinkKinds.map((value) => (
+                    <option key={value} value={value}>
+                      {repairLinkLabels[value]}
+                    </option>
+                  ))}
+                </Select>
               </label>
-            )}
-            <button
-              data-track="staff.repairrelations.button.8"
-              disabled={busy || !confirmed || (item.status === 'completed' && !targetId)}
-              onClick={link}
-            >
-              关联现有工单
-            </button>
-            {item.status === 'completed' && (
+              <label className="field-check">
+                <input
+                  data-track="staff.repairrelations.input.6"
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(e) => setConfirmed(e.target.checked)}
+                />
+                <span>
+                  {kind === 'repair_induced'
+                    ? '已核对为同一设备，且新故障由原维修引入'
+                    : '已核对为同一设备的原故障；无关的新故障不关联'}
+                </span>
+              </label>
+              {item.status === 'completed' && (
+                <label>
+                  本次已预约的工单编号
+                  <input
+                    data-track="staff.repairrelations.input.7"
+                    value={targetId}
+                    onChange={(e) => {
+                      setTargetId(e.target.value.trim());
+                      setConfirmed(false);
+                    }}
+                  />
+                </label>
+              )}
               <button
-                data-track="staff.repairrelations.button.9"
-                disabled={busy || !confirmed}
-                onClick={() => setOnsite(true)}
+                data-track="staff.repairrelations.button.8"
+                disabled={busy || !confirmed || (item.status === 'completed' && !targetId)}
+                onClick={link}
               >
-                未预约，现场登记关联新单
+                关联现有工单
               </button>
-            )}
-          </>
+              {item.status === 'completed' && (
+                <button
+                  data-track="staff.repairrelations.button.9"
+                  disabled={busy || !confirmed}
+                  onClick={() => setOnsite(true)}
+                >
+                  未预约，现场登记关联新单
+                </button>
+              )}
+            </>
+          )}
+        {onsite && (
+          <Registration
+            campus={item.campus}
+            parent={item}
+            linkKind={kind}
+            onClose={() => setOnsite(false)}
+            onDone={(id) => {
+              setOnsite(false);
+              onChanged();
+              onOpen(id);
+            }}
+          />
         )}
-      {onsite && (
-        <Registration
-          campus={item.campus}
-          parent={item}
-          linkKind={kind}
-          onClose={() => setOnsite(false)}
-          onDone={(id) => {
-            setOnsite(false);
-            onChanged();
-            onOpen(id);
-          }}
-        />
-      )}
-    </section>
+      </div>
+    </details>
   );
 }

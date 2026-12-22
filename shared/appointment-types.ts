@@ -39,6 +39,18 @@ export interface AttachmentDto {
   purpose: AttachmentPurpose;
 }
 
+export interface MemberRepairDto {
+  id: string;
+  handledAt: string;
+  campus: string;
+  brand: string;
+  deviceModel: string;
+  deviceType: string;
+  faultType: string;
+  status: AppointmentStatus;
+  outcome: StoredRepairOutcome | null;
+}
+
 export interface AppointmentSummaryDto extends SlotSelection {
   id: string;
   revision: number;

@@ -54,7 +54,7 @@ test('member editing only offers manageable campuses and appointments @smoke', a
   const campus = member.getByRole('combobox', { name: '所属校区', exact: true });
   await expect(campus).toHaveText('南湖');
   await expect(campus).toBeDisabled();
-  await member.getByRole('button', { name: '任职与身份', exact: true }).click();
+  await member.getByRole('button', { name: '任职身份', exact: true }).click();
   await member.getByRole('button', { name: '新增任职', exact: true }).click();
   const organization = member.getByRole('combobox', { name: '正式部门 / 组织', exact: true });
   await organization.click();
@@ -67,7 +67,7 @@ test('member editing only offers manageable campuses and appointments @smoke', a
   await chooseOption(admin, adminCampus, 'campus-hunnan');
   await expect(adminCampus).toHaveText('浑南');
   await chooseOption(admin, adminCampus, 'campus-nanhu');
-  await adminEditor.getByRole('button', { name: '任职与身份', exact: true }).click();
+  await adminEditor.getByRole('button', { name: '任职身份', exact: true }).click();
   await adminEditor.getByRole('button', { name: '新增任职', exact: true }).click();
   await chooseOption(admin, adminEditor.getByRole('combobox', { name: '正式部门 / 组织', exact: true }), 'unit-device');
   await adminEditor.getByRole('combobox', { name: '职位', exact: true }).click();
@@ -88,7 +88,7 @@ test('superadmins can retire a member with existing appointments and revoke the 
   const row = people.locator('.react-row').filter({ hasText: '许晨' });
   await row.getByRole('button', { name: '人员详情', exact: true }).click();
   const editor = page.getByRole('dialog');
-  await editor.getByRole('button', { name: '任职与身份', exact: true }).click();
+  await editor.getByRole('button', { name: '任职身份', exact: true }).click();
   const badge = editor.locator('[data-identity="retired_elder"]');
   await expect(badge).toHaveCount(0);
   await editor.getByRole('button', { name: '退休返聘', exact: true }).click();
@@ -132,7 +132,7 @@ test('superadmins can retire a member with existing appointments and revoke the 
     .click();
   await retired
     .getByRole('dialog')
-    .getByRole('button', { name: '任职与身份', exact: true })
+    .getByRole('button', { name: '任职身份', exact: true })
     .click();
   await expect(retired.getByRole('button', { name: '退休返聘', exact: true })).toHaveCount(
     0
@@ -140,7 +140,7 @@ test('superadmins can retire a member with existing appointments and revoke the 
   await retired.close();
 
   await row.getByRole('button', { name: '人员详情', exact: true }).click();
-  await editor.getByRole('button', { name: '任职与身份', exact: true }).click();
+  await editor.getByRole('button', { name: '任职身份', exact: true }).click();
   await editor.getByRole('button', { name: '撤销返聘', exact: true }).click();
   await page.getByRole('dialog', { name: '撤销返聘' }).getByRole('button', { name: '确认撤销' }).click();
   await expect(badge).toHaveCount(0);
@@ -161,7 +161,7 @@ test('an appointment created today can end today and be added again', async ({ p
     .filter({ hasText: '当天结束测试' })
     .getByRole('button')
     .click();
-  await page.getByRole('dialog').getByRole('button', { name: '任职与身份', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '任职身份', exact: true }).click();
   const membership = page.getByRole('dialog').locator('.member-memberships');
   const history = membership.getByRole('region', { name: '任职与独立身份记录' });
   await history.getByRole('button', { name: '结束任职', exact: true }).click();
@@ -199,7 +199,7 @@ test('existing members can add a department and both independent identities toge
   await expect(
     page.getByRole('dialog').getByRole('button', { name: '新增任职', exact: true })
   ).toHaveCount(0);
-  await page.getByRole('dialog').getByRole('button', { name: '任职与身份', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '任职身份', exact: true }).click();
   const membership = page.getByRole('dialog').locator('.member-memberships');
   await membership.getByRole('button', { name: '新增任职', exact: true }).click();
   const department = membership.getByRole('combobox', { name: '正式部门 / 组织', exact: true });
@@ -320,7 +320,7 @@ test('mobile activation review protects selections across batches and clears the
   await people.locator('.react-row').filter({ hasText: '周宁' })
     .getByRole('button', { name: '人员详情', exact: true }).click();
   const member = page.getByRole('dialog', { name: '周宁' });
-  await member.getByRole('button', { name: '任职与身份', exact: true }).click();
+  await member.getByRole('button', { name: '任职身份', exact: true }).click();
   const actions = member.getByRole('region', { name: '任职与独立身份记录' }).getByRole('button');
   await expect(actions).toHaveCount(3);
   const positions = await actions.evaluateAll((buttons) =>
