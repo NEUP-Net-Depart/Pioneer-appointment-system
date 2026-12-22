@@ -42,7 +42,7 @@ import { WorkspaceSections } from './WorkspaceSections';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { StaffIdentity } from './StaffIdentity';
-import { RefreshTarget } from './WorkspaceToolbar.tsx';
+import { RefreshTarget, useRefreshTab } from './WorkspaceToolbar.tsx';
 import { MemberEditor } from './MemberEditor.tsx';
 import { staffPermission } from '../../shared/staff-access.ts';
 
@@ -108,6 +108,7 @@ export function Accounts({ user }: { user: StaffProfileDto }) {
   return (
     <section className="accounts-workspace">
       <WorkspaceSections
+        refreshable
         label="账号管理功能"
         items={sections}
         value={section}
@@ -492,6 +493,7 @@ export function ActivationReview({
   );
   const client = useQueryClient();
   const [view, setView] = useState<'pending' | 'history' | 'invites'>('pending');
+  const refreshTab = useRefreshTab();
   const search = useStaffSearch(initialSearch);
   const invitationSearch = useStaffSearch();
   const history = view === 'history';
@@ -651,7 +653,7 @@ export function ActivationReview({
           disabled={
             busy || changing || currentList.isFetching || selected.length > 0 || !!selectedMember
           }
-          key={String(showInvitations)}
+          key={JSON.stringify(showInvitations ? invitationKey : requestKey)}
           onRefresh={() => currentList.refetch({ throwOnError: true, cancelRefetch: false })}
         />
         {!qualificationsOnly && (
@@ -661,7 +663,7 @@ export function ActivationReview({
               type="button"
               aria-pressed={view === 'pending'}
               disabled={busy}
-              onClick={() => changeView('pending')}
+              {...refreshTab(view === 'pending', () => changeView('pending'))}
             >
               待审核
             </button>
@@ -670,7 +672,7 @@ export function ActivationReview({
               type="button"
               aria-pressed={history}
               disabled={busy}
-              onClick={() => changeView('history')}
+              {...refreshTab(view === 'history', () => changeView('history'))}
             >
               已处理
             </button>
@@ -680,7 +682,7 @@ export function ActivationReview({
                 type="button"
                 aria-pressed={view === 'invites'}
                 disabled={busy}
-                onClick={() => changeView('invites')}
+                {...refreshTab(view === 'invites', () => changeView('invites'))}
               >
                 激活资格
               </button>

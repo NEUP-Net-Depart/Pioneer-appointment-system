@@ -15,7 +15,7 @@ type GridDrag =
   | { type: 'fill'; source: GridRange; grid: string[][]; target: GridRange };
 
 import type { ItemsResponse } from '../../shared/api-types.ts';
-import { failureFrom } from '../../shared/api-types.ts';
+import { failureFrom, isObject } from '../../shared/api-types.ts';
 import type { SlotCapacityDto } from '../../shared/appointment-types.ts';
 import type { StaffProfileDto } from '../../shared/staff-types.ts';
 import type { GridCell, GridRange } from '../../shared/capacity-grid.ts';
@@ -37,7 +37,7 @@ import {
   repeatGridValue
 } from '../../shared/capacity-grid.ts';
 import { request } from './request.ts';
-import { useWorkspaceValue } from './workspace-session';
+import { useWorkspaceState, useWorkspaceValue } from './workspace-session';
 import { ActivityContext, Modal, Notice } from './field/ui';
 import { ServiceDayEditor } from './ServiceDayEditor';
 import { ActualDayCapacity } from './ActualDayCapacity';
@@ -112,7 +112,17 @@ export function CapacityEditor({
     }
   }
   const [drafts, setDrafts] = useState<CapacityDrafts>({});
-  const [taskCampuses, setTaskCampuses] = useState<Record<string, string>>({}),
+  const [taskCampuses, setTaskCampuses] = useWorkspaceState<Record<string, string>>(
+      'capacityCampuses',
+      (saved) =>
+        isObject(saved)
+          ? Object.fromEntries(
+              Object.entries(saved).filter(
+                (entry): entry is [string, string] => typeof entry[1] === 'string'
+              )
+            )
+          : {}
+    ),
     [day, setDay] = useState(1),
     [mode, setMode] = useWorkspaceValue('capacityTask', 'template', (value) =>
       ['actual', 'locations', 'serviceDays', 'rules', 'notices'].includes(value)
@@ -579,6 +589,7 @@ export function CapacityEditor({
   return (
     <div className="capacity-editor">
       <WorkspaceSections
+        refreshable
         label="预约配置视图"
         items={[
           { id: 'template', label: '每周模板' },

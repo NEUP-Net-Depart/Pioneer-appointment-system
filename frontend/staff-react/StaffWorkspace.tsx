@@ -6,7 +6,7 @@ import { Modal } from './field/ui';
 import { WorkspaceLauncher } from './WorkspaceLauncher';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import { PullRefresh } from '../PullRefresh';
-import { RefreshContext, type RefreshTask } from './WorkspaceToolbar';
+import { RefreshContext, usePageRefresh } from './WorkspaceToolbar';
 import { groupWorkspaceEntries, mobileWorkspaceEntries } from './workspace-navigation.ts';
 import { pendingEditors } from './useUnsavedChanges.ts';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
@@ -83,13 +83,12 @@ export function StaffWorkspace({
   const [manualSaveMessage, setManualSaveMessage] = useState('');
   const [navigationSaveLabel, setNavigationSaveLabel] = useState('');
   const navigationLock = useRef(false);
-  const [tasks] = useState(() => new Set<RefreshTask>());
-  const refreshPage = () => Promise.all(Array.from(tasks, (task) => task()));
+  const updates = usePageRefresh();
   function choose(id: string) {
     if (navigationLock.current || pending) return;
     setMore(null);
     if (id === active) {
-      void refreshPage();
+      void updates.refresh();
       return;
     }
     const editors = pendingEditors({ includeHidden: id === '__logout__' || id === '__refresh__' });
@@ -238,7 +237,9 @@ export function StaffWorkspace({
                     key={entry.id}
                     type="button"
                     className={active === entry.id ? 'active' : ''}
+                    aria-label={entry.label}
                     aria-current={active === entry.id ? 'page' : undefined}
+                    title={active === entry.id && updates.available ? '再次点击更新' : undefined}
                     onPointerEnter={() => onPrepare?.(entry.id)}
                     onFocus={() => onPrepare?.(entry.id)}
                     onTouchStart={() => onPrepare?.(entry.id)}
@@ -246,6 +247,11 @@ export function StaffWorkspace({
                   >
                     <WorkspaceIcon name={entry.icon} />
                     {entry.label}
+                    {active === entry.id && updates.available && (
+                      <span className="workspace-update-hint" aria-hidden="true">
+                        更新
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -272,10 +278,10 @@ export function StaffWorkspace({
       <PullRefresh
         key={active}
         scope="main.workspace-route:not([hidden])"
-        canRefresh={() => tasks.size > 0}
-        onRefresh={refreshPage}
+        canRefresh={() => updates.available}
+        onRefresh={updates.refresh}
       />
-      <RefreshContext.Provider value={tasks}>{children}</RefreshContext.Provider>
+      <RefreshContext.Provider value={updates}>{children}</RefreshContext.Provider>
       {opening && (
         <div className="workspace-navigation-status" role="status">
           正在打开{opening}…

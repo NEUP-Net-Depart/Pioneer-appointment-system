@@ -34,6 +34,7 @@ export function People({ user }: { user: StaffProfileDto }) {
     <section className="react-page people-workspace">
       <WorkspaceHeader group="人员权限" title="人员管理" />
       <WorkspaceSections
+        refreshable
         label="人员管理功能"
         items={sections}
         value={section}

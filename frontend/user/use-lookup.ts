@@ -122,16 +122,17 @@ export function useLookup(onAlias: (id: string) => void, toast: (message: string
 
   async function refresh({
     force = false,
+    manual = false,
     onlyId,
     telemetryPoll
-  }: { force?: boolean; onlyId?: string; telemetryPoll?: boolean } = {}) {
+  }: { force?: boolean; manual?: boolean; onlyId?: string; telemetryPoll?: boolean } = {}) {
     if (state.refreshing || state.cancelling || !state.active) return;
     readEntries();
     const targetId = onlyId || state.detailId;
     const maxAge = state.detailId ? detailFreshness : listFreshness;
     const entries = [...records.values()]
       .filter(
-        (row) => (!targetId || row.entry.id === targetId) && (force || needsUpdate(row, maxAge))
+        (row) => (!targetId || row.entry.id === targetId) && (manual || force || needsUpdate(row, maxAge))
       )
       .map((row) => row.entry);
     if (!entries.length) return;
@@ -161,6 +162,10 @@ export function useLookup(onAlias: (id: string) => void, toast: (message: string
     });
     state.refreshing = false;
     publish();
+    if (manual) {
+      const failures = results.filter((result) => result.status === 'rejected').length;
+      toast(!failures ? '更新完成' : failures === results.length ? '更新失败，请重试' : '部分预约更新失败');
+    }
   }
 
   async function showList() {

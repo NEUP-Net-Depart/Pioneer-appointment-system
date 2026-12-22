@@ -1,19 +1,23 @@
 import React from 'react';
 import { CountBadge } from './DataValue';
+import { useRefreshTab } from './WorkspaceToolbar';
 
 // Secondary navigation uses ordinary buttons with a pressed state. Every
 // section stays in the current workspace; no incomplete ARIA tab keyboard model.
 export function WorkspaceSections({
   label,
   items,
+  refreshable = false,
   value,
   onChange
 }: {
   label: string;
+  refreshable?: boolean;
   items: { id: string; label: string; count?: number }[];
   value: string;
   onChange: (id: string) => void;
 }) {
+  const tab = useRefreshTab();
   return (
     <nav
       className="workspace-section-nav"
@@ -32,7 +36,7 @@ export function WorkspaceSections({
           key={item.id}
           type="button"
           aria-pressed={value === item.id}
-          onClick={() => onChange(item.id)}
+          {...tab(refreshable && value === item.id, () => onChange(item.id))}
         >
           {item.label}
           {Object.hasOwn(item, 'count') && (

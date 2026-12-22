@@ -34,6 +34,24 @@ test('filters retain focus and selection', async ({ page }) => {
   await expect(trigger).toBeFocused();
 });
 
+test('daily attendance restores explicit selections only within the same Beijing day', async ({ page }) => {
+  await loginStaff(page);
+  const today = await dutyPage(page, '今日值班');
+  const day = today.getByLabel('值班日期');
+  await expect(day).toHaveValue('2026-10-15');
+  await page.clock.setFixedTime(new Date('2026-10-15T16:01:00Z'));
+  await page.reload();
+  await expect(day).toHaveValue('2026-10-16');
+  await day.fill('2026-10-12');
+  await page.reload();
+  await expect(day).toHaveValue('2026-10-12');
+  await page.clock.setFixedTime(new Date('2026-10-16T16:01:00Z'));
+  await page.reload();
+  await expect(day).toHaveValue('2026-10-17');
+  await today.getByRole('button', { name: '补录其他人员', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '补记漏签' })).toContainText('2026-10-17');
+});
+
 test('an old refresh cannot report success for a newly selected statistics scope', async ({
   page
 }) => {
@@ -78,6 +96,7 @@ test('an old refresh cannot report success for a newly selected statistics scope
     release();
   }
   await expect(statistics.locator('.workspace-refresh-progress')).toHaveCount(0);
+  await expect(page.locator('#toast')).not.toHaveText('更新完成');
 });
 
 test('searchable choices stay usable inside member dialogs and return focus', async ({ page }) => {
@@ -189,6 +208,40 @@ test('configuration tasks retain their own campus when changing views', async ({
     'aria-pressed',
     'true'
   );
+  await campus.getByRole('button', { name: '南湖校区', exact: true }).click();
+  await page.reload();
+  const rules = configuration.getByRole('button', { name: '放号时间', exact: true });
+  await expect(rules).toHaveAttribute('aria-pressed', 'true');
+  await expect(campus.getByRole('button', { name: '南湖校区' })).toHaveAttribute('aria-pressed', 'true');
+  const time = page.getByLabel('放号时间（北京时间）');
+  await expect(time).toBeEnabled();
+  await time.fill((await time.inputValue()) === '08:00' ? '09:00' : '08:00');
+  await expect(rules).not.toHaveAttribute('title', '再次点击更新');
+  const saved = page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith('/api/booking-settings'));
+  await configuration.getByRole('button', { name: '保存放号时间' }).click();
+  expect((await saved).postDataJSON().campus).toBe('南湖');
+  await expect(rules).toHaveAttribute('title', '再次点击更新');
+  await configuration.getByRole('button', { name: '日期实际容量', exact: true }).click();
+  await expect(campus.getByRole('button', { name: '浑南校区' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('repeating the current section reports manual failure and successful retry', async ({ page }) => {
+  await loginStaff(page);
+  const configuration = await staffPage(page, '预约配置');
+  const rules = configuration.getByRole('button', { name: '放号时间', exact: true });
+  await rules.click();
+  await expect(page.getByLabel('放号时间（北京时间）')).toBeEnabled();
+  const entry = page.locator('.field-sidebar [aria-current="page"]');
+  await entry.hover();
+  await expect(entry.locator('.workspace-update-hint')).toBeVisible();
+  const endpoint = '**/api/booking-settings/manage?*';
+  await page.route(endpoint, route => route.fulfill({ status: 503, json: { error: '读取失败' } }));
+  await rules.click();
+  await expect(page.locator('#toast.show')).toHaveText('更新失败，请重试');
+  await page.unroute(endpoint);
+  await configuration.getByRole('button', { name: '重试更新' }).click();
+  await expect(page.locator('#toast.show')).toHaveText('更新完成');
+  await expect(configuration.getByRole('button', { name: '重试更新' })).toHaveCount(0);
 });
 
 test('Sunday ends the Monday-based duty week and calendar selections use its Monday identifier', async ({ page }) => {

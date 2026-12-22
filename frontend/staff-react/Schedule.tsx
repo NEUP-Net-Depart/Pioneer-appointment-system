@@ -32,7 +32,7 @@ import { useDutyExchangeClock } from './useDutyExchangeClock.ts';
 import { CampusScope } from './CampusScope.tsx';
 import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { Attendance } from './Attendance';
-import { useWorkspaceValue } from './workspace-session';
+import { useWorkspacePeriod } from './workspace-session';
 import { addDays, dateKey, dutyWeekKey, formatDate, validDate } from '../../shared/time.ts';
 import { isRetiredElder } from '../../shared/staff-identities.ts';
 import {
@@ -145,7 +145,7 @@ export function Schedule({
   const client = useQueryClient();
   const active = useContext(ActivityContext),
     lock = useRef(false);
-  const [week, setWeek] = useWorkspaceValue(
+  const [week, setWeek] = useWorkspacePeriod(
     'myWeek',
     dutyWeekKey(),
     (value) => validDate(value) && dutyWeekKey(value) === value

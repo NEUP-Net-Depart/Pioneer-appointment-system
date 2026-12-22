@@ -2,7 +2,9 @@ import { useEffect, useRef } from 'react';
 import './pull-refresh.css';
 
 export function hasOpenDialog() {
-  return !!document.querySelector('dialog[open], [aria-modal=true]');
+  return Array.from(document.querySelectorAll('dialog[open], [aria-modal=true]')).some(
+    (dialog) => dialog.getClientRects().length > 0 && getComputedStyle(dialog).visibility === 'visible'
+  );
 }
 
 export function PullRefresh({

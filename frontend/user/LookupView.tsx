@@ -97,7 +97,7 @@ export function LookupView({
   return (
     <section className={'view' + (active ? ' is-active' : '')} id="lookup-view" data-view="lookup">
       {active && !empty && (
-        <PullRefresh scope="#lookup-view" onRefresh={() => lookup.refresh({ force: true })} />
+        <PullRefresh scope="#lookup-view" onRefresh={() => lookup.refresh({ manual: true })} />
       )}
       <section id="lookup-list" hidden={detailId !== null}>
         <div className="student-heading title-row">
@@ -160,7 +160,7 @@ export function LookupView({
                     className="secondary-btn"
                     type="button"
                     data-retry-id={entry.id}
-                    onClick={() => void lookup.refresh({ force: true, onlyId: entry.id })}
+                    onClick={() => void lookup.refresh({ manual: true, onlyId: entry.id })}
                   >
                     重试此预约
                   </button>

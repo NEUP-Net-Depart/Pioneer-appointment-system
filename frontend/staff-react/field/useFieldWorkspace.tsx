@@ -79,7 +79,7 @@ export function useFieldWorkspace({
       const age = Math.max(0, Date.now() - result.dataUpdatedAt);
       if (age < 500) {
         await new Promise((resolve) => setTimeout(resolve, 500 - age));
-        if (hasOpenDialog() || document.hidden) return;
+        if (hasOpenDialog() || document.hidden) throw new DOMException('已取消更新', 'AbortError');
       }
     }
     return Promise.all(

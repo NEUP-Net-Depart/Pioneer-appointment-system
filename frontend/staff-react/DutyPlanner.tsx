@@ -26,7 +26,7 @@ import { ActivityContext, Modal } from './field/ui';
 import { request } from './request.ts';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
 import { addDays, dutyWeekKey, formatInstant, validDate } from '../../shared/time.ts';
-import { useWorkspaceValue } from './workspace-session';
+import { useWorkspacePeriod } from './workspace-session';
 import { activeMemberships, membershipLabel } from '../../shared/staff-organization.ts';
 import {
   dutyChanges,
@@ -85,7 +85,7 @@ export function DutyPlanner({
   const active = useContext(ActivityContext),
     lock = useRef(false),
     saveId = useRef(crypto.randomUUID());
-  const [week, setWeek] = useWorkspaceValue(
+  const [week, setWeek] = useWorkspacePeriod(
       'planWeek',
       addDays(dutyWeekKey(), 7),
       (value) => validDate(value) && dutyWeekKey(value) === value

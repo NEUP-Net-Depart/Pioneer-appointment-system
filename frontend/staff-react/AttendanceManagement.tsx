@@ -32,7 +32,7 @@ import { useUnsavedChanges } from './useUnsavedChanges.ts';
 import { DataValue } from './DataValue';
 import { Select, DatePicker } from './SelectionControls.tsx';
 import { TimePicker } from './TimePicker.tsx';
-import { useWorkspaceValue } from './workspace-session';
+import { useWorkspacePeriod } from './workspace-session';
 import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { compareAttendanceDepartments } from '../../shared/attendance-status.ts';
 
@@ -68,7 +68,7 @@ export function AttendanceManagement({
   const client = useQueryClient();
   const active = useContext(ActivityContext),
     lock = useRef(false);
-  const [day, setDay] = useWorkspaceValue('attendanceDay', dateKey(), validDate),
+  const [day, setDay] = useWorkspacePeriod('attendanceDay', dateKey(), validDate),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');

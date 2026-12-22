@@ -191,6 +191,7 @@ export function DutyWorkspace({
     <section className="react-page schedule-page duty-workspace">
       <WorkspaceHeader group="排班考勤" title={staffing || plan ? '值班' : '我的值班'} />
       <WorkspaceSections
+        refreshable
         label="值班任务"
         items={tabs.map(([id, label]) => ({ id, label }))}
         value={tab}

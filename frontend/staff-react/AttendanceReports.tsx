@@ -17,12 +17,12 @@ import { failureFrom } from '../../shared/api-types.ts';
 import { track } from '../../shared/telemetry-client.ts';
 import { useContext, useState } from 'react';
 import { ActivityContext } from './field/ui';
-import { useWorkspaceValue } from './workspace-session';
+import { useWorkspacePeriod, useWorkspaceValue } from './workspace-session';
 import { WorkspaceHeader } from './WorkspaceHeader';
 import { AttendanceReportSettings } from './AttendanceReportSettings.tsx';
 import { CampusScope } from './CampusScope.tsx';
 import { DatePicker } from './SelectionControls.tsx';
-import { RefreshTarget } from './WorkspaceToolbar.tsx';
+import { RefreshTarget, useRefreshTab } from './WorkspaceToolbar.tsx';
 import { WeeklyAttendanceExport } from './WeeklyAttendanceExport.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dateKey } from '../../shared/time.ts';
@@ -70,7 +70,8 @@ export function AttendanceReports({
   onOpenPerson
 }: ReportsProps) {
   const active = useContext(ActivityContext);
-  const [month, setMonth] = useWorkspaceValue('reportMonth', monthNow(), (value) =>
+  const refreshTab = useRefreshTab();
+  const [month, setMonth] = useWorkspacePeriod('reportMonth', monthNow(), (value) =>
     /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
   );
   const defaultCampus = preferredCampus(
@@ -205,11 +206,7 @@ export function AttendanceReports({
               data-track="staff.attendancereports.button.8"
               type="button"
               aria-pressed={tab === 'volunteer'}
-              onClick={() => {
-                if (tab !== 'volunteer') {
-                  setTab('volunteer');
-                }
-              }}
+              {...refreshTab(tab === 'volunteer', () => setTab('volunteer'))}
             >
               志愿时长
             </button>
@@ -217,11 +214,7 @@ export function AttendanceReports({
               data-track="staff.attendancereports.button.9"
               type="button"
               aria-pressed={tab === 'matrix'}
-              onClick={() => {
-                if (tab !== 'matrix') {
-                  setTab('matrix');
-                }
-              }}
+              {...refreshTab(tab === 'matrix', () => setTab('matrix'))}
             >
               考勤记录
             </button>
