@@ -3,6 +3,7 @@ import { useContext } from 'react';
 import { ActivityContext, Notice, time } from './field/ui';
 import { WorkspaceHeader } from './WorkspaceHeader';
 import { RefreshTarget } from './WorkspaceToolbar.tsx';
+import { listRefreshPolicy } from './query-client';
 
 type Record = {
   id: string;
@@ -30,8 +31,7 @@ export function Attendance({
     enabled: routeActive,
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor || undefined,
-    refetchOnWindowFocus: (query) => (query.state.data?.pages.length ?? 0) <= 1,
-    staleTime: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? 120000 : 30000),
+    ...listRefreshPolicy,
     refetchInterval: false
   });
   const items = [
@@ -60,6 +60,7 @@ export function Attendance({
         <div className="field-section-heading">
           <h2>本人签到历史</h2>
           <RefreshTarget
+            updatedAt={result.dataUpdatedAt}
             failed={result.isError}
             data-track="staff.attendance.button.2"
             onRefresh={() => result.refetch({ throwOnError: true, cancelRefetch: false })}

@@ -33,6 +33,7 @@ import { DataValue } from './DataValue';
 import { Select, DatePicker } from './SelectionControls.tsx';
 import { TimePicker } from './TimePicker.tsx';
 import { useWorkspacePeriod } from './workspace-session';
+import { useDutyDay } from './useDutyExchangeClock';
 import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { compareAttendanceDepartments } from '../../shared/attendance-status.ts';
 
@@ -68,14 +69,16 @@ export function AttendanceManagement({
   const client = useQueryClient();
   const active = useContext(ActivityContext),
     lock = useRef(false);
-  const [day, setDay] = useWorkspacePeriod('attendanceDay', dateKey(), validDate),
-    [busy, setBusy] = useState(false),
+  const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
   const [form, setForm] = useState<AttendanceForm | null>(null),
     [token, setToken] = useState<{ token: string; expiresAt: string } | null>(null);
   const [sourcePerson, setSourcePerson] = useState<AttendancePerson | null>(null);
-  const today = dateKey();
+  const today = useDutyDay(active && !form && !sourcePerson && !token && !busy);
+  const [day, setDay] = useWorkspacePeriod('attendanceDay', today, validDate, {
+    followDefault: true
+  });
   const live = day === today && !form && !busy;
   const result = useQuery<AttendanceDayDto>({
     queryKey: ['/api/attendance/day', { campusId, businessDate: day }],
@@ -396,6 +399,11 @@ export function AttendanceManagement({
         </div>
         <div className="duty-attendance-actions">
           <RefreshTarget
+            updatedAt={
+              memberIds.length
+                ? Math.min(result.dataUpdatedAt, workload.dataUpdatedAt)
+                : result.dataUpdatedAt
+            }
             failed={result.isError || workload.isError}
             data-track="staff.attendancemanagement.button.6"
             key={`${campusId}:${day}`}

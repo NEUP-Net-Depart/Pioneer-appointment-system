@@ -937,16 +937,6 @@ body.staff-mode.field-mode {
 .field-app .field-sidebar nav button.active {
   box-shadow: inset 3px 0 #252d38;
 }
-.workspace-update-hint {
-  margin-inline-start: auto;
-  color: #55606e;
-  font-size: 12px;
-  font-weight: 500;
-  visibility: hidden;
-}
-.workspace-nav-items button:is(:hover, :focus-visible) .workspace-update-hint {
-  visibility: visible;
-}
 .field-modal .workspace-launcher-group button {
   display: flex;
   align-items: center;

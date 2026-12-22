@@ -999,7 +999,8 @@ export const CONTROL_IDS = [
   "student.repair-qr.dynamic.button",
   "student.signature.undo",
   "student.slot-picker.dynamic.choice",
-  "verifier.index.button.1"
+  "verifier.index.button.1",
+  "workspace.update-time"
 ];
 export const ROUTE_DEFINITIONS = [
   {
@@ -1622,6 +1623,7 @@ export const ERROR_CODES = [
 ];
 export const SOURCE_FILES = [
   "frontend/PullRefresh.tsx",
+  "frontend/UpdateTime.tsx",
   "frontend/staff-react/AccountSettings.tsx",
   "frontend/staff-react/Accounts.tsx",
   "frontend/staff-react/ActualDayCapacity.tsx",

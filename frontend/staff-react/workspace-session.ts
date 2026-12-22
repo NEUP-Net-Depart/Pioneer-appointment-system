@@ -1,13 +1,36 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type SetStateAction
+} from 'react';
 import { isObject } from '../../shared/api-types.ts';
+import { dateKey } from '../../shared/time.ts';
+import type { StaffProfileDto } from '../../shared/staff-types.ts';
 
 const sessionKey = 'staff-workspace';
-export const WorkspaceAccount = createContext('');
+export const WorkspaceScope = createContext('');
 
-function readWorkspace(account: string): Record<string, unknown> {
+export function workspaceScope(user: StaffProfileDto) {
+  return JSON.stringify([
+    user.account,
+    user.memberId,
+    user.authVersion,
+    user.role,
+    user.homeCampus,
+    user.authorizedCampuses,
+    Object.keys(user.permissions)
+      .filter((code) => user.permissions[code])
+      .sort()
+  ]);
+}
+
+function readWorkspace(scope: string): Record<string, unknown> {
   try {
     const saved = JSON.parse(sessionStorage.getItem(sessionKey) || 'null');
-    if (account && saved?.account === account) return saved;
+    if (scope && saved?.scope === scope) return saved;
   } catch {
     return {};
   }
@@ -18,22 +41,54 @@ export function clearWorkspace() {
   sessionStorage.removeItem(sessionKey);
 }
 
-export function useWorkspaceState<Value>(key: string, restore: (saved: unknown) => Value) {
-  const account = useContext(WorkspaceAccount);
-  const state = useState(() => restore(readWorkspace(account)[key]));
-  const [value] = state;
+export function useWorkspaceState<Value>(
+  key: string,
+  restore: (saved: unknown) => Value,
+  period?: string
+) {
+  const scope = useContext(WorkspaceScope);
+  const [snapshot, setSnapshot] = useState(() => {
+    const saved = readWorkspace(scope)[key];
+    const value = !period
+      ? saved
+      : isObject(saved) && saved.period === period
+        ? saved.value
+        : undefined;
+    return { period, value: restore(value) };
+  });
+  const setValue = useCallback(
+    (change: SetStateAction<Value>) => {
+      setSnapshot((previous) => {
+        const value =
+          typeof change === 'function'
+            ? (change as (current: Value) => Value)(previous.value)
+            : change;
+        return Object.is(value, previous.value) ? previous : { period, value };
+      });
+    },
+    [period]
+  );
   useEffect(() => {
-    if (!account) return;
+    if (!scope) return;
     try {
+      const saved = snapshot.period && snapshot.value !== undefined ? snapshot : snapshot.value;
       sessionStorage.setItem(
         sessionKey,
-        JSON.stringify({ ...readWorkspace(account), account, [key]: value })
+        JSON.stringify({ ...readWorkspace(scope), scope, [key]: saved })
       );
     } catch {
       return;
     }
-  }, [account, key, value]);
-  return state;
+  }, [scope, key, snapshot]);
+  return [snapshot.value, setValue] as const;
+}
+
+export function useWorkspaceSearch(key: string, initial = '', scope = '') {
+  return useWorkspaceState(
+    key,
+    (saved) => initial || (typeof saved === 'string' && saved.length <= 120 ? saved : ''),
+    dateKey() + ':' + scope
+  );
 }
 
 export function useWorkspaceValue(
@@ -49,21 +104,18 @@ export function useWorkspaceValue(
 export function useWorkspacePeriod(
   key: string,
   fallback: string,
-  valid: (value: string) => boolean
+  valid: (value: string) => boolean,
+  { period = fallback, followDefault = false } = {}
 ) {
-  const [current] = useState(fallback);
-  const [selection, setSelection] = useWorkspaceState(key, (saved) => {
-    if (
-      isObject(saved) &&
-      saved.period === current &&
-      typeof saved.value === 'string' &&
-      valid(saved.value)
-    )
-      return { period: current, value: saved.value };
-    return undefined;
-  });
+  const [initial] = useState(fallback);
+  const current = followDefault ? fallback : initial;
+  const [selection, setSelection] = useWorkspaceState(
+    key,
+    (saved) => (typeof saved === 'string' && valid(saved) ? saved : undefined),
+    period
+  );
   function select(value: string) {
-    setSelection(value === current ? undefined : { period: current, value });
+    setSelection(value === current ? undefined : value);
   }
-  return [selection?.value ?? current, select] as const;
+  return [selection ?? current, select] as const;
 }

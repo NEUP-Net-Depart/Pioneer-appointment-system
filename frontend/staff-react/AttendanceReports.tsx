@@ -252,6 +252,7 @@ export function AttendanceReports({
               }}
             />
             <RefreshTarget
+              updatedAt={result.dataUpdatedAt}
               failed={result.isError}
               data-track="staff.attendancereports.button.10"
               key={`${tab}:${month}:${campusId}`}
@@ -367,6 +368,7 @@ export function AttendanceReports({
             {tab === 'matrix' && (
               <AttendanceHistory
                 key={`${month}:${campusId}`}
+                scope={`${month}:${campusId}`}
                 report={matrix}
                 onOpenPerson={openHistoryPerson}
                 downloading={downloading}

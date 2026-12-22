@@ -83,8 +83,12 @@ test('record search restores browsing filters and exposes one date preset entry'
   );
   await expect(search).toHaveValue('202610');
   await expect(campus).toHaveText('全部校区');
+  await page.reload();
+  await expect(search).toHaveValue('202610');
+  await expect(campus).toHaveText('全部校区');
   await search.fill('');
   await expect(campus).toContainText('浑南');
+  await expect(panel.getByRole('button', { name: '全部日期', exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: '维修中', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true'

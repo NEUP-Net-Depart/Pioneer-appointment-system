@@ -629,6 +629,7 @@ export function CapacityEditor({
         </div>
         {mode === 'template' && (
           <RefreshTarget
+            updatedAt={result.dataUpdatedAt}
             failed={result.isError}
             data-track="staff.capacityeditor.button.2"
             key={campus}

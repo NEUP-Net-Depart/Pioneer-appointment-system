@@ -190,6 +190,9 @@ export function Schedule({
     queryKey: ['/api/me/volunteer-summary'],
     enabled: active
   });
+  const shiftQueries = [availability, mine, upcoming, covers, home, hours].filter(
+    (query) => query !== availability || participates
+  );
   const data = {
     availability: availability.data,
     mine: mine.data?.items,
@@ -502,18 +505,17 @@ export function Schedule({
             下周
           </button>
           <RefreshTarget
-            failed={[availability, mine, upcoming, covers, home, hours].some(
-              (query) => query.isError
-            )}
+            updatedAt={Math.min(...shiftQueries.map((query) => query.dataUpdatedAt))}
+            failed={shiftQueries.some((query) => query.isError)}
             data-track="staff.schedule.refreshbutton.23"
             key={`${campusId}:${week}`}
             disabled={busy || !!editor || !!action}
             onRefresh={() =>
-              Promise.all([
-                ...[availability, mine, upcoming, covers, home, hours]
-                  .filter((query) => query !== availability || participates)
-                  .map((query) => query.refetch({ throwOnError: true, cancelRefetch: false }))
-              ])
+              Promise.all(
+                shiftQueries.map((query) =>
+                  query.refetch({ throwOnError: true, cancelRefetch: false })
+                )
+              )
             }
           />
         </div>

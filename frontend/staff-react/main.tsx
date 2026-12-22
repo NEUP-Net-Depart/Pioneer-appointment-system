@@ -43,7 +43,7 @@ import './workspace-foundation.css';
 import './workspace-design.css';
 import './workspace-mobile.css';
 import { workspaceEntry } from './workspace-navigation.ts';
-import { useWorkspaceValue, WorkspaceAccount } from './workspace-session';
+import { useWorkspaceValue, WorkspaceScope, workspaceScope } from './workspace-session';
 
 const pageModules = {
   duties: DutyModule,
@@ -293,7 +293,7 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
     ),
     route(
       'stats',
-      <Statistics />,
+      <Statistics campuses={effectiveUser.authorizedCampuses} />,
       workspaceLinks.some((entry) => entry.id === 'stats')
     ),
     route(
@@ -420,9 +420,9 @@ function WorkspaceSession(props: WorkspaceProps) {
           }}
         />
       ) : (
-        <WorkspaceAccount.Provider value={props.user.account}>
+        <WorkspaceScope.Provider value={workspaceScope(props.user)}>
           <Workspace {...props} />
-        </WorkspaceAccount.Provider>
+        </WorkspaceScope.Provider>
       )}
     </QueryClientProvider>
   );
@@ -438,15 +438,7 @@ function StaffApp() {
     return <StaffLogin {...identity} onLogin={identity.login} onRetry={identity.retry} />;
   if (!identity.user) return <WorkspacePending error={identity.error} onRetry={identity.retry} />;
   const user = identity.user;
-  const scope = JSON.stringify([
-    user.account,
-    user.memberId,
-    user.authVersion,
-    user.role,
-    user.permissions,
-    user.authorizedCampuses,
-    user.memberships
-  ]);
+  const scope = JSON.stringify([workspaceScope(user), user.memberships]);
   return (
     <WorkspaceSession
       key={scope}

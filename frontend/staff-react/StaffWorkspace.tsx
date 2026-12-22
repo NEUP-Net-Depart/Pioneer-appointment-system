@@ -239,7 +239,9 @@ export function StaffWorkspace({
                     className={active === entry.id ? 'active' : ''}
                     aria-label={entry.label}
                     aria-current={active === entry.id ? 'page' : undefined}
-                    title={active === entry.id && updates.available ? '再次点击更新' : undefined}
+                    aria-description={
+                      active === entry.id && updates.available ? '点击刷新当前页' : undefined
+                    }
                     onPointerEnter={() => onPrepare?.(entry.id)}
                     onFocus={() => onPrepare?.(entry.id)}
                     onTouchStart={() => onPrepare?.(entry.id)}
@@ -247,11 +249,6 @@ export function StaffWorkspace({
                   >
                     <WorkspaceIcon name={entry.icon} />
                     {entry.label}
-                    {active === entry.id && updates.available && (
-                      <span className="workspace-update-hint" aria-hidden="true">
-                        更新
-                      </span>
-                    )}
                   </button>
                 ))}
               </div>

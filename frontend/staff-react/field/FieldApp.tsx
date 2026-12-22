@@ -92,6 +92,7 @@ export function FieldApp({
             onScan={() => setScanOpen(true)}
             onCheckIn={openAttendance}
             onShowCode={showAttendance}
+            updatedAt={result.dataUpdatedAt}
             failed={result.isError}
             onRefresh={refresh}
             onPeople={(kind) => onPeople?.(campus, kind)}
@@ -109,6 +110,7 @@ export function FieldApp({
             <div className="field-scope">
               <span data-motion-value="text">{data?.businessDate || initial.businessDate}</span>
               <RefreshTarget
+                updatedAt={result.dataUpdatedAt}
                 failed={result.isError}
                 data-track="staff.field.fieldapp.button.3"
                 key={`${scene}:${campus}`}

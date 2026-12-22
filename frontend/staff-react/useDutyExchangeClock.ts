@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react';
 import { dutyExchangeDeadline } from '../../shared/duty.ts';
-import { addDays, dateKey } from '../../shared/time.ts';
+import { dateKey, expirationDeadline } from '../../shared/time.ts';
 
 export function useDutyExchangeClock(active: boolean) {
+  return useDutyClock(active, true);
+}
+
+export function useDutyDay(active: boolean) {
+  return dateKey(useDutyClock(active, false));
+}
+
+function useDutyClock(active: boolean, includeExchangeDeadline: boolean) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     if (!active) return;
@@ -11,9 +19,8 @@ export function useDutyExchangeClock(active: boolean) {
       clearTimeout(timer);
       const current = new Date();
       const day = dateKey(current);
-      const cutoff = Date.parse(dutyExchangeDeadline(day, day));
-      const next =
-        cutoff > current.getTime() ? cutoff : Date.parse(`${addDays(day, 1)}T00:00:00+08:00`);
+      const cutoff = includeExchangeDeadline ? Date.parse(dutyExchangeDeadline(day, day)) : 0;
+      const next = cutoff > current.getTime() ? cutoff : Date.parse(expirationDeadline(day));
       setNow(current);
       timer = setTimeout(sync, next - current.getTime());
     };
@@ -25,6 +32,6 @@ export function useDutyExchangeClock(active: boolean) {
       document.removeEventListener('visibilitychange', sync);
       window.removeEventListener('focus', sync);
     };
-  }, [active]);
+  }, [active, includeExchangeDeadline]);
   return now;
 }

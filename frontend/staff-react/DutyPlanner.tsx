@@ -690,6 +690,7 @@ export function DutyPlanner({
         )}
         {!dirty && !failure && (
           <RefreshTarget
+            updatedAt={result.dataUpdatedAt}
             data-track="staff.dutyplanner.refreshbutton.13"
             key={`${campusId}:${week}`}
             disabled={busy || mergeConflicts.length > 0}

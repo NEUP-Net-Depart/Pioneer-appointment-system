@@ -1,5 +1,5 @@
 import type { AttendanceMatrix, AttendanceMatrixRow } from '../../shared/attendance-types.ts';
-import { useState } from 'react';
+import { useWorkspaceSearch, useWorkspaceState } from './workspace-session';
 import { DataValue } from './DataValue';
 import './attendance-history.css';
 
@@ -43,18 +43,24 @@ function matches(row: AttendanceMatrixRow, filter: HistoryFilter) {
 }
 
 export function AttendanceHistory({
+  scope,
   report,
   onOpenPerson,
   onExport,
   downloading
 }: {
+  scope: string;
   report?: AttendanceMatrix;
   onOpenPerson?(target: AttendanceHistoryTarget): void;
   onExport(rows: AttendanceMatrixRow[]): void;
   downloading: boolean;
 }) {
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<HistoryFilter>('all');
+  const [search, setSearch] = useWorkspaceSearch('attendanceSearch', '', scope);
+  const [filter, setFilter] = useWorkspaceState<HistoryFilter>(
+    'attendanceFilter',
+    (saved) => filters.find(([id]) => id === saved)?.[0] ?? 'all',
+    scope
+  );
   const term = search.trim().toLowerCase();
   const visible = (report?.rows || []).filter(
     (row) =>

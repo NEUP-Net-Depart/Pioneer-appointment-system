@@ -3,7 +3,8 @@ import { failureFrom, isObject } from '../../shared/api-types.ts';
 import { track, reportClientError } from '../../shared/telemetry-client.ts';
 import { showToast } from '../../shared/utils.ts';
 import { isCancelledError } from '@tanstack/react-query';
-import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { UpdateTime } from '../UpdateTime';
 import { ActivityContext } from './field/ui';
 import './workspace-controls.css';
 
@@ -25,33 +26,59 @@ export function WorkspaceToolbar({
 }
 
 type RefreshTask = () => Promise<'ok' | 'error' | undefined>;
+type Target = {
+  run: RefreshTask;
+  updatedAt: number;
+  pending: boolean;
+  failed: boolean;
+  disabled: boolean;
+};
 
-async function refreshTasks(tasks: Iterable<RefreshTask>) {
-  const results = await Promise.all(Array.from(tasks, (task) => task()));
+async function refreshTasks(tasks: RefreshTask[]) {
+  if (!navigator.onLine) {
+    showToast('当前离线，已保留上次数据');
+    return;
+  }
+  const results = await Promise.all(tasks.map((task) => task()));
   if (results.includes('error')) showToast('更新失败，请重试');
   else if (results.length && results.every((result) => result === 'ok')) showToast('更新完成');
 }
 
 export function usePageRefresh() {
-  const [available, setAvailable] = useState(false);
-  const [controller] = useState(() => {
-    const tasks = new Set<RefreshTask>();
-    return {
-      refresh: () => refreshTasks(tasks),
-      register(task: RefreshTask) {
-        tasks.add(task);
-        setAvailable(true);
-        return () => {
-          tasks.delete(task);
-          setAvailable(tasks.size > 0);
-        };
-      }
-    };
-  });
-  return { ...controller, available };
+  const [targets, setTargets] = useState<Target[]>([]);
+  const register = useCallback((target: Target) => {
+    setTargets((current) => [...current, target]);
+    return () => setTargets((current) => current.filter((entry) => entry !== target));
+  }, []);
+  const pending = targets.some((target) => target.pending);
+  const available = !pending && targets.length > 0 && targets.every((target) => !target.disabled);
+  return {
+    register,
+    available,
+    pending,
+    failed: targets.some((target) => target.failed),
+    updatedAt: targets.length ? Math.min(...targets.map((target) => target.updatedAt)) : 0,
+    refresh: () =>
+      available ? refreshTasks(targets.map((target) => target.run)) : Promise.resolve()
+  };
 }
 
 export const RefreshContext = createContext<ReturnType<typeof usePageRefresh> | null>(null);
+
+export function WorkspaceUpdateTime() {
+  const updates = useContext(RefreshContext);
+  const active = useContext(ActivityContext);
+  if (!active || !updates) return null;
+  return (
+    <UpdateTime
+      updatedAt={updates.updatedAt}
+      disabled={!updates.available}
+      pending={updates.pending}
+      failed={updates.failed}
+      onUpdate={updates.refresh}
+    />
+  );
+}
 
 export function useRefreshTab() {
   const controller = useContext(RefreshContext);
@@ -62,6 +89,7 @@ export function useRefreshTab() {
 }
 
 export function RefreshTarget({
+  updatedAt = 0,
   onRefresh,
   disabled = false,
   failed = false,
@@ -69,6 +97,7 @@ export function RefreshTarget({
   'data-track': trackId
 }: {
   isolated?: boolean;
+  updatedAt?: number;
   onRefresh: () => unknown;
   disabled?: boolean;
   failed?: boolean;
@@ -103,7 +132,7 @@ export function RefreshTarget({
       if (error.status && error.status < 500)
         track('flow.result', { control: trackId, result: 'rejected', status: error.status });
       else reportClientError(error, 'REFRESH_ERROR', { control: trackId });
-      if (current === scope.current) return 'error';
+      if (current === scope.current && error.status !== 401 && error.status !== 403) return 'error';
     } finally {
       lock.current = false;
     }
@@ -118,8 +147,15 @@ export function RefreshTarget({
     };
   }, [active]);
   useLayoutEffect(() => {
-    if (active && !disabled && !isolated) return register?.(() => latest.current());
-  }, [active, disabled, isolated, register]);
+    if (active && !isolated)
+      return register?.({
+        run: () => latest.current(),
+        updatedAt,
+        disabled,
+        pending: state === 'pending',
+        failed: failed || state === 'error'
+      });
+  }, [active, disabled, isolated, register, updatedAt, failed, state]);
   if (!active) return null;
   if (state === 'pending')
     return <span className="workspace-refresh-progress" role="status" aria-label="正在更新" />;

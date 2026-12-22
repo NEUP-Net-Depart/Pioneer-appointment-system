@@ -469,6 +469,12 @@
   }
 }
 @media (max-width: 600px) {
+  .work-window-heading .workspace-metadata:has(.update-time) .work-window-eyebrow {
+    display: none;
+  }
+  .work-window-heading .workspace-metadata .update-time time {
+    white-space: normal;
+  }
   .today-work-window {
     padding: 20px;
     gap: 18px;

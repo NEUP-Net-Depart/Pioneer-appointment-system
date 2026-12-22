@@ -20,9 +20,11 @@ type RecordRow = {
   message?: string;
   receivedAt?: number;
   checkedAt?: number;
+  denied?: boolean;
+  retryOnReconnect?: boolean;
 };
 const needsUpdate = (row: RecordRow, age: number) =>
-  !row.checkedAt || Date.now() - row.checkedAt >= age;
+  !row.denied && (!row.checkedAt || Date.now() - row.checkedAt >= age);
 const inaccessible = '此浏览器无法访问该预约，请联系工作人员查询。';
 
 export function useLookup(onAlias: (id: string) => void, toast: (message: string) => void) {
@@ -43,6 +45,7 @@ export function useLookup(onAlias: (id: string) => void, toast: (message: string
   const [detailNotice, setDetailNotice] = useState('');
   const [cancelMessage, setCancelMessage] = useState('');
   const [cancelling, setCancelling] = useCurrent(false);
+  const [updating, setUpdating] = useState(false);
   const aliasHandler = useRef(onAlias);
   aliasHandler.current = onAlias;
 
@@ -72,15 +75,19 @@ export function useLookup(onAlias: (id: string) => void, toast: (message: string
   }
 
   function updateFailure(row: RecordRow, failure: Failure) {
+    const denied = failure.status === 401 || failure.status === 403 || failure.status === 404;
+    if (denied) {
+      const prefix = appointmentPath(row.entry.id) + '/';
+      for (const key of qrImages.keys()) {
+        if (key.startsWith(prefix)) qrImages.delete(key);
+      }
+    }
     records.set(row.entry.id, {
-      ...row,
+      ...(denied ? { entry: row.entry } : row),
+      denied,
+      retryOnReconnect: !failure.status,
       checkedAt: Date.now(),
-      message:
-        failure.status === 404
-          ? inaccessible
-          : failure.status
-            ? failure.message
-            : '网络异常或请求超时，请重试。'
+      message: denied ? inaccessible : failure.status ? failure.message : '网络异常或请求超时，请重试。'
     });
   }
 
@@ -99,9 +106,11 @@ export function useLookup(onAlias: (id: string) => void, toast: (message: string
   }
 
   function publish() {
+    if (!state.refreshing) setUpdating(false);
     setEntries([...records.values()]);
     const row = state.detailId ? records.get(state.detailId) : undefined;
-    setDetailNotice(row?.message ? '暂时无法更新。' + row.message : '');
+    setDetailNotice(row?.item && row.message ? '暂时无法更新。' + row.message : '');
+    if (row?.denied) setDetailError(inaccessible);
   }
 
   function setDetail(id: string | null) {
@@ -127,6 +136,10 @@ export function useLookup(onAlias: (id: string) => void, toast: (message: string
     telemetryPoll
   }: { force?: boolean; manual?: boolean; onlyId?: string; telemetryPoll?: boolean } = {}) {
     if (state.refreshing || state.cancelling || !state.active) return;
+    if (manual && !navigator.onLine) {
+      toast('当前离线，已保留上次数据');
+      return;
+    }
     readEntries();
     const targetId = onlyId || state.detailId;
     const maxAge = state.detailId ? detailFreshness : listFreshness;
@@ -137,6 +150,7 @@ export function useLookup(onAlias: (id: string) => void, toast: (message: string
       .map((row) => row.entry);
     if (!entries.length) return;
     state.refreshing = true;
+    if (manual) setUpdating(true);
     if (!state.detailId) publish();
     const current = ++state.generation;
     const results = await Promise.allSettled(
@@ -231,7 +245,9 @@ export function useLookup(onAlias: (id: string) => void, toast: (message: string
         commit(actual);
         if (actual.status === 'booked' && id === state.detailId)
           setCancelMessage('当前仍为已预约，可安全重试取消。');
-      } catch {
+      } catch (failure) {
+        const row = records.get(id);
+        if (row && row.entry.accessToken === item.accessToken) updateFailure(row, failureFrom(failure));
         if (id === state.detailId)
           setCancelMessage('暂时无法确认取消结果。已保留最近状态，请重试查询后再操作。');
       }
@@ -249,7 +265,15 @@ export function useLookup(onAlias: (id: string) => void, toast: (message: string
     const stop = startVisiblePolling((options: { telemetryPoll: boolean }) =>
       state.active ? refresh(options) : undefined
     );
+    const reconnect = () => {
+      for (const row of records.values()) {
+        if (row.retryOnReconnect) row.checkedAt = undefined;
+      }
+      if (state.active && !document.hidden) void refresh();
+    };
+    window.addEventListener('online', reconnect);
     return () => {
+      window.removeEventListener('online', reconnect);
       stop();
       state.generation++;
       state.refreshing = false;
@@ -276,6 +300,7 @@ export function useLookup(onAlias: (id: string) => void, toast: (message: string
   const storageError = credentialStorageError();
   return {
     entries,
+    updating,
     item,
     detailId,
     detailError,

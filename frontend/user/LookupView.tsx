@@ -7,6 +7,7 @@ import { AppointmentDetail } from './AppointmentDetail';
 import type { Appointment } from './types';
 import type { Lookup } from './use-lookup';
 import { PullRefresh } from '../PullRefresh';
+import { UpdateTime } from '../UpdateTime';
 
 function RecordCard({ item, detail }: { item: Appointment; detail: (id: string) => void }) {
   const awaiting = isAwaitingArrival(item);
@@ -76,10 +77,21 @@ export function LookupView({
     .flatMap((row) => (row.item && terminalStatuses.some(status => status === row.item?.status) ? [row.item] : []))
     .sort((a, b) => (b.date + b.timeSlot).localeCompare(a.date + a.timeSlot));
   const failed = entries.filter((row) => row.message);
+  const visibleRows = detailId ? entries.filter((row) => row.entry.id === detailId) : entries;
+  const timestamps = visibleRows.flatMap((row) => row.receivedAt ? [row.receivedAt] : []);
+  const updateTime = (
+    <UpdateTime
+      updatedAt={timestamps.length ? Math.min(...timestamps) : 0}
+      failed={visibleRows.some((row) => row.message)}
+      disabled={lookup.cancelling}
+      pending={lookup.updating}
+      onUpdate={() => lookup.refresh({ manual: true })}
+    />
+  );
   const unknown = entries.filter((row) => !row.item && !row.message);
   const notice = storageError
     ? '此浏览器保存的预约记录暂时无法读取，请重试。'
-    : failed.length
+    : failed.some((row) => row.item)
       ? '部分预约暂时无法更新，已保留最近确认的信息。'
       : '';
   useLayoutEffect(() => {
@@ -104,6 +116,7 @@ export function LookupView({
           <h1 ref={listHeading} tabIndex={-1}>
             我的预约
           </h1>
+          {!detailId && updateTime}
         </div>
         <p id="lookup-notice" className="notice" role="status" hidden={!notice}>
           {notice}
@@ -184,6 +197,7 @@ export function LookupView({
           <h1 ref={detailHeading} id="appointment-detail-title" tabIndex={-1}>
             预约详情
           </h1>
+          {detailId && updateTime}
         </div>
         <p id="detail-notice" className="notice" role="status" hidden={!detailNotice}>
           {detailNotice}

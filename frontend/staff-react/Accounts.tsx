@@ -43,6 +43,8 @@ import { useUnsavedChanges } from './useUnsavedChanges.ts';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { StaffIdentity } from './StaffIdentity';
 import { RefreshTarget, useRefreshTab } from './WorkspaceToolbar.tsx';
+import { listRefreshPolicy } from './query-client';
+import { useWorkspaceSearch, useWorkspaceValue, useWorkspaceState } from './workspace-session';
 import { MemberEditor } from './MemberEditor.tsx';
 import { staffPermission } from '../../shared/staff-access.ts';
 
@@ -60,9 +62,9 @@ const sections = [
   { id: 'invites', label: '激活资格' }
 ];
 
-function useStaffSearch(initial = '') {
-  const [query, setQuery] = useState(initial);
-  const [search, setSearch] = useState(initial.trim());
+function useStaffSearch(key: string, initial = '') {
+  const [query, setQuery] = useWorkspaceSearch(key, initial);
+  const [search, setSearch] = useState(query.trim());
   useEffect(() => {
     const timer = setTimeout(() => setSearch(query.trim()), query.trim() ? 250 : 0);
     return () => clearTimeout(timer);
@@ -71,6 +73,7 @@ function useStaffSearch(initial = '') {
 }
 
 const staffListOptions = {
+  ...listRefreshPolicy,
   initialPageParam: '',
   getNextPageParam: (page: PageResponse<unknown>) => page.nextCursor || undefined,
   refetchOnWindowFocus: false as const
@@ -103,8 +106,10 @@ function StaffListMore({
 
 export function Accounts({ user }: { user: StaffProfileDto }) {
   const active = useContext(ActivityContext);
-  const [section, setSection] = useState('accounts'),
-    [visited, setVisited] = useState(['accounts']);
+  const [section, setSection] = useWorkspaceValue('accountSection', 'accounts', (value) =>
+      sections.some((item) => item.id === value)
+    ),
+    [visited, setVisited] = useState([section]);
   return (
     <section className="accounts-workspace">
       <WorkspaceSections
@@ -139,7 +144,7 @@ export function Accounts({ user }: { user: StaffProfileDto }) {
 
 function AccountList({ user }: { user: StaffProfileDto }) {
   const active = useContext(ActivityContext);
-  const { query, setQuery, search, changing } = useStaffSearch();
+  const { query, setQuery, search, changing } = useStaffSearch('accountSearch');
   const [selected, setSelected] = useState<AccountItem | null>(null),
     [message, setMessage] = useState('');
   const queryKey = ['/api/users', { q: search }];
@@ -168,6 +173,7 @@ function AccountList({ user }: { user: StaffProfileDto }) {
           />
         </label>
         <RefreshTarget
+          updatedAt={list.dataUpdatedAt}
           failed={list.isError}
           data-track="staff.accounts.button.4"
           disabled={changing || list.isFetching}
@@ -492,10 +498,21 @@ export function ActivationReview({
     null
   );
   const client = useQueryClient();
-  const [view, setView] = useState<'pending' | 'history' | 'invites'>('pending');
+  const [view, setView] = useWorkspaceState<'pending' | 'history' | 'invites'>(
+    qualificationsOnly ? 'qualificationView' : 'activationView',
+    (saved) =>
+      !initialSearch && (saved === 'history' || (saved === 'invites' && includeInvitations))
+        ? saved
+        : 'pending'
+  );
   const refreshTab = useRefreshTab();
-  const search = useStaffSearch(initialSearch);
-  const invitationSearch = useStaffSearch();
+  const search = useStaffSearch(
+    qualificationsOnly ? 'qualificationSearch' : 'activationSearch',
+    initialSearch
+  );
+  const invitationSearch = useStaffSearch(
+    qualificationsOnly ? 'standaloneInviteSearch' : 'inviteSearch'
+  );
   const history = view === 'history';
   const showInvitations = qualificationsOnly || view === 'invites';
   const active = useContext(ActivityContext);
@@ -519,6 +536,8 @@ export function ActivationReview({
     ...staffListOptions,
     queryKey: requestKey,
     enabled: active && !showInvitations,
+    refetchOnReconnect: (query) =>
+      !busy && !selected.length && !selectedMember && listRefreshPolicy.refetchOnReconnect(query),
     refetchInterval: (query) =>
       view === 'pending' &&
       !showInvitations &&
@@ -648,6 +667,7 @@ export function ActivationReview({
           />
         )}
         <RefreshTarget
+          updatedAt={currentList.dataUpdatedAt}
           failed={currentList.isError}
           data-track="staff.accounts.button.16"
           disabled={

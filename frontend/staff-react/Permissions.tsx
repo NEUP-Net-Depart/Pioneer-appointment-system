@@ -24,6 +24,7 @@ import { setGrantEnabled, withGrantValidity } from './authorization-drafts.ts';
 import { WorkspaceSections } from './WorkspaceSections';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
 import { RefreshTarget } from './WorkspaceToolbar.tsx';
+import { useWorkspaceSearch, useWorkspaceState, useWorkspaceValue } from './workspace-session';
 
 const permissionGroups = [
   { id: 'all', label: '全部功能' },
@@ -43,9 +44,19 @@ const permissionGroup = (code: string) =>
 
 export function Permissions() {
   const routeActive = useContext(ActivityContext);
-  const [search, setSearch] = useState('');
-  const [enabledOnly, setEnabledOnly] = useState(false);
-  const [group, setGroup] = useState('all');
+  const [search, setSearch] = useWorkspaceSearch('permissionSearch');
+  const [enabledOnly, setEnabledOnly] = useWorkspaceState(
+    'permissionEnabled',
+    (value) => value === true
+  );
+  const [group, setGroup] = useWorkspaceValue('permissionGroup', 'all', (value) =>
+    permissionGroups.some((item) => item.id === value)
+  );
+  const [roleId, setRoleId] = useWorkspaceValue(
+    'permissionRole',
+    '',
+    (value) => value.length <= 100
+  );
   const client = useQueryClient();
   const definitions = useQuery<PermissionsResponse>({
     queryKey: ['/api/permissions'],
@@ -88,9 +99,10 @@ export function Permissions() {
   const readOnly = protectedRole || selected?.actions?.edit === false;
   useEffect(() => {
     if (selected || !roles.length) return;
-    setSelected(roles[0]);
-    setDraft(structuredClone(roles[0].grants || []));
-  }, [rolesQuery.data, selected]);
+    const role = roles.find((item) => item.id === roleId) || roles[0];
+    setSelected(role);
+    setDraft(structuredClone(role.grants || []));
+  }, [rolesQuery.data, selected, roleId]);
   useUnsavedChanges({
     dirty,
     active: routeActive,
@@ -110,6 +122,7 @@ export function Permissions() {
   );
   function select(role: RoleDto) {
     setSelected(role);
+    setRoleId(role.id);
     setDraft(structuredClone(role.grants || []));
     setError('');
     setMessage('');
@@ -164,6 +177,12 @@ export function Permissions() {
         description="接待、维修、排班和值班考勤按任职部门、职位及授权校区自动确定，无需在此配置。"
       >
         <RefreshTarget
+          updatedAt={Math.min(
+            definitions.dataUpdatedAt,
+            rolesQuery.dataUpdatedAt,
+            campusesQuery.dataUpdatedAt,
+            departmentsQuery.dataUpdatedAt
+          )}
           failed={[definitions, rolesQuery, campusesQuery, departmentsQuery].some(
             (query) => query.isError
           )}

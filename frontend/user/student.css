@@ -185,6 +185,12 @@ fieldset.field { padding: 0; border: 0; }
 .user-mode #lookup-detail .notice { background: var(--soft); border-color: var(--line); }
 .user-mode #lookup-detail :is(button, a, input, summary):focus-visible { outline-color: #505050; }
 .detail-page-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; }
+#lookup-view .update-time { margin-block: -7px; margin-inline-start: auto; }
+@media (max-width: 380px) {
+  .detail-page-heading { column-gap: 8px; }
+  .detail-page-heading .update-time:not([aria-busy=true]) span { display: none; }
+  .detail-page-heading .update-time { min-width: 0; }
+}
 #appointment-detail-title { margin: 0; padding-inline-start: 14px; border-inline-start: 1px solid var(--line); font-size: 16px; line-height: 1.3; }
 #appointment-detail > * { min-width: 0; padding-block: 20px; }
 #appointment-detail > * + * { border-top: 1px solid var(--line); }

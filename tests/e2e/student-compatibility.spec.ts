@@ -73,8 +73,32 @@ test('reloading after a disconnected submission recovers the original appointmen
   }
   await expect(appointment).toHaveCount(1);
   await appointment.click();
+  const updateTime = page.locator('#lookup-detail .update-time');
+  await expect(updateTime).toContainText('更新于');
+  const detailUpdate = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/appointments/' + originalId && response.ok()
+  );
+  await updateTime.click();
+  await detailUpdate;
+  await expect(updateTime).toHaveAttribute('aria-busy', 'false');
   await expect(page.getByText(originalId, { exact: true }).filter({ visible: true })).toHaveCount(
     1
   );
   expect([...createdIds]).toEqual([originalId]);
+  let attempts = 0;
+  await page.route('**/api/appointments/' + originalId, async route => {
+    attempts++;
+    await route.fulfill({ status: attempts === 1 ? 503 : 404, json: { error: '读取失败' } });
+  });
+  await updateTime.click();
+  await expect(page.locator('#detail-notice')).toContainText('暂时无法更新');
+  await expect(page.locator('#appointment-detail')).toContainText(originalId);
+  await updateTime.click();
+  await expect(page.locator('#appointment-detail')).toContainText('此浏览器无法访问该预约');
+  await expect(page.locator('#appointment-detail')).not.toContainText(originalId);
+  await page.clock.fastForward(65000);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.getByRole('button', { name: '我的预约', exact: true }).click();
+  await expect(appointment).toHaveCount(0);
+  expect(attempts).toBe(2);
 });

@@ -182,6 +182,7 @@ export function BookingSettingsEditor({
     setEditing((current) => current && { ...current, [key]: value });
   const refreshControl = (
     <RefreshTarget
+      updatedAt={result.dataUpdatedAt}
       failed={result.isError}
       data-track="staff.bookingsettingseditor.button.1"
       key={`${campus}:${mode}`}

@@ -6,15 +6,62 @@ import { chooseOption, loginStaff, staffPage, dutyPage } from './support/staff.t
 
 test('restored workspace only uses preferences for the signed-in account and permitted pages', async ({ page }) => {
   await loginStaff(page, '20261003');
-  for (const [account, view] of [['root001', 'duties'], ['20261003', 'permissions']]) {
-    await page.evaluate(({ account, view }) => {
-      sessionStorage.setItem('pioneerAccount', account);
-      sessionStorage.setItem('staff-workspace', JSON.stringify({ account, page: view }));
-    }, { account, view });
+  for (const view of ['duties', 'permissions']) {
+    await page.evaluate(view => {
+      const saved = JSON.parse(sessionStorage.getItem('staff-workspace')!);
+      if (view === 'duties') saved.scope = 'other-account';
+      sessionStorage.setItem('staff-workspace', JSON.stringify({ ...saved, page: view }));
+    }, view);
     await page.reload();
     await expect(page.getByRole('main')).toHaveAttribute('data-route', 'workbench');
     await expect(page.locator('.today-work-window')).toBeVisible();
   }
+});
+
+test('a renewed authorization scope never replays the former member search', async ({ page }) => {
+  await loginStaff(page);
+  const people = await staffPage(page, '人员管理');
+  const search = people.getByRole('searchbox', { name: '搜索成员' });
+  const searched = page.waitForRequest(request => new URL(request.url()).searchParams.get('q') === '旧范围');
+  await search.fill('旧范围');
+  await searched;
+  await page.route('**/api/auth/me', async route => {
+    const response = await route.fetch();
+    const profile = await response.json();
+    await route.fulfill({ response, json: { ...profile, authVersion: profile.authVersion + 1 } });
+  });
+  const queries: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/members') queries.push(url.searchParams.get('q') || '');
+  });
+  await page.reload();
+  await expect(page.getByRole('main')).toHaveAttribute('data-route', 'workbench');
+  await staffPage(page, '人员管理');
+  await expect(search).toHaveValue('');
+  await expect.poll(() => queries).toEqual(['']);
+});
+
+test('reloading keeps member and activation searches separate and logout clears both', async ({ page }) => {
+  await loginStaff(page);
+  const people = await staffPage(page, '人员管理');
+  const memberSearch = people.getByRole('searchbox', { name: '搜索成员' });
+  const status = people.getByRole('combobox', { name: '筛选人员状态' });
+  await chooseOption(page, status, 'enabled');
+  await memberSearch.fill('硬件部');
+  await people.getByRole('button', { name: '激活审核', exact: true }).click();
+  await people.getByRole('button', { name: '已处理', exact: true }).click();
+  const reviews = people.getByRole('searchbox', { name: '查找申请' });
+  await reviews.fill('202610');
+  await page.reload();
+  await expect(reviews).toHaveValue('202610');
+  await expect(people.getByRole('button', { name: '已处理', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await people.getByRole('button', { name: '人员列表', exact: true }).click();
+  await expect(memberSearch).toHaveValue('硬件部');
+  await expect(status).toHaveText('正常');
+  await page.getByRole('button', { name: '退出登录', exact: true }).click();
+  await expect(page.locator('#login-id')).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('staff-workspace'))).toBeNull();
 });
 
 test('filters retain focus and selection', async ({ page }) => {
@@ -50,6 +97,53 @@ test('daily attendance restores explicit selections only within the same Beijing
   await expect(day).toHaveValue('2026-10-17');
   await today.getByRole('button', { name: '补录其他人员', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '补记漏签' })).toContainText('2026-10-17');
+});
+
+test('daily attendance follows midnight but never moves an open backfill to another day', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-10-15T15:59:58Z'));
+  await loginStaff(page);
+  const today = await dutyPage(page, '今日值班');
+  const day = today.getByLabel('值班日期');
+  await expect(day).toHaveValue('2026-10-15');
+  await page.clock.setFixedTime(new Date('2026-10-15T16:00:01Z'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(day).toHaveValue('2026-10-16');
+  await today.getByRole('button', { name: '补录其他人员', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '补记漏签' });
+  await expect(dialog).toContainText('2026-10-16');
+  await page.clock.setFixedTime(new Date('2026-10-16T16:00:01Z'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(dialog).toContainText('2026-10-16');
+  await page.keyboard.press('Escape');
+  await expect(day).toHaveValue('2026-10-17');
+});
+
+test('desktop refresh is visible without hover and browser reload keeps the statistics scope', async ({ page }) => {
+  await loginStaff(page);
+  const statistics = await staffPage(page, '统计分析');
+  const entry = page.locator('.field-sidebar [aria-current="page"]');
+  const campus = statistics.getByRole('combobox', { name: '服务校区', exact: true });
+  await chooseOption(page, campus, '浑南');
+  const day = statistics.getByRole('textbox', { name: '查看单日', exact: true });
+  await day.fill('2026-10-12');
+  await page.mouse.move(650, 400);
+  await page.reload();
+  await expect(day).toHaveValue('2026-10-12');
+  await expect(campus).toHaveText('浑南');
+  await expect(entry).not.toBeFocused();
+  await expect(entry).not.toContainText('刷新');
+  const timestamp = statistics.getByRole('button', { name: /^更新当前数据/ });
+  await expect(timestamp).toHaveText('更新于 10:00');
+  await page.context().setOffline(true);
+  await timestamp.click();
+  await expect(page.locator('#toast.show')).toContainText('当前离线');
+  await page.context().setOffline(false);
+  const query = page.waitForRequest(request => request.url().includes('/api/stats/summary?'));
+  await timestamp.click();
+  const params = new URL((await query).url()).searchParams;
+  expect(params.get('campus')).toBe('浑南');
+  expect(params.get('day')).toBe('2026-10-12');
+  await expect(page.locator('#toast.show')).toHaveText('更新完成');
 });
 
 test('an old refresh cannot report success for a newly selected statistics scope', async ({
@@ -231,17 +325,19 @@ test('repeating the current section reports manual failure and successful retry'
   const rules = configuration.getByRole('button', { name: '放号时间', exact: true });
   await rules.click();
   await expect(page.getByLabel('放号时间（北京时间）')).toBeEnabled();
-  const entry = page.locator('.field-sidebar [aria-current="page"]');
-  await entry.hover();
-  await expect(entry.locator('.workspace-update-hint')).toBeVisible();
+  const timestamp = configuration.locator('.update-time time');
+  await expect(timestamp).toBeVisible();
+  const lastSuccess = await timestamp.getAttribute('datetime');
   const endpoint = '**/api/booking-settings/manage?*';
   await page.route(endpoint, route => route.fulfill({ status: 503, json: { error: '读取失败' } }));
   await rules.click();
   await expect(page.locator('#toast.show')).toHaveText('更新失败，请重试');
+  await expect(timestamp).toHaveAttribute('datetime', present(lastSuccess));
   await page.unroute(endpoint);
   await configuration.getByRole('button', { name: '重试更新' }).click();
   await expect(page.locator('#toast.show')).toHaveText('更新完成');
   await expect(configuration.getByRole('button', { name: '重试更新' })).toHaveCount(0);
+  await expect(timestamp).not.toHaveAttribute('datetime', present(lastSuccess));
 });
 
 test('Sunday ends the Monday-based duty week and calendar selections use its Monday identifier', async ({ page }) => {

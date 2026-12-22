@@ -152,6 +152,7 @@ export function ServiceDayEditor({ campus, onNavigate, editorRef }: CampusEditor
           <h2>暂停日期</h2>
         </div>
         <RefreshTarget
+          updatedAt={result.dataUpdatedAt}
           failed={result.isError}
           data-track="staff.servicedayeditor.button.1"
           key={`${campus}:${start}`}

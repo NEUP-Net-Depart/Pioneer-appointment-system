@@ -8,7 +8,8 @@ import { DatePicker } from './SelectionControls.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { RefreshTarget } from './WorkspaceToolbar.tsx';
-import { addDays, dateKey, formatInstant } from '../../shared/time.ts';
+import { addDays, dateKey, formatInstant, validDate } from '../../shared/time.ts';
+import { useWorkspacePeriod } from './workspace-session';
 import { request } from './request.ts';
 import { ActivityContext, Modal, Notice } from './field/ui';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
@@ -17,7 +18,7 @@ export function ServiceLocationEditor({ campus }: { campus: string }) {
   const active = useContext(ActivityContext);
   const historyId = useId();
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [date, setDate] = useState(dateKey()),
+  const [date, setDate] = useWorkspacePeriod('locationDate', dateKey(), validDate),
     [drafts, setDrafts] = useState<Record<string, LocationDraft>>({});
   const [error, setError] = useState(''),
     [message, setMessage] = useState(''),
@@ -167,6 +168,7 @@ export function ServiceLocationEditor({ campus }: { campus: string }) {
           <h2>维修地点</h2>
         </div>
         <RefreshTarget
+          updatedAt={Math.min(locations.dataUpdatedAt, history.dataUpdatedAt)}
           failed={locations.isError || history.isError}
           data-track="staff.servicelocationeditor.button.1"
           key={`${campus}:${date}`}

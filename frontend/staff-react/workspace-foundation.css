@@ -496,9 +496,18 @@ fieldset.staffing-editor {
   min-width: 0;
   flex: 1;
 }
-.field-app .workspace-heading .field-kicker {
-  grid-column: 1;
+.workspace-metadata {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 20px;
+  grid-column: 1 / -1;
   grid-row: 1;
+}
+.workspace-metadata button.update-time {
+  margin-block: -12px;
+}
+.field-app .workspace-heading .field-kicker {
   margin: 0;
   font-size: 12px;
   line-height: 20px;
@@ -1306,8 +1315,9 @@ fieldset.staffing-editor {
     font-size: 24px;
     line-height: 32px;
   }
-  .field-app .workspace-heading .field-kicker {
-    display: none;
+  .field-app .workspace-heading .workspace-metadata {
+    flex-basis: 100%;
+    justify-content: space-between;
   }
   .field-app .workspace-heading .workspace-heading-description {
     order: 1;
