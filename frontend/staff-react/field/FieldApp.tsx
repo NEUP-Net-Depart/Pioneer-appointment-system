@@ -10,7 +10,7 @@ import { TodayScene } from './TodayScene';
 import { PersonalScene } from './PersonalScene';
 import { AttendanceActions } from './AttendanceActions';
 import { CampusScope } from '../CampusScope.tsx';
-import { RefreshButton } from '../WorkspaceToolbar.tsx';
+import { RefreshTarget } from '../WorkspaceToolbar.tsx';
 import { useDutyExchangeClock } from '../useDutyExchangeClock.ts';
 import { dutyExchangeWindow } from '../../../shared/duty.ts';
 import './field.css';
@@ -92,6 +92,8 @@ export function FieldApp({
             onScan={() => setScanOpen(true)}
             onCheckIn={openAttendance}
             onShowCode={showAttendance}
+            updatedAt={result.dataUpdatedAt}
+            failed={result.isError}
             onRefresh={refresh}
             onPeople={(kind) => onPeople?.(campus, kind)}
           />
@@ -107,11 +109,11 @@ export function FieldApp({
           >
             <div className="field-scope">
               <span data-motion-value="text">{data?.businessDate || initial.businessDate}</span>
-              <RefreshButton
+              <RefreshTarget
+                updatedAt={result.dataUpdatedAt}
+                failed={result.isError}
                 data-track="staff.field.fieldapp.button.3"
                 key={`${scene}:${campus}`}
-                label={scene === 'mine' ? '刷新个人中心' : '刷新工作台'}
-                compactOnMobile
                 disabled={busy}
                 onRefresh={refresh}
               />

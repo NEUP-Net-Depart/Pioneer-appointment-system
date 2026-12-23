@@ -11,7 +11,6 @@ interface ActivationStatus {
 }
 import { failureFrom } from '../../shared/api-types.ts';
 import { Select } from './SelectionControls.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDataMotion } from './useDataMotion';
 import { useState, useRef } from 'react';
@@ -197,7 +196,12 @@ export function StaffActivation() {
       });
     },
     enabled: !!receipt,
-    refetchInterval: false
+    refetchInterval: (query) =>
+      query.state.data?.status === 'pending' && !query.state.error
+        ? query.state.dataUpdateCount < 5
+          ? 30000
+          : 120000
+        : false
   });
   const result = resultQuery.data;
   const [busy, setBusy] = useState(false);
@@ -321,7 +325,20 @@ export function StaffActivation() {
             提交激活申请
           </button>
         </form>
-        {resultQuery.error && <p role="alert">{resultQuery.error.message}</p>}
+        {resultQuery.error && (
+          <p role="alert">
+            {resultQuery.error.message}{' '}
+            <button
+              type="button"
+              className="secondary-btn"
+              data-track="staff.staffaccess.button.12"
+              disabled={resultQuery.isFetching}
+              onClick={() => void resultQuery.refetch()}
+            >
+              重试
+            </button>
+          </p>
+        )}
         {result && (
           <div id="activation-result">
             <h2 data-motion-value="text" id="activation-status" role="status">
@@ -330,13 +347,6 @@ export function StaffActivation() {
             <p data-motion-value="text" id="activation-note" hidden={!result.reviewNote}>
               {result.reviewNote}
             </p>
-            <RefreshButton
-              data-track="staff.staffaccess.button.12"
-              id="refresh-activation"
-              className="secondary-btn"
-              label="刷新审核结果"
-              onRefresh={() => resultQuery.refetch({ throwOnError: true })}
-            />
             <a
               data-track="staff.staffaccess.a.13"
               id="activation-login"

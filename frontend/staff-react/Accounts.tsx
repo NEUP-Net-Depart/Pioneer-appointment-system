@@ -42,7 +42,9 @@ import { WorkspaceSections } from './WorkspaceSections';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { StaffIdentity } from './StaffIdentity';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget, useRefreshTab } from './WorkspaceToolbar.tsx';
+import { listRefreshPolicy } from './query-client';
+import { useWorkspaceSearch, useWorkspaceValue, useWorkspaceState } from './workspace-session';
 import { MemberEditor } from './MemberEditor.tsx';
 import { staffPermission } from '../../shared/staff-access.ts';
 
@@ -60,9 +62,9 @@ const sections = [
   { id: 'invites', label: '激活资格' }
 ];
 
-function useStaffSearch(initial = '') {
-  const [query, setQuery] = useState(initial);
-  const [search, setSearch] = useState(initial.trim());
+function useStaffSearch(key: string, initial = '') {
+  const [query, setQuery] = useWorkspaceSearch(key, initial);
+  const [search, setSearch] = useState(query.trim());
   useEffect(() => {
     const timer = setTimeout(() => setSearch(query.trim()), query.trim() ? 250 : 0);
     return () => clearTimeout(timer);
@@ -71,6 +73,7 @@ function useStaffSearch(initial = '') {
 }
 
 const staffListOptions = {
+  ...listRefreshPolicy,
   initialPageParam: '',
   getNextPageParam: (page: PageResponse<unknown>) => page.nextCursor || undefined,
   refetchOnWindowFocus: false as const
@@ -103,11 +106,14 @@ function StaffListMore({
 
 export function Accounts({ user }: { user: StaffProfileDto }) {
   const active = useContext(ActivityContext);
-  const [section, setSection] = useState('accounts'),
-    [visited, setVisited] = useState(['accounts']);
+  const [section, setSection] = useWorkspaceValue('accountSection', 'accounts', (value) =>
+      sections.some((item) => item.id === value)
+    ),
+    [visited, setVisited] = useState([section]);
   return (
     <section className="accounts-workspace">
       <WorkspaceSections
+        refreshable
         label="账号管理功能"
         items={sections}
         value={section}
@@ -138,8 +144,7 @@ export function Accounts({ user }: { user: StaffProfileDto }) {
 
 function AccountList({ user }: { user: StaffProfileDto }) {
   const active = useContext(ActivityContext);
-  const client = useQueryClient();
-  const { query, setQuery, search, changing } = useStaffSearch();
+  const { query, setQuery, search, changing } = useStaffSearch('accountSearch');
   const [selected, setSelected] = useState<AccountItem | null>(null),
     [message, setMessage] = useState('');
   const queryKey = ['/api/users', { q: search }];
@@ -167,12 +172,12 @@ function AccountList({ user }: { user: StaffProfileDto }) {
             placeholder="姓名或登录账号"
           />
         </label>
-        <RefreshButton
+        <RefreshTarget
+          updatedAt={list.dataUpdatedAt}
+          failed={list.isError}
           data-track="staff.accounts.button.4"
           disabled={changing || list.isFetching}
-          onRefresh={() => client.resetQueries({ queryKey, exact: true }, { throwOnError: true })}
-          label="刷新账号"
-          compactOnMobile
+          onRefresh={() => list.refetch({ throwOnError: true, cancelRefetch: false })}
         />
         <span data-motion-value="number" role="status">
           {`${list.hasNextPage ? '已加载 ' : ''}${items.length} 个账号`}
@@ -306,7 +311,7 @@ export function AccountEditor(props: AccountEditorProps) {
         try {
           await onSaved();
         } catch {
-          setError('账号详情刷新失败，请手动刷新。');
+          setError('账号详情更新失败，请重新打开。');
         }
         return true;
       }
@@ -493,9 +498,21 @@ export function ActivationReview({
     null
   );
   const client = useQueryClient();
-  const [view, setView] = useState<'pending' | 'history' | 'invites'>('pending');
-  const search = useStaffSearch(initialSearch);
-  const invitationSearch = useStaffSearch();
+  const [view, setView] = useWorkspaceState<'pending' | 'history' | 'invites'>(
+    qualificationsOnly ? 'qualificationView' : 'activationView',
+    (saved) =>
+      !initialSearch && (saved === 'history' || (saved === 'invites' && includeInvitations))
+        ? saved
+        : 'pending'
+  );
+  const refreshTab = useRefreshTab();
+  const search = useStaffSearch(
+    qualificationsOnly ? 'qualificationSearch' : 'activationSearch',
+    initialSearch
+  );
+  const invitationSearch = useStaffSearch(
+    qualificationsOnly ? 'standaloneInviteSearch' : 'inviteSearch'
+  );
   const history = view === 'history';
   const showInvitations = qualificationsOnly || view === 'invites';
   const active = useContext(ActivityContext);
@@ -519,6 +536,8 @@ export function ActivationReview({
     ...staffListOptions,
     queryKey: requestKey,
     enabled: active && !showInvitations,
+    refetchOnReconnect: (query) =>
+      !busy && !selected.length && !selectedMember && listRefreshPolicy.refetchOnReconnect(query),
     refetchInterval: (query) =>
       view === 'pending' &&
       !showInvitations &&
@@ -647,13 +666,15 @@ export function ActivationReview({
             }}
           />
         )}
-        <RefreshButton
+        <RefreshTarget
+          updatedAt={currentList.dataUpdatedAt}
+          failed={currentList.isError}
           data-track="staff.accounts.button.16"
-          disabled={busy || changing || currentList.isFetching}
-          key={String(showInvitations)}
-          onRefresh={() => refresh()}
-          label="刷新"
-          compactOnMobile
+          disabled={
+            busy || changing || currentList.isFetching || selected.length > 0 || !!selectedMember
+          }
+          key={JSON.stringify(showInvitations ? invitationKey : requestKey)}
+          onRefresh={() => currentList.refetch({ throwOnError: true, cancelRefetch: false })}
         />
         {!qualificationsOnly && (
           <div className="activation-review-tabs" role="group" aria-label="激活审核视图">
@@ -662,7 +683,7 @@ export function ActivationReview({
               type="button"
               aria-pressed={view === 'pending'}
               disabled={busy}
-              onClick={() => changeView('pending')}
+              {...refreshTab(view === 'pending', () => changeView('pending'))}
             >
               待审核
             </button>
@@ -671,7 +692,7 @@ export function ActivationReview({
               type="button"
               aria-pressed={history}
               disabled={busy}
-              onClick={() => changeView('history')}
+              {...refreshTab(view === 'history', () => changeView('history'))}
             >
               已处理
             </button>
@@ -681,7 +702,7 @@ export function ActivationReview({
                 type="button"
                 aria-pressed={view === 'invites'}
                 disabled={busy}
-                onClick={() => changeView('invites')}
+                {...refreshTab(view === 'invites', () => changeView('invites'))}
               >
                 激活资格
               </button>

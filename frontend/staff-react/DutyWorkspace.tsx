@@ -15,6 +15,7 @@ import { AttendanceReports } from './AttendanceReports.tsx';
 import { AttendancePersonHistory } from './AttendancePersonHistory.tsx';
 import { CampusScope } from './CampusScope.tsx';
 import { WorkspaceSections } from './WorkspaceSections';
+import { useWorkspaceValue } from './workspace-session';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
 import { pendingEditors } from './useUnsavedChanges.ts';
 import { staffPermission } from '../../shared/staff-access.ts';
@@ -49,7 +50,13 @@ export function DutyWorkspace({
     [initialCampus, campusIds[user.homeCampus], campuses[0]].find(
       (id): id is string => typeof id === 'string' && campuses.includes(id)
     ) ?? '';
-  const [scopes, setScopes] = useState({ today: preferred, plan: preferred });
+  const [todayCampus, setTodayCampus] = useWorkspaceValue('todayCampus', preferred, (value) =>
+    campuses.includes(value)
+  );
+  const [planCampus, setPlanCampus] = useWorkspaceValue('planCampus', preferred, (value) =>
+    campuses.includes(value)
+  );
+  const scopes = { today: todayCampus, plan: planCampus };
   const [historyFocus, setHistoryFocus] = useState<DutyFocus | null>(null);
   const [person, setPerson] = useState<PersonView | null>(null);
   const [returnPerson, setReturnPerson] = useState<PersonView | null>(null);
@@ -57,7 +64,17 @@ export function DutyWorkspace({
   const openedRequests = useRef<string>(undefined);
   const campusFor = (task: keyof typeof scopes) =>
     campuses.includes(scopes[task]) ? scopes[task] : preferred;
-  const [tab, setTab] = useState(staffing ? 'today' : plan ? 'plan' : 'mine'),
+  const tabs = [
+    ...(staffing ? [['today', '今日值班']] : []),
+    ...(plan ? [['plan', '安排下周']] : []),
+    ['mine', '我的值班'],
+    ...(canExport || settings ? [['history', '统计与历史']] : [])
+  ];
+  const [tab, setTab] = useWorkspaceValue(
+      'duty',
+      staffing ? 'today' : plan ? 'plan' : 'mine',
+      (value) => tabs.some(([id]) => id === value)
+    ),
     [, setMineDirty] = useState(false),
     [dayDirty, setDayDirty] = useState(false),
     [planDirty, setPlanDirty] = useState(false),
@@ -101,7 +118,7 @@ export function DutyWorkspace({
       return;
     setReturnPerson(null);
     setHistoryFocus(null);
-    setScopes((current) => ({ ...current, today: attendanceFocus.campusId }));
+    setTodayCampus(attendanceFocus.campusId);
     setTab('today');
   }, [active, attendanceFocus, staffing]);
   useEffect(() => {
@@ -128,14 +145,14 @@ export function DutyWorkspace({
     originScroll.current = window.scrollY;
     setReturnPerson(person);
     setPerson(null);
-    setScopes((current) => ({ ...current, today: target.campusId }));
+    setTodayCampus(target.campusId);
     setHistoryFocus({ ...target, id: crypto.randomUUID(), kind: 'history' });
     setTab('today');
   };
   function returnToPerson() {
     if (!returnPerson || dayDirty) return;
     if (returnPerson.origin.tab === 'today') {
-      setScopes((current) => ({ ...current, today: returnPerson.target.campusId }));
+      setTodayCampus(returnPerson.target.campusId);
       setHistoryFocus({
         campusId: returnPerson.target.campusId,
         businessDate: returnPerson.origin.day,
@@ -159,18 +176,12 @@ export function DutyWorkspace({
       disabled={disabled}
       onChange={(id) => {
         if (id === campusFor(task)) return;
-        const apply = () => setScopes((current) => ({ ...current, [task]: id }));
+        const apply = () => (task === 'plan' ? setPlanCampus : setTodayCampus)(id);
         if (task === 'plan') navigateFromPlan(apply);
         else apply();
       }}
     />
   );
-  const tabs = [
-    ...(staffing ? [['today', '今日值班']] : []),
-    ...(plan ? [['plan', '安排下周']] : []),
-    ['mine', '我的值班'],
-    ...(canExport || settings ? [['history', '统计与历史']] : [])
-  ];
   const panel = (id: string, child: ReactNode) => (
     <div role="region" aria-label={tabs.find(([key]) => key === id)?.[1]} hidden={tab !== id}>
       <ActivityContext.Provider value={active && tab === id}>{child}</ActivityContext.Provider>
@@ -180,6 +191,7 @@ export function DutyWorkspace({
     <section className="react-page schedule-page duty-workspace">
       <WorkspaceHeader group="排班考勤" title={staffing || plan ? '值班' : '我的值班'} />
       <WorkspaceSections
+        refreshable
         label="值班任务"
         items={tabs.map(([id, label]) => ({ id, label }))}
         value={tab}

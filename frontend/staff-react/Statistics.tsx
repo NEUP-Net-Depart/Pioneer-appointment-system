@@ -1,13 +1,14 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { MotionMeter } from './MotionMeter';
 import { DataValue } from './DataValue';
-import { useContext, useState } from 'react';
+import { useContext } from 'react';
 import { ActivityContext, Notice } from './field/ui';
 import { WorkspaceHeader } from './WorkspaceHeader';
 import { AnimatedValue } from './AnimatedValue';
 import { Select, DatePicker } from './SelectionControls.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
-import { dateKey } from '../../shared/time.ts';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
+import { dateKey, validDate } from '../../shared/time.ts';
+import { useWorkspacePeriod, useWorkspaceValue, useWorkspaceSearch } from './workspace-session';
 import { positionLabels } from '../../shared/staff-organization.ts';
 import { HelpHint } from './HelpHint';
 import type { IdentityLabel } from '../../shared/staff-types.ts';
@@ -74,15 +75,22 @@ function Distribution({ values, total }: { values: Record<string, number>; total
   );
 }
 
-export function Statistics() {
+export function Statistics({ campuses }: { campuses: readonly string[] }) {
   const active = useContext(ActivityContext);
-  const [range, setRange] = useState('7'),
-    [day, setDay] = useState('');
-  const [campus, setCampus] = useState('');
-  const [search, setSearch] = useState('');
-  const [appointment, setAppointment] = useState('');
+  const [range, setRange] = useWorkspaceValue('statsRange', '7', (value) =>
+    ['7', '30', 'all'].includes(value)
+  );
+  const [day, setDay] = useWorkspacePeriod('statsDay', '', validDate, { period: dateKey() });
+  const [campus, setCampus] = useWorkspaceValue('statsCampus', '', (value) =>
+    campuses.includes(value)
+  );
+  const [search, setSearch] = useWorkspaceSearch('statsSearch');
+  const [appointment, setAppointment] = useWorkspaceValue('statsAppointment', '', (value) =>
+    appointmentFilters.some(({ codes }) => codes[0] === value)
+  );
   const result = useQuery<Summary>({
     queryKey: ['/api/stats/summary', { range, day, ...(campus ? { campus } : {}) }],
+    refetchInterval: false,
     enabled: active,
     placeholderData: keepPreviousData
   });
@@ -119,11 +127,12 @@ export function Statistics() {
         <HelpHint data-track="staff.statistics.helphint.6" label="统计口径">
           每日服务按预约日期统计；故障分类按已完成维修统计；校区分布按预约总数统计。维修人员工作量为实际开始与完成记录，不代表值班考勤。
         </HelpHint>
-        <RefreshButton
+        <RefreshTarget
+          updatedAt={result.dataUpdatedAt}
+          failed={result.isError}
           data-track="staff.statistics.button.1"
           key={`${range}:${day}:${campus}`}
-          onRefresh={() => result.refetch({ throwOnError: true })}
-          label="刷新统计"
+          onRefresh={() => result.refetch({ throwOnError: true, cancelRefetch: false })}
         />
       </WorkspaceHeader>
       <section className="field-card report-filters" aria-label="统计范围">

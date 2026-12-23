@@ -478,14 +478,36 @@ fieldset.staffing-editor {
   padding: 0;
   text-align: left;
 }
+.workspace-heading-actions:empty {
+  display: none;
+}
+.field-app .workspace-page .workspace-heading:has(+ .workspace-section-nav) {
+  margin-bottom: 8px;
+}
+.field-app .report-workspace .workspace-heading {
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 4px;
+}
+.report-workspace .workspace-heading-actions {
+  margin-inline-start: 0;
+}
 .workspace-heading-copy {
   display: contents;
   min-width: 0;
   flex: 1;
 }
-.field-app .workspace-heading .field-kicker {
-  grid-column: 1;
+.workspace-metadata {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 20px;
+  grid-column: 1 / -1;
   grid-row: 1;
+}
+.workspace-metadata button.update-time {
+  margin-block: -12px;
+}
+.field-app .workspace-heading .field-kicker {
   margin: 0;
   font-size: 12px;
   line-height: 20px;
@@ -1283,27 +1305,27 @@ fieldset.staffing-editor {
     min-height: 100dvh;
   }
   .field-app .workspace-page .workspace-heading {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-    margin-bottom: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+    margin-bottom: 16px;
   }
   .field-app .workspace-heading h1 {
     font-size: 24px;
     line-height: 32px;
   }
+  .field-app .workspace-heading .workspace-metadata {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+  .field-app .workspace-heading .workspace-heading-description {
+    order: 1;
+    flex-basis: 100%;
+    margin: 0;
+  }
   .workspace-heading-actions {
-    grid-column: 1;
-    grid-row: 4;
-    padding-top: 0;
-    max-width: none;
-    width: 100%;
-    justify-content: flex-start;
-  }
-  .workspace-heading:not(:has(.workspace-heading-description)) > .workspace-heading-actions {
-    grid-row: 3;
-  }
-  .field-app .workspace-heading .field-kicker {
-    font-size: 12px;
+    margin-inline-start: auto;
   }
   .field-app .field-scope {
     flex-direction: row;
@@ -1818,73 +1840,6 @@ summary.member-role-heading {
     gap: 24px;
   }
 }
-.workspace-more-actions {
-  position: relative;
-  width: max-content;
-  max-width: 100%;
-}
-.workspace-more-actions > summary {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  min-height: 44px;
-  height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: white;
-  color: var(--ink);
-  cursor: pointer;
-  list-style: none;
-  font-weight: 500;
-}
-.workspace-more-actions > summary::-webkit-details-marker {
-  display: none;
-}
-.workspace-more-actions > summary::after {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg) translateY(-2px);
-}
-.workspace-more-actions[open] > summary {
-  background: var(--workspace-subtle);
-}
-.workspace-more-actions > summary:focus-visible {
-  outline: 2px solid #46668b;
-  outline-offset: 3px;
-}
-.workspace-more-action-list {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 20;
-  display: grid;
-  gap: 4px;
-  width: max-content;
-  min-width: 100%;
-  max-width: calc(100vw - 48px);
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: white;
-  box-shadow: 0 8px 28px #17202b14;
-}
-.field-app .workspace-more-action-list > button {
-  width: 100%;
-  text-align: left;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 0;
-  background: transparent;
-  white-space: normal;
-}
-.field-app .workspace-more-action-list > button:hover:not(:disabled) {
-  background: var(--workspace-subtle);
-}
 @media (max-width: 767px) {
   .field-app
     :is(.workspace-list-tools, .planner-toolbar, .report-filters, .members-tools, .permission-tools)
@@ -2018,14 +1973,14 @@ summary.member-role-heading {
   #staff-react-root details {
     interpolate-size: allow-keywords;
   }
-  #staff-react-root details:not(.workspace-more-actions)::details-content {
+  #staff-react-root details::details-content {
     block-size: 0;
     overflow: clip;
     transition:
       block-size var(--workspace-motion-normal, 200ms) var(--workspace-motion-ease, ease-out),
       content-visibility var(--workspace-motion-normal, 200ms) allow-discrete;
   }
-  #staff-react-root details:not(.workspace-more-actions)[open]::details-content {
+  #staff-react-root details[open]::details-content {
     block-size: auto;
   }
 }
@@ -2040,7 +1995,7 @@ summary.member-role-heading {
   .motion-glyph {
     opacity: 1;
   }
-  #staff-react-root details:not(.workspace-more-actions)::details-content,
+  #staff-react-root details::details-content,
   .workspace-loaded-media {
     transition: none;
   }
@@ -2166,11 +2121,11 @@ span[data-motion-value='status'] {
   padding: 0 0 24px;
   border-bottom: 1px solid var(--line);
 }
+.report-controls > button:last-child:not(.workspace-retry) {
+  margin-inline-start: auto;
+}
 .report-controls > .report-month-picker {
   flex: 0 1 220px;
-}
-.report-controls > .workspace-refresh-control {
-  margin-left: auto;
 }
 .report-month-picker,
 .workspace-choice {
@@ -2266,12 +2221,6 @@ span[data-motion-value='status'] {
 }
 .field-app .report-month-stepper button:hover:not(:disabled) {
   background: #f3f5f7;
-}
-.field-app .report-refresh {
-  min-width: 112px;
-  padding-inline: 18px;
-  border: 1px solid var(--line);
-  background: #fff;
 }
 .report-month-panel {
   position: absolute;
@@ -2460,13 +2409,9 @@ span[data-motion-value='status'] {
   .report-controls > .report-month-picker {
     flex: 1 1 100%;
   }
-  .report-controls > .workspace-refresh-control,
   .report-controls > button {
     flex: 1 1 130px;
     margin-left: 0;
-  }
-  .field-app .report-refresh {
-    width: 100%;
   }
   .report-results-heading {
     align-items: stretch;

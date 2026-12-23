@@ -6,18 +6,19 @@ interface ActualCapacityDto {
   staffing: Record<string, number> | null;
 }
 import { DatePicker } from './SelectionControls.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { HelpHint } from './HelpHint';
 import { DataValue } from './DataValue';
 import { TIME_SLOTS } from '../../shared/constants.ts';
-import { useContext, useState } from 'react';
-import { addDays, dateKey } from '../../shared/time.ts';
+import { useContext } from 'react';
+import { addDays, dateKey, validDate } from '../../shared/time.ts';
+import { useWorkspacePeriod } from './workspace-session';
 import { ActivityContext, Notice } from './field/ui';
 import { useQuery } from '@tanstack/react-query';
 
 export function ActualDayCapacity({ campus, onNavigate }: CampusEditorProps) {
   const active = useContext(ActivityContext);
-  const [date, setDate] = useState(dateKey());
+  const [date, setDate] = useWorkspacePeriod('actualDate', dateKey(), validDate);
   const result = useQuery<ActualCapacityDto>({
     queryKey: ['/api/slot-capacities/actual', { campus, date }],
     enabled: active && !!date
@@ -32,13 +33,13 @@ export function ActualDayCapacity({ campus, onNavigate }: CampusEditorProps) {
         <div>
           <h2>日期实际容量</h2>
         </div>
-        <RefreshButton
+        <RefreshTarget
+          updatedAt={result.dataUpdatedAt}
+          failed={result.isError}
           data-track="staff.actualdaycapacity.button.1"
           key={`${campus}:${date}`}
           disabled={!date}
-          onRefresh={() => result.refetch({ throwOnError: true })}
-          label="刷新当日容量"
-          compactOnMobile
+          onRefresh={() => result.refetch({ throwOnError: true, cancelRefetch: false })}
         />
       </div>
       <div className="capacity-actual-date">

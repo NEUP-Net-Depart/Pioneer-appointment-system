@@ -30,9 +30,10 @@ import { ActivityContext, time } from './field/ui';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
 import { useDutyExchangeClock } from './useDutyExchangeClock.ts';
 import { CampusScope } from './CampusScope.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { Attendance } from './Attendance';
-import { addDays, dateKey, dutyWeekKey, formatDate } from '../../shared/time.ts';
+import { useWorkspacePeriod } from './workspace-session';
+import { addDays, dateKey, dutyWeekKey, formatDate, validDate } from '../../shared/time.ts';
 import { isRetiredElder } from '../../shared/staff-identities.ts';
 import {
   DUTY_START,
@@ -144,7 +145,11 @@ export function Schedule({
   const client = useQueryClient();
   const active = useContext(ActivityContext),
     lock = useRef(false);
-  const [week, setWeek] = useState(() => dutyWeekKey());
+  const [week, setWeek] = useWorkspacePeriod(
+    'myWeek',
+    dutyWeekKey(),
+    (value) => validDate(value) && dutyWeekKey(value) === value
+  );
   const now = useDutyExchangeClock(active);
   const today = dateKey(now);
   const { firstDate, weekEnd } = dutyExchangeWindow(now);
@@ -185,6 +190,9 @@ export function Schedule({
     queryKey: ['/api/me/volunteer-summary'],
     enabled: active
   });
+  const shiftQueries = [availability, mine, upcoming, covers, home, hours].filter(
+    (query) => query !== availability || participates
+  );
   const data = {
     availability: availability.data,
     mine: mine.data?.items,
@@ -496,22 +504,18 @@ export function Schedule({
           >
             下周
           </button>
-          <RefreshButton
+          <RefreshTarget
+            updatedAt={Math.min(...shiftQueries.map((query) => query.dataUpdatedAt))}
+            failed={shiftQueries.some((query) => query.isError)}
             data-track="staff.schedule.refreshbutton.23"
             key={`${campusId}:${week}`}
-            label="刷新我的值班"
-            compactOnMobile
-            disabled={busy}
+            disabled={busy || !!editor || !!action}
             onRefresh={() =>
-              Promise.all([
-                ...[availability, mine, upcoming, covers, home, hours]
-                  .filter((query) => query !== availability || participates)
-                  .map((query) => query.refetch({ throwOnError: true })),
-                client.invalidateQueries(
-                  { queryKey: ['/api/me/attendance'] },
-                  { throwOnError: true }
+              Promise.all(
+                shiftQueries.map((query) =>
+                  query.refetch({ throwOnError: true, cancelRefetch: false })
                 )
-              ])
+              )
             }
           />
         </div>

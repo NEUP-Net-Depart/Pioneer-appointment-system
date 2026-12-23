@@ -917,8 +917,6 @@ export const CONTROL_IDS = [
   "staff.workspacelauncher.button.2",
   "staff.workspacelauncher.button.3",
   "staff.workspacelauncher.input.1",
-  "staff.workspacemoreactions.details.1",
-  "staff.workspacemoreactions.summary.2",
   "staff.workspacesections.button.1",
   "student.booking-notices.button.1",
   "student.booking-notices.button.2",
@@ -943,7 +941,6 @@ export const CONTROL_IDS = [
   "student.index.button.4",
   "student.index.button.40",
   "student.index.button.41",
-  "student.index.button.46",
   "student.index.button.47",
   "student.index.button.49",
   "student.index.button.5",
@@ -1002,7 +999,8 @@ export const CONTROL_IDS = [
   "student.repair-qr.dynamic.button",
   "student.signature.undo",
   "student.slot-picker.dynamic.choice",
-  "verifier.index.button.1"
+  "verifier.index.button.1",
+  "workspace.update-time"
 ];
 export const ROUTE_DEFINITIONS = [
   {
@@ -1624,6 +1622,8 @@ export const ERROR_CODES = [
   "WARRANTY_UPSTREAM_FORMAT"
 ];
 export const SOURCE_FILES = [
+  "frontend/PullRefresh.tsx",
+  "frontend/UpdateTime.tsx",
   "frontend/staff-react/AccountSettings.tsx",
   "frontend/staff-react/Accounts.tsx",
   "frontend/staff-react/ActualDayCapacity.tsx",
@@ -1682,7 +1682,6 @@ export const SOURCE_FILES = [
   "frontend/staff-react/WorkspaceHeader.tsx",
   "frontend/staff-react/WorkspaceIcon.tsx",
   "frontend/staff-react/WorkspaceLauncher.tsx",
-  "frontend/staff-react/WorkspaceMoreActions.tsx",
   "frontend/staff-react/WorkspacePage.tsx",
   "frontend/staff-react/WorkspaceSections.tsx",
   "frontend/staff-react/WorkspaceToolbar.tsx",
@@ -1728,6 +1727,7 @@ export const SOURCE_FILES = [
   "frontend/staff-react/web-update.ts",
   "frontend/staff-react/workspace-module.ts",
   "frontend/staff-react/workspace-navigation.ts",
+  "frontend/staff-react/workspace-session.ts",
   "frontend/user/AgreementDialog.tsx",
   "frontend/user/AppointmentDetail.tsx",
   "frontend/user/BookingNotices.tsx",

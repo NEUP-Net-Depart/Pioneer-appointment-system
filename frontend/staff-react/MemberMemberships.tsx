@@ -174,7 +174,7 @@ export function MemberMemberships({
       try {
         await onSaved();
       } catch {
-        setError('任职已保存，列表刷新失败。请刷新人员详情。');
+        setError('任职已保存，列表更新失败，请重新打开人员详情。');
       }
       return true;
     } catch (failureValue) {
@@ -206,7 +206,7 @@ export function MemberMemberships({
       try {
         await onSaved();
       } catch {
-        setError('返聘安排已保存，列表刷新失败。请刷新人员详情。');
+        setError('返聘安排已保存，列表更新失败，请重新打开人员详情。');
       }
       return true;
     } catch (failure) {

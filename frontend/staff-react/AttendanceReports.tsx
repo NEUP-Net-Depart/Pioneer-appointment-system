@@ -17,11 +17,12 @@ import { failureFrom } from '../../shared/api-types.ts';
 import { track } from '../../shared/telemetry-client.ts';
 import { useContext, useState } from 'react';
 import { ActivityContext } from './field/ui';
+import { useWorkspacePeriod, useWorkspaceValue } from './workspace-session';
 import { WorkspaceHeader } from './WorkspaceHeader';
 import { AttendanceReportSettings } from './AttendanceReportSettings.tsx';
 import { CampusScope } from './CampusScope.tsx';
 import { DatePicker } from './SelectionControls.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget, useRefreshTab } from './WorkspaceToolbar.tsx';
 import { WeeklyAttendanceExport } from './WeeklyAttendanceExport.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dateKey } from '../../shared/time.ts';
@@ -69,12 +70,19 @@ export function AttendanceReports({
   onOpenPerson
 }: ReportsProps) {
   const active = useContext(ActivityContext);
-  const [month, setMonth] = useState(monthNow);
+  const refreshTab = useRefreshTab();
+  const [month, setMonth] = useWorkspacePeriod('reportMonth', monthNow(), (value) =>
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
+  );
   const defaultCampus = preferredCampus(
     user,
     campuses.map((campus) => campus.id)
   );
-  const [chosenCampus, setCampusId] = useState(defaultCampus);
+  const [chosenCampus, setCampusId] = useWorkspaceValue(
+    'reportCampus',
+    defaultCampus,
+    (value) => value === '' || campuses.some((campus) => campus.id === value)
+  );
   const campusId =
     campuses.length === 1
       ? campuses[0].id
@@ -82,7 +90,11 @@ export function AttendanceReports({
         ? chosenCampus
         : defaultCampus;
   const [weekly, setWeekly] = useState(false);
-  const [tab, setTab] = useState('volunteer');
+  const [tab, setTab] = useWorkspaceValue(
+    'reportTab',
+    'volunteer',
+    (value) => canExport && value === 'matrix'
+  );
   const client = useQueryClient();
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
@@ -93,7 +105,7 @@ export function AttendanceReports({
       { month, ...(campusId ? { campusId } : {}) }
     ],
     enabled: canExport && active,
-    ...(tab === 'volunteer' ? {} : { refetchInterval: false })
+    refetchInterval: false
   });
   const report = result.data;
   const volunteer = report && 'weeks' in report ? report : undefined;
@@ -194,11 +206,7 @@ export function AttendanceReports({
               data-track="staff.attendancereports.button.8"
               type="button"
               aria-pressed={tab === 'volunteer'}
-              onClick={() => {
-                if (tab !== 'volunteer') {
-                  setTab('volunteer');
-                }
-              }}
+              {...refreshTab(tab === 'volunteer', () => setTab('volunteer'))}
             >
               志愿时长
             </button>
@@ -206,11 +214,7 @@ export function AttendanceReports({
               data-track="staff.attendancereports.button.9"
               type="button"
               aria-pressed={tab === 'matrix'}
-              onClick={() => {
-                if (tab !== 'matrix') {
-                  setTab('matrix');
-                }
-              }}
+              {...refreshTab(tab === 'matrix', () => setTab('matrix'))}
             >
               考勤记录
             </button>
@@ -247,17 +251,17 @@ export function AttendanceReports({
                 setCampusId(value);
               }}
             />
-            <RefreshButton
+            <RefreshTarget
+              updatedAt={result.dataUpdatedAt}
+              failed={result.isError}
               data-track="staff.attendancereports.button.10"
-              compactOnMobile={tab === 'matrix'}
               key={`${tab}:${month}:${campusId}`}
-              label={tab === 'volunteer' ? '刷新报表' : '刷新考勤'}
               onRefresh={() =>
                 Promise.all([
-                  result.refetch({ throwOnError: true }),
-                  client.invalidateQueries(
-                    { queryKey: ['/api/attendance/report-settings'] },
-                    { throwOnError: true }
+                  result.refetch({ throwOnError: true, cancelRefetch: false }),
+                  client.refetchQueries(
+                    { queryKey: ['/api/attendance/report-settings'], type: 'active' },
+                    { throwOnError: true, cancelRefetch: false }
                   )
                 ])
               }
@@ -364,6 +368,7 @@ export function AttendanceReports({
             {tab === 'matrix' && (
               <AttendanceHistory
                 key={`${month}:${campusId}`}
+                scope={`${month}:${campusId}`}
                 report={matrix}
                 onOpenPerson={openHistoryPerson}
                 downloading={downloading}

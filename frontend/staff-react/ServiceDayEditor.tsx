@@ -7,7 +7,7 @@ import type {
 } from './management-types.ts';
 import { failureFrom } from '../../shared/api-types.ts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { DataValue } from './DataValue';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { ActivityContext, Modal, Notice } from './field/ui';
@@ -35,7 +35,11 @@ export function ServiceDayEditor({ campus, onNavigate, editorRef }: CampusEditor
     end = addDays(start, 13),
     dirty = reason !== originalReason;
   const queryKey = ['/api/service-days', { campus, start, end }];
-  const result = useQuery<ServiceDayViewDto>({ queryKey, enabled: active && !busy });
+  const result = useQuery<ServiceDayViewDto>({
+    queryKey,
+    enabled: active && !busy,
+    refetchInterval: false
+  });
   const data = result.data;
   const loading = result.isPending;
   const items = data?.items || [];
@@ -147,13 +151,13 @@ export function ServiceDayEditor({ campus, onNavigate, editorRef }: CampusEditor
         <div>
           <h2>暂停日期</h2>
         </div>
-        <RefreshButton
+        <RefreshTarget
+          updatedAt={result.dataUpdatedAt}
+          failed={result.isError}
           data-track="staff.servicedayeditor.button.1"
           key={`${campus}:${start}`}
-          disabled={busy}
-          onRefresh={() => result.refetch({ throwOnError: true })}
-          label="刷新暂停安排"
-          compactOnMobile
+          disabled={busy || dirty}
+          onRefresh={() => result.refetch({ throwOnError: true, cancelRefetch: false })}
         />
       </div>
       <Notice>{error || result.error?.message || notice}</Notice>

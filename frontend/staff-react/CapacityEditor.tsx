@@ -15,7 +15,7 @@ type GridDrag =
   | { type: 'fill'; source: GridRange; grid: string[][]; target: GridRange };
 
 import type { ItemsResponse } from '../../shared/api-types.ts';
-import { failureFrom } from '../../shared/api-types.ts';
+import { failureFrom, isObject } from '../../shared/api-types.ts';
 import type { SlotCapacityDto } from '../../shared/appointment-types.ts';
 import type { StaffProfileDto } from '../../shared/staff-types.ts';
 import type { GridCell, GridRange } from '../../shared/capacity-grid.ts';
@@ -23,7 +23,7 @@ import type { EditorHandle } from './management-types.ts';
 
 type CapacityDrafts = Record<string, { original: number; revision: number; value: string }>;
 import { Select } from './SelectionControls.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { HelpHint } from './HelpHint';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -37,6 +37,7 @@ import {
   repeatGridValue
 } from '../../shared/capacity-grid.ts';
 import { request } from './request.ts';
+import { useWorkspaceState, useWorkspaceValue } from './workspace-session';
 import { ActivityContext, Modal, Notice } from './field/ui';
 import { ServiceDayEditor } from './ServiceDayEditor';
 import { ActualDayCapacity } from './ActualDayCapacity';
@@ -111,9 +112,21 @@ export function CapacityEditor({
     }
   }
   const [drafts, setDrafts] = useState<CapacityDrafts>({});
-  const [taskCampuses, setTaskCampuses] = useState<Record<string, string>>({}),
+  const [taskCampuses, setTaskCampuses] = useWorkspaceState<Record<string, string>>(
+      'capacityCampuses',
+      (saved) =>
+        isObject(saved)
+          ? Object.fromEntries(
+              Object.entries(saved).filter(
+                (entry): entry is [string, string] => typeof entry[1] === 'string'
+              )
+            )
+          : {}
+    ),
     [day, setDay] = useState(1),
-    [mode, setMode] = useState('template');
+    [mode, setMode] = useWorkspaceValue('capacityTask', 'template', (value) =>
+      ['actual', 'locations', 'serviceDays', 'rules', 'notices'].includes(value)
+    );
   const [error, setError] = useState(''),
     [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false);
@@ -138,6 +151,7 @@ export function CapacityEditor({
   const client = useQueryClient();
   const result = useQuery<ItemsResponse<SlotCapacityDto>>({
     queryKey: ['/api/slot-capacities'],
+    refetchInterval: false,
     enabled: active && !busy
   });
   const items = result.data?.items || [];
@@ -575,6 +589,7 @@ export function CapacityEditor({
   return (
     <div className="capacity-editor">
       <WorkspaceSections
+        refreshable
         label="预约配置视图"
         items={[
           { id: 'template', label: '每周模板' },
@@ -613,13 +628,13 @@ export function CapacityEditor({
           ))}
         </div>
         {mode === 'template' && (
-          <RefreshButton
+          <RefreshTarget
+            updatedAt={result.dataUpdatedAt}
+            failed={result.isError}
             data-track="staff.capacityeditor.button.2"
             key={campus}
-            disabled={busy}
-            label="刷新每周模板"
+            disabled={!active || busy || changes.length > 0}
             onRefresh={refresh}
-            compactOnMobile
           />
         )}
       </div>

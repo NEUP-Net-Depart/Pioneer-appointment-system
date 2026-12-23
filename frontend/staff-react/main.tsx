@@ -43,6 +43,7 @@ import './workspace-foundation.css';
 import './workspace-design.css';
 import './workspace-mobile.css';
 import { workspaceEntry } from './workspace-navigation.ts';
+import { useWorkspaceValue, WorkspaceScope, workspaceScope } from './workspace-session';
 
 const pageModules = {
   duties: DutyModule,
@@ -64,7 +65,17 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
     },
     []
   );
-  const [page, setPage] = useState('workbench');
+  const [page, setPage] = useWorkspaceValue(
+    'page',
+    'workbench',
+    (view) =>
+      ['staff', 'duties', 'members', 'permissions', 'stats', 'settings'].includes(view) &&
+      staffViewAllowed(user, view) &&
+      (view !== 'permissions' || !!user.navigation?.some((entry) => entry.id === 'roles')) &&
+      (view !== 'members' ||
+        !!user.navigation?.some((entry) => entry.id === 'members') ||
+        staffPermission(user, 'accounts.manage'))
+  );
   const [fieldSelection, setFieldSelection] = useState({
     resource: '/api/field/home',
     campusId: ''
@@ -91,9 +102,13 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
       ),
     []
   );
-  const [workScene, setWorkScene] = useState<string | null>(null);
-  const [visited, setVisited] = useState(['workbench', 'duties']);
-  const [settingsSection, setSettingsSection] = useState('security');
+  const [workScene, setWorkScene] = useWorkspaceValue('scene', '', (value) => value === 'mine');
+  const [visited, setVisited] = useState(() => [...new Set(['workbench', 'duties', page])]);
+  const [settingsSection, setSettingsSection] = useWorkspaceValue(
+    'settings',
+    'security',
+    (value) => value === 'capacity' && staffViewAllowed(user, value)
+  );
   useEffect(() => {
     trackPage(
       'staff.' +
@@ -278,7 +293,7 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
     ),
     route(
       'stats',
-      <Statistics />,
+      <Statistics campuses={effectiveUser.authorizedCampuses} />,
       workspaceLinks.some((entry) => entry.id === 'stats')
     ),
     route(
@@ -405,7 +420,9 @@ function WorkspaceSession(props: WorkspaceProps) {
           }}
         />
       ) : (
-        <Workspace {...props} />
+        <WorkspaceScope.Provider value={workspaceScope(props.user)}>
+          <Workspace {...props} />
+        </WorkspaceScope.Provider>
       )}
     </QueryClientProvider>
   );
@@ -421,15 +438,7 @@ function StaffApp() {
     return <StaffLogin {...identity} onLogin={identity.login} onRetry={identity.retry} />;
   if (!identity.user) return <WorkspacePending error={identity.error} onRetry={identity.retry} />;
   const user = identity.user;
-  const scope = JSON.stringify([
-    user.account,
-    user.memberId,
-    user.authVersion,
-    user.role,
-    user.permissions,
-    user.authorizedCampuses,
-    user.memberships
-  ]);
+  const scope = JSON.stringify([workspaceScope(user), user.memberships]);
   return (
     <WorkspaceSession
       key={scope}

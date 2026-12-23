@@ -5,9 +5,14 @@
 }
 .field-app .attendance-reports[data-view='matrix'] .report-controls {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) auto;
+  grid-template-columns: 220px minmax(0, 1fr);
   align-items: end;
   gap: 16px;
+}
+.attendance-reports[data-view='matrix'] .report-controls > .workspace-retry {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  margin: 0;
 }
 .history-tools {
   display: flex;
@@ -373,15 +378,11 @@
 }
 @media (max-width: 1000px) {
   .field-app .attendance-reports[data-view='matrix'] .report-controls {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
   .attendance-reports[data-view='matrix'] .report-month-picker {
     grid-column: 1;
-    grid-row: 1;
-  }
-  .attendance-reports[data-view='matrix'] .report-controls > .workspace-refresh-control {
-    grid-column: 2;
     grid-row: 1;
   }
   .attendance-reports[data-view='matrix'] .report-controls > .workspace-campus-scope,

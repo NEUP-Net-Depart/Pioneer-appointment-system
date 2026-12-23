@@ -1,6 +1,8 @@
 import { test, expect } from './support/fixtures.ts';
 import { chooseTime, fillDevice, goReview, sign } from './support/student.ts';
 
+test.use({ hasTouch: true });
+
 test('reloading after a disconnected submission recovers the original appointment', async ({
   page,
   context
@@ -40,9 +42,63 @@ test('reloading after a disconnected submission recovers the original appointmen
   await success.getByRole('button', { name: '我的预约', exact: true }).click();
   const appointment = page.getByRole('button', { name: /笔记本 · 联想/ });
   await expect(appointment).toHaveCount(1);
+  const updated = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/appointments/' + originalId && response.ok()
+  );
+  await page.getByRole('button', { name: '我的预约', exact: true }).click();
+  await updated;
+  await expect(page.locator('#toast.show')).toHaveText('更新完成');
+  if (await page.locator('html.pull-enabled').count()) {
+    const pulled = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/appointments/' + originalId && response.ok()
+    );
+    const handled = await page.locator('#lookup-list h1').evaluate(heading => {
+      window.scrollTo(0, 0);
+      const backdrop = document.querySelector<HTMLElement>('.modal-backdrop[hidden]:has([aria-modal=true])');
+      if (!backdrop) throw new Error('Expected a mounted hidden dialog');
+      function pull() {
+        return ['touchstart', 'touchmove', 'touchend'].map(type => {
+          const event = new Event(type, { bubbles: true, cancelable: true });
+          Object.defineProperty(event, 'touches', { value: [{ identifier: 1, clientX: 0, clientY: type === 'touchstart' ? 0 : 100 }] });
+          return !heading.dispatchEvent(event);
+        })[1];
+      }
+      backdrop.hidden = false;
+      const blocked = pull();
+      backdrop.hidden = true;
+      return [blocked, pull()];
+    });
+    expect(handled).toEqual([false, true]);
+    await pulled;
+  }
+  await expect(appointment).toHaveCount(1);
   await appointment.click();
+  const updateTime = page.locator('#lookup-detail .update-time');
+  await expect(updateTime).toContainText('更新于');
+  const detailUpdate = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/appointments/' + originalId && response.ok()
+  );
+  await updateTime.click();
+  await detailUpdate;
+  await expect(updateTime).toHaveAttribute('aria-busy', 'false');
   await expect(page.getByText(originalId, { exact: true }).filter({ visible: true })).toHaveCount(
     1
   );
   expect([...createdIds]).toEqual([originalId]);
+  let attempts = 0;
+  await page.route('**/api/appointments/' + originalId, async route => {
+    attempts++;
+    await route.fulfill({ status: attempts === 1 ? 503 : 404, json: { error: '读取失败' } });
+  });
+  await updateTime.click();
+  await expect(page.locator('#detail-notice')).toContainText('暂时无法更新');
+  await expect(page.locator('#appointment-detail')).toContainText(originalId);
+  await updateTime.click();
+  await expect(page.locator('#appointment-detail')).toContainText('此浏览器无法访问该预约');
+  await expect(page.locator('#appointment-detail')).not.toContainText(originalId);
+  await page.clock.fastForward(65000);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.getByRole('button', { name: '我的预约', exact: true }).click();
+  await expect(appointment).toHaveCount(0);
+  expect(attempts).toBe(2);
 });

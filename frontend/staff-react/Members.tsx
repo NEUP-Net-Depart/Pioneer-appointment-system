@@ -2,7 +2,9 @@ import type { InfiniteData, Query } from '@tanstack/react-query';
 import type { PageResponse } from '../../shared/api-types.ts';
 import type { MemberDto, StaffRole, StaffProfileDto } from '../../shared/staff-types.ts';
 import { Select } from './SelectionControls.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
+import { listRefreshPolicy } from './query-client';
+import { useWorkspaceSearch, useWorkspaceValue } from './workspace-session';
 import { DataValue } from './DataValue';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,7 +13,6 @@ import { MemberEditor } from './MemberEditor.tsx';
 import { staffPermission } from '../../shared/staff-access.ts';
 import { MemberImport } from './MemberImport.tsx';
 import { EducationImport } from './EducationImport.tsx';
-import { WorkspaceMoreActions } from './WorkspaceMoreActions';
 import { StaffIdentity } from './StaffIdentity';
 import { MemberCreate } from './MemberCreate.tsx';
 import { preferredCampus } from './campus-preference.ts';
@@ -23,11 +24,23 @@ interface MemberListItem extends MemberDto {
   activationStatus?: string;
 }
 
-const activationLabels: Record<string, string> = {
+const memberStatuses = {
   pending: '待审核',
   awaiting: '待申请',
-  revoked: '激活资格已撤销'
+  enabled: '正常',
+  suspended: '已停用',
+  revoked: '激活资格已撤销',
+  unset: '待开通'
 };
+
+function memberStatus(item: MemberListItem) {
+  if (item.status === 'inactive') return 'suspended';
+  if (item.account) return 'enabled';
+  const activation = item.activationStatus;
+  return activation === 'pending' || activation === 'awaiting' || activation === 'revoked'
+    ? activation
+    : 'unset';
+}
 
 export function Members({
   user,
@@ -38,23 +51,25 @@ export function Members({
 }) {
   const active = useContext(ActivityContext);
   const client = useQueryClient();
-  const [q, setQ] = useState('');
-  const [search, setSearch] = useState('');
+  const [q, setQ] = useWorkspaceSearch('memberSearch');
+  const [search, setSearch] = useState(q.trim());
   const campuses = (user.authorizedCampuses || []).map((name) =>
     name === '南湖' ? 'campus-nanhu' : name === '浑南' ? 'campus-hunnan' : name
   );
-  const [campus, setCampus] = useState(() => preferredCampus(user, campuses));
-  const [status, setStatus] = useState('');
+  const [campus, setCampus] = useWorkspaceValue(
+    'memberCampus',
+    preferredCampus(user, campuses),
+    (value) => !value || campuses.includes(value)
+  );
+  const [status, setStatus] = useWorkspaceValue('memberStatus', '', (value) =>
+    Object.hasOwn(memberStatuses, value)
+  );
   const allParams = { q: '', homeCampusId: '', status: '' };
   const complete = client.getQueryData<InfiniteData<PageResponse<MemberListItem>>>([
     '/api/members',
     allParams
   ]);
-  const localFilters =
-    !search &&
-    (!status || status === 'active' || status === 'inactive') &&
-    complete &&
-    !complete.pages.at(-1)?.nextCursor;
+  const localFilters = !search && complete && !complete.pages.at(-1)?.nextCursor;
   const params = localFilters ? allParams : { q: search, homeCampusId: campus, status };
   const [selected, setSelected] = useState<
     (Pick<MemberListItem, 'memberId' | 'name'> & Partial<MemberListItem>) | null
@@ -67,7 +82,7 @@ export function Members({
     enabled: active,
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor || undefined,
-    staleTime: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? 120000 : 30000),
+    ...listRefreshPolicy,
     refetchInterval: false
   });
   const error = list.error?.message;
@@ -79,7 +94,7 @@ export function Members({
   ].filter(
     (item) =>
       !localFilters ||
-      ((!campus || item.homeCampusId === campus) && (!status || item.status === status))
+      ((!campus || item.homeCampusId === campus) && (!status || memberStatus(item) === status))
   );
   const load = async () => {
     const affected = {
@@ -178,21 +193,21 @@ export function Members({
                 <button data-track="staff.members.button.5" onClick={() => setImporting(true)}>
                   批量导入
                 </button>
-                <WorkspaceMoreActions>
-                  <button
-                    data-track="staff.members.button.6"
-                    onClick={() => setEducationImporting(true)}
-                  >
-                    批量补学院
-                  </button>
-                </WorkspaceMoreActions>
+                <button
+                  data-track="staff.members.button.6"
+                  onClick={() => setEducationImporting(true)}
+                >
+                  批量补学院
+                </button>
               </>
             )}
-            <RefreshButton
+            <RefreshTarget
+              updatedAt={list.dataUpdatedAt}
+              failed={list.isError}
+              disabled={q.trim() !== search || list.isFetchingNextPage}
               data-track="staff.members.button.7"
               key={JSON.stringify([search, campus, status])}
-              onRefresh={() => list.refetch({ throwOnError: true })}
-              label="刷新人员"
+              onRefresh={() => list.refetch({ throwOnError: true, cancelRefetch: false })}
             />
           </div>
         </div>
@@ -233,12 +248,11 @@ export function Members({
               onChange={(event) => setStatus(event.target.value)}
             >
               <option value="">全部状态</option>
-              <option value="pending">待审核</option>
-              <option value="awaiting">待申请</option>
-              <option value="enabled">正常</option>
-              <option value="suspended">已停用</option>
-              <option value="revoked">激活资格已撤销</option>
-              <option value="unset">待开通</option>
+              {Object.entries(memberStatuses).map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
             </Select>
           </label>
         </div>
@@ -293,11 +307,7 @@ export function Members({
                     data-motion-value="text"
                     className={`react-member-status ${item.status === 'active' && item.account ? 'is-active' : ''}`}
                   >
-                    {item.status === 'inactive'
-                      ? '已停用'
-                      : item.account
-                        ? '正常'
-                        : activationLabels[item.activationStatus || ''] || '待开通'}
+                    {memberStatuses[memberStatus(item)]}
                   </span>
                 )}
               </span>

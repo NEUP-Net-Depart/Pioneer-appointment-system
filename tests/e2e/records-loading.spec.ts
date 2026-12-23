@@ -259,7 +259,13 @@ test('members paginate, search remotely, filter complete data and clear revoked 
   await expect(page.locator('.members-results .react-row:not(.react-row-head)')).toHaveCount(101);
   expect(present(requests.at(-1)).get('cursor')).toBe('page-2');
   const completeReads = requests.length;
-  await chooseOption(page, page.getByLabel('筛选成员状态'), 'inactive');
+  await page.context().setOffline(true);
+  await page.clock.fastForward(121000);
+  const reconnected = page.waitForResponse(response => response.url().endsWith('/api/auth/me'));
+  await page.context().setOffline(false);
+  await reconnected;
+  expect(requests).toHaveLength(completeReads);
+  await chooseOption(page, page.getByLabel('筛选人员状态'), 'suspended');
   await expect(page.getByText('分页成员101', { exact: true })).toBeVisible();
   await expect(page.locator('.members-results .react-row:not(.react-row-head)')).toHaveCount(1);
   await chooseOption(page, page.getByLabel('筛选成员校区'), 'campus-nanhu');
@@ -268,13 +274,15 @@ test('members paginate, search remotely, filter complete data and clear revoked 
   await expect(page.locator('.members-results .react-row:not(.react-row-head)')).toHaveCount(101);
   expect(requests).toHaveLength(completeReads);
   refreshed = true;
-  await page.getByRole('button', { name: '刷新人员', exact: true }).click();
+  await staffPage(page, '人员管理');
   await expect(page.locator('.members-results .react-row:not(.react-row-head)')).toHaveCount(1);
   await expect(page.getByText('分页成员0', { exact: true })).toHaveCount(0);
   denied = true;
-  await page.getByRole('button', { name: '刷新人员', exact: true }).click();
-  await expect(page.locator('.members-results .react-row:not(.react-row-head)')).toHaveCount(0);
+  await page.getByRole('button', { name: /^更新当前数据/ }).click();
   await expect(page.getByRole('alert')).toContainText('人员读取权限已变更');
+  await expect(page.locator('.members-results .react-row:not(.react-row-head)')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '重新加载工作区' })).toBeVisible();
+  await expect(page.locator('#toast')).not.toHaveText('更新失败，请重试');
 });
 
 test('refresh keeps loaded pages usable and preserves them on failure', async ({ page }) => {
@@ -338,7 +346,7 @@ test('refresh keeps loaded pages usable and preserves them on failure', async ({
 
         run: async () => {
           phase = 'refresh';
-          await page.getByRole('button', { name: '刷新人员', exact: true }).click();
+          await staffPage(page, '人员管理');
           try {
             await expect.poll(() => pendingTail).toBe(true);
             await expect(rows).toHaveCount(101);
@@ -360,7 +368,7 @@ test('refresh keeps loaded pages usable and preserves them on failure', async ({
 
         run: async () => {
           phase = 'failed';
-          await page.getByRole('button', { name: '刷新人员', exact: true }).click();
+          await staffPage(page, '人员管理');
           await expect(page.getByRole('alert')).toContainText('暂时无法同步');
           await expect(rows).toHaveCount(101);
           await expect(page.locator('.members-results')).toHaveAttribute('aria-busy', 'false');
@@ -634,7 +642,7 @@ test('logout and authorization changes discard private rows and late responses i
 
         run: async () => {
           phase = 'slow';
-          await page.getByRole('button', { name: '刷新人员', exact: true }).click();
+          await staffPage(page, '人员管理');
           await expect.poll(() => !!slowRequest).toBe(true);
           try {
             await staffPage(page, '个人中心');

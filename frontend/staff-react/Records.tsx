@@ -36,17 +36,25 @@ type AppointmentPage = PageResponse<Appointment> & {
 import { CalendarDays, Search } from 'lucide-react';
 import { track } from '../../shared/telemetry-client.ts';
 import { DatePicker } from './SelectionControls.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
+import { listRefreshPolicy } from './query-client';
 import { DataValue } from './DataValue';
 import { recordServiceDate } from '../../shared/record-filters.ts';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../shared/api.ts';
-import { TIME_SLOTS } from '../../shared/constants.ts';
-import { addDays, dateKey, serviceDay, calendarWeekRange as weekRange } from '../../shared/time.ts';
+import { TIME_SLOTS, normalizeTimeSlot } from '../../shared/constants.ts';
+import { isObject } from '../../shared/api-types.ts';
+import { useWorkspaceState } from './workspace-session';
+import {
+  addDays,
+  dateKey,
+  serviceDay,
+  validDate,
+  calendarWeekRange as weekRange
+} from '../../shared/time.ts';
 import { ActivityContext, Modal, Notice, Status } from './field/ui';
 import { Repair } from './field/Repair';
 import { WorkspaceHeader } from './WorkspaceHeader';
-import { WorkspaceMoreActions } from './WorkspaceMoreActions';
 import { staffPermission } from '../../shared/staff-access.ts';
 import { preferredCampus } from './campus-preference.ts';
 import './records-workspace.css';
@@ -63,6 +71,27 @@ const cleanFilters = {
   dateTo: ''
 };
 const columns = { createdAt: '预约人', date: '预约时间', status: '状态', campus: '校区' };
+const statusItems = [
+  { id: 'all', label: '全部' },
+  { id: 'booked', label: '待接单' },
+  { id: 'in_progress', label: '维修中' },
+  { id: 'completed', label: '已结束' },
+  { id: 'cancelled', label: '已取消' },
+  { id: 'expired', label: '已逾期' }
+];
+
+function restoreSorts(saved: unknown): RecordSort[] {
+  if (!Array.isArray(saved)) return [];
+  return saved
+    .filter(
+      (sort) =>
+        isObject(sort) &&
+        typeof sort.key === 'string' &&
+        Object.hasOwn(columns, sort.key) &&
+        (sort.direction === 'asc' || sort.direction === 'desc')
+    )
+    .slice(0, 1);
+}
 const dayLabel = (date: string) =>
   `${date.slice(5).replace('-', '/')} ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][new Date(`${date}T00:00:00Z`).getUTCDay()]}`;
 
@@ -72,10 +101,34 @@ export function Records({ user }: { user: StaffProfileDto }) {
   const today = dateKey(),
     week = weekRange(today);
   const [defaultDate, setDefaultDate] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const defaultCampus = preferredCampus(user) || 'all';
-  const [filters, setFilters] = useState(() => ({ ...cleanFilters, campus: defaultCampus })),
-    [search, setSearch] = useState(''),
-    [sorts, setSorts] = useState<RecordSort[]>([]),
+  function restoreFilters(saved: unknown): typeof cleanFilters | null {
+    if (!isObject(saved)) return null;
+    const currentWeek = saved.dateFrom === week.start && saved.dateTo === week.end;
+    return {
+      campus:
+        typeof saved.campus === 'string' &&
+        (saved.campus === 'all' || user.authorizedCampuses.includes(saved.campus))
+          ? saved.campus
+          : defaultCampus,
+      q: typeof saved.q === 'string' && saved.q.length <= 120 ? saved.q : '',
+      status: statusItems.find(({ id }) => id === saved.status)?.id ?? 'all',
+      timeSlot: normalizeTimeSlot(saved.timeSlot),
+      date: !currentWeek && validDate(saved.date) ? saved.date : '',
+      dateFrom: currentWeek ? week.start : '',
+      dateTo: currentWeek ? week.end : ''
+    };
+  }
+  const [selection, setFilters] = useWorkspaceState('recordFilters', restoreFilters, today);
+  const filters = selection ?? { ...cleanFilters, campus: defaultCampus };
+  const [browseFilters, setBrowseFilters] = useWorkspaceState(
+    'recordBrowse',
+    restoreFilters,
+    today
+  );
+  const [search, setSearch] = useState(filters.q),
+    [sorts, setSorts] = useWorkspaceState('recordSorts', restoreSorts, today),
     [menu, setMenu] = useState(''),
     [selected, setSelected] = useState(''),
     [message, setMessage] = useState('');
@@ -99,41 +152,41 @@ export function Records({ user }: { user: StaffProfileDto }) {
   }, []);
   const filterTrigger = useRef<HTMLButtonElement>(null);
   const [overflowStatuses, setOverflowStatuses] = useState<StatusChoice[]>([]);
-  const browseFilters = useRef<typeof cleanFilters | null>(null);
   function changeSearch(value: string) {
-    if (value.trim() && !browseFilters.current) {
-      browseFilters.current = filters;
-      setFilters({ ...cleanFilters });
-    } else if (!value.trim() && browseFilters.current) {
-      setFilters({ ...browseFilters.current, q: '' });
-      browseFilters.current = null;
+    if (value.trim() && !browseFilters) {
+      setBrowseFilters(filters);
+      setFilters({ ...cleanFilters, q: value });
+    } else if (!value.trim() && browseFilters) {
+      setFilters({ ...browseFilters, q: '' });
+      setBrowseFilters(null);
+    } else {
+      setFilters({ ...filters, q: value });
     }
-    setSearch(value);
   }
   useEffect(() => {
-    const timer = setTimeout(
-      () =>
-        setFilters((current) =>
-          current.q === search.trim() ? current : { ...current, q: search.trim() }
-        ),
-      200
-    );
+    const timer = setTimeout(() => setSearch(filters.q.trim()), 200);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [filters.q]);
   const query = new URLSearchParams({
     ...filters,
+    q: search.trim(),
     limit: '30',
     deferCounts: '1',
     sorts: sorts.map((item) => `${item.key}:${item.direction}`).join(',')
   });
-  const ready = active && defaultDate !== null && filters.q === search.trim();
+  const ready = active && defaultDate !== null && filters.q.trim() === search.trim();
   const list = useInfiniteQuery<AppointmentPage>({
     queryKey: ['/api/appointments', Object.fromEntries(query)],
     enabled: ready,
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor || undefined,
-    staleTime: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? 120000 : 30000),
-    refetchInterval: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? 120000 : 30000)
+    ...listRefreshPolicy,
+    refetchInterval: (query) =>
+      (query.state.data?.pages.length ?? 0) > 1 ||
+      (filters.date && filters.date < today) ||
+      (filters.dateTo && filters.dateTo < today)
+        ? false
+        : 30000
   });
   const items = [
     ...new Map(
@@ -142,12 +195,14 @@ export function Records({ user }: { user: StaffProfileDto }) {
   ];
   const countsQuery = new URLSearchParams({
     ...filters,
+    q: search.trim(),
     limit: '1',
     sorts: sorts.map((item) => `${item.key}:${item.direction}`).join(',')
   });
   const countsResult = useQuery<Pick<AppointmentPage, 'counts' | 'filteredCounts'>>({
     queryKey: ['/api/appointments/counts', Object.fromEntries(countsQuery)],
-    enabled: ready && !!list.data && menu === 'status'
+    enabled: ready && !!list.data && menu === 'status',
+    refetchInterval: false
   });
   const overview = useQuery<AppointmentOverviewDto>({
     queryKey: ['/api/appointments/overview'],
@@ -159,12 +214,11 @@ export function Records({ user }: { user: StaffProfileDto }) {
     if (defaultDate === date) return;
     setDefaultDate(date);
     setFilters((current) =>
-      !browseFilters.current &&
-      (defaultDate === null || (current.date === defaultDate && !current.dateFrom))
-        ? { ...current, date, dateFrom: '', dateTo: '' }
+      !current || (current.date === defaultDate && !current.dateFrom && !current.q)
+        ? { ...cleanFilters, campus: defaultCampus, ...current, date, dateFrom: '', dateTo: '' }
         : current
     );
-  }, [overview.data, overview.error, defaultDate, today]);
+  }, [overview.data, overview.error, defaultDate, today, defaultCampus]);
   useLayoutEffect(() => {
     const node = loadMoreSentinel.current;
     if (!ready || !node || !list.hasNextPage || !list.data || list.error) return undefined;
@@ -190,7 +244,10 @@ export function Records({ user }: { user: StaffProfileDto }) {
   const refresh = (throwOnError = false) =>
     Promise.all(
       ['/api/appointments', '/api/appointments/counts', '/api/appointments/overview'].map((path) =>
-        client.invalidateQueries({ queryKey: [path] }, { throwOnError })
+        client.refetchQueries(
+          { queryKey: [path], type: 'active' },
+          { throwOnError, cancelRefetch: false }
+        )
       )
     );
   useLayoutEffect(() => {
@@ -200,7 +257,7 @@ export function Records({ user }: { user: StaffProfileDto }) {
   }, [filters, list.isPending]);
   const update = (patch: Partial<typeof cleanFilters>) => {
     returnToResults.current = (resultsPanel.current?.getBoundingClientRect().top ?? 0) < 0;
-    setFilters((current) => ({ ...current, ...patch }));
+    setFilters({ ...filters, ...patch });
   };
   const updateOverview = (patch: Partial<typeof cleanFilters>) =>
     setFilters((current) => {
@@ -210,10 +267,10 @@ export function Records({ user }: { user: StaffProfileDto }) {
           : 'timeSlot' in patch
             ? { status: 'all' }
             : {};
-      return { ...current, ...descendants, ...patch };
+      return { ...(current ?? filters), ...descendants, ...patch };
     });
   const reset = () => {
-    browseFilters.current = null;
+    setBrowseFilters(null);
     setSearch('');
     update({ ...cleanFilters, campus: defaultCampus, date: defaultDate || today });
     setSorts([]);
@@ -229,6 +286,9 @@ export function Records({ user }: { user: StaffProfileDto }) {
     });
   }
   async function exportRecords() {
+    if (exporting) return;
+    setExporting(true);
+    setMessage('');
     try {
       const response = await apiFetch('/api/export/appointments.csv');
       if (!response.ok) throw new Error((await response.json()).error || '导出失败');
@@ -243,6 +303,8 @@ export function Records({ user }: { user: StaffProfileDto }) {
     } catch (failureValue) {
       const failure = failureFrom(failureValue);
       setMessage(failure.message);
+    } finally {
+      setExporting(false);
     }
   }
   const data = list.data ? { ...list.data.pages.at(-1), ...list.data.pages[0], items } : undefined,
@@ -271,14 +333,6 @@ export function Records({ user }: { user: StaffProfileDto }) {
         : !filters.date && !filters.dateFrom && !filters.dateTo
           ? 'all'
           : '';
-  const statusItems = [
-    { id: 'all', label: '全部' },
-    { id: 'booked', label: '待接单' },
-    { id: 'in_progress', label: '维修中' },
-    { id: 'completed', label: '已结束' },
-    { id: 'cancelled', label: '已取消' },
-    { id: 'expired', label: '已逾期' }
-  ];
   const slots = [
     ...new Set([...TIME_SLOTS, ...(overview.data?.items || []).map((item) => item.timeSlot)])
   ];
@@ -319,18 +373,18 @@ export function Records({ user }: { user: StaffProfileDto }) {
   return (
     <section className="records-workspace">
       <WorkspaceHeader group="现场工作" title="预约记录">
-        <RefreshButton
+        <RefreshTarget
+          updatedAt={Math.min(list.dataUpdatedAt, overview.dataUpdatedAt)}
+          disabled={!ready || list.isFetchingNextPage}
+          failed={overview.isError || (menu === 'status' && countsResult.isError)}
           data-track="staff.records.button.2"
           key={JSON.stringify([filters, sorts])}
           onRefresh={() => refresh(true)}
-          label="刷新记录"
         />
         {staffPermission(user, 'statistics.read') && (
-          <WorkspaceMoreActions>
-            <button data-track="staff.records.button.3" onClick={exportRecords}>
-              导出全部可见记录
-            </button>
-          </WorkspaceMoreActions>
+          <button data-track="staff.records.button.3" disabled={exporting} onClick={exportRecords}>
+            {exporting ? '正在导出…' : '导出全部可见记录'}
+          </button>
         )}
       </WorkspaceHeader>
       <Notice>{message}</Notice>
@@ -351,7 +405,7 @@ export function Records({ user }: { user: StaffProfileDto }) {
               type="search"
               aria-label="查找预约"
               title={searchCapabilities?.identity ? '查学号时请输入完整学号' : undefined}
-              value={search}
+              value={filters.q}
               onChange={(event) => changeSearch(event.target.value)}
               placeholder={searchPlaceholder}
             />
