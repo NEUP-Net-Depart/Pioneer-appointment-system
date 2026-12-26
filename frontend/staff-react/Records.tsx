@@ -1,3 +1,4 @@
+import { ArchiveDialog } from './ArchiveDialog';
 import type { AppointmentOverviewSlot } from '../../shared/appointment-types.ts';
 
 type OverviewCell = Pick<AppointmentOverviewSlot, 'timeSlot'> & Partial<AppointmentOverviewSlot>;
@@ -20,7 +21,6 @@ interface RecordFilterProps {
 import type { CSSProperties } from 'react';
 import type { AppointmentOverviewDto } from '../../shared/appointment-types.ts';
 import type { PageResponse } from '../../shared/api-types.ts';
-import { failureFrom } from '../../shared/api-types.ts';
 import type { StaffProfileDto } from '../../shared/staff-types.ts';
 import type { Appointment } from './field/types.ts';
 
@@ -34,14 +34,12 @@ type AppointmentPage = PageResponse<Appointment> & {
 };
 
 import { CalendarDays, Search } from 'lucide-react';
-import { track } from '../../shared/telemetry-client.ts';
 import { DatePicker } from './SelectionControls.tsx';
 import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { listRefreshPolicy } from './query-client';
 import { DataValue } from './DataValue';
 import { recordServiceDate } from '../../shared/record-filters.ts';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { apiFetch } from '../../shared/api.ts';
 import { TIME_SLOTS, normalizeTimeSlot } from '../../shared/constants.ts';
 import { isObject } from '../../shared/api-types.ts';
 import { useWorkspaceState } from './workspace-session';
@@ -95,7 +93,13 @@ function restoreSorts(saved: unknown): RecordSort[] {
 const dayLabel = (date: string) =>
   `${date.slice(5).replace('-', '/')} ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][new Date(`${date}T00:00:00Z`).getUTCDay()]}`;
 
-export function Records({ user }: { user: StaffProfileDto }) {
+export function Records({
+  user,
+  focus
+}: {
+  user: StaffProfileDto;
+  focus?: { date: string; campus: string } | null;
+}) {
   const active = useContext(ActivityContext);
   const client = useQueryClient();
   const today = dateKey(),
@@ -130,8 +134,7 @@ export function Records({ user }: { user: StaffProfileDto }) {
   const [search, setSearch] = useState(filters.q),
     [sorts, setSorts] = useWorkspaceState('recordSorts', restoreSorts, today),
     [menu, setMenu] = useState(''),
-    [selected, setSelected] = useState(''),
-    [message, setMessage] = useState('');
+    [selected, setSelected] = useState('');
   const loadMoreSentinel = useRef<HTMLDivElement>(null);
   const [filterSheet, setFilterSheet] = useState(false);
   const resultsPanel = useRef<HTMLElement>(null);
@@ -174,7 +177,18 @@ export function Records({ user }: { user: StaffProfileDto }) {
     deferCounts: '1',
     sorts: sorts.map((item) => `${item.key}:${item.direction}`).join(',')
   });
-  const ready = active && defaultDate !== null && filters.q.trim() === search.trim();
+  const appliedFocus = useRef<typeof focus>(null);
+  const jumping = active && !!focus && appliedFocus.current !== focus;
+  useLayoutEffect(() => {
+    if (!jumping || !focus) return;
+    appliedFocus.current = focus;
+    setSearch('');
+    setBrowseFilters(null);
+    setMenu('');
+    setFilterSheet(false);
+    setFilters({ ...cleanFilters, date: focus.date, campus: focus.campus || 'all' });
+  }, [jumping, focus, setFilters, setBrowseFilters]);
+  const ready = active && !jumping && defaultDate !== null && filters.q.trim() === search.trim();
   const list = useInfiniteQuery<AppointmentPage>({
     queryKey: ['/api/appointments', Object.fromEntries(query)],
     enabled: ready,
@@ -285,28 +299,6 @@ export function Records({ user }: { user: StaffProfileDto }) {
           : current.filter((item) => item.key !== key);
     });
   }
-  async function exportRecords() {
-    if (exporting) return;
-    setExporting(true);
-    setMessage('');
-    try {
-      const response = await apiFetch('/api/export/appointments.csv');
-      if (!response.ok) throw new Error((await response.json()).error || '导出失败');
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement('a');
-      link.setAttribute('data-track', 'staff.records.dynamic.download');
-      link.href = url;
-      link.download = '先锋维修预约记录.csv';
-      link.click();
-      track('flow.result', { control: 'staff.records.dynamic.download', result: 'ok' });
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (failureValue) {
-      const failure = failureFrom(failureValue);
-      setMessage(failure.message);
-    } finally {
-      setExporting(false);
-    }
-  }
   const data = list.data ? { ...list.data.pages.at(-1), ...list.data.pages[0], items } : undefined,
     counts = countsResult.data ? countsResult.data?.filteredCounts || {} : {};
   const searchCapabilities = data?.searchCapabilities;
@@ -381,13 +373,22 @@ export function Records({ user }: { user: StaffProfileDto }) {
           key={JSON.stringify([filters, sorts])}
           onRefresh={() => refresh(true)}
         />
-        {staffPermission(user, 'statistics.read') && (
-          <button data-track="staff.records.button.3" disabled={exporting} onClick={exportRecords}>
-            {exporting ? '正在导出…' : '导出全部可见记录'}
-          </button>
-        )}
+        {staffPermission(user, 'statistics.read') &&
+          staffPermission(user, 'repair.correct') &&
+          staffPermission(user, 'customer.identity.read') &&
+          staffPermission(user, 'repair.summary.read') && (
+            <button data-track="staff.records.button.3" onClick={() => setExporting(true)}>
+              导出
+            </button>
+          )}
       </WorkspaceHeader>
-      <Notice>{message}</Notice>
+      {active && exporting && (
+        <ArchiveDialog
+          campus={filters.campus === 'all' ? '' : filters.campus}
+          campuses={user.authorizedCampuses.map((name) => ({ id: name, name }))}
+          onClose={() => setExporting(false)}
+        />
+      )}
       <RecordOverview
         result={overview}
         filters={filters}

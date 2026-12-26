@@ -262,6 +262,54 @@ test('staff with read access, including administrators, can open today work with
   }
 });
 
+test('appointment archive preserves the first registration, filters campuses and restricts contact history',async t=>{
+  const {db,users,staff,service,order}=repairScenario(t);
+  db.sqlite.exec("UPDATE member_department_memberships SET position_code='head' WHERE id='post-20260002'; INSERT INTO staff_accounts(account,name,role,home_campus,password_hash,created_at,protected) VALUES('root001','系统管理员','superadmin','南湖','test','2026-01-01',1); INSERT INTO staff_campus_grants VALUES('root001','南湖')");
+  const leader=present(await users.find('20260002')),admin=present(await users.find('root001'));
+  const range={first:'2026-11-01',last:'2026-11-30'};
+  order('original');order('elsewhere',{campus:'浑南'});
+  db.sqlite.exec("UPDATE appointments SET issue='first issue' WHERE id='original'");
+  await service.edit('original',{revision:0,requestId:crypto.randomUUID(),issue:'corrected once'},leader);
+  const detail=await service.edit('original',{revision:1,requestId:crypto.randomUUID(),issue:'corrected twice',social:'new-contact'},leader);
+  assert.equal(detail.original?.issue,'first issue');
+  const ordinary=present(await users.find('20260001'));
+  await assert.rejects(staff.field.archive(ordinary,range),{status:403});
+  const limited=await staff.field.archive(leader,{...range,contacts:true});
+  assert.equal(limited.sheets.length,4);
+  assert.equal(limited.sheets[0].rows.length,1);
+  assert.ok(limited.sheets[0].rows[0].includes('corrected twice'));
+  assert.ok(limited.sheets[1].rows[0].includes('first issue'));
+  assert.doesNotMatch(JSON.stringify(limited),/private-contact|new-contact|enc\$|elsewhere/);
+  const full=await staff.field.archive(admin,range);
+  assert.ok(full.sheets[1].rows[0].includes('private-contact'));
+  assert.ok(full.sheets[0].rows[0].includes('new-contact'));
+  assert.ok(full.sheets[3].rows.some(row=>row.includes('new-contact')));
+  assert.doesNotMatch(JSON.stringify(full),/enc\$|elsewhere/);
+});
+
+test('archive pagination handles tied timestamps and checks scope for each batch',async t=>{
+  const {db,users,staff,order}=repairScenario(t);
+  db.sqlite.exec("UPDATE member_department_memberships SET position_code='head' WHERE id='post-20260002'");
+  const leader=present(await users.find('20260002'));
+  for(let index=0;index<201;index++) order('page-'+index,{status:index?'cancelled':'booked'});
+  db.sqlite.exec("UPDATE appointments SET created_at='2026-10-01T10:00:00.000Z',expires_at='2026-10-02T10:00:00.000Z'");
+  const range={first:'2026-11-01',last:'2026-11-30',statuses:['expired','cancelled']};
+  const first=await staff.field.archive(leader,range);
+  const {cursor,asOf,scope}=first;
+  assert.ok(cursor);
+  await assert.rejects(staff.field.archive(leader,{...range,cursor,asOf,scope:'invalid'}),{status:409});
+  const second=await staff.field.archive(leader,{...range,cursor,asOf,scope});
+  assert.equal(second.cursor,null);
+  const rows=[...first.sheets[0].rows,...second.sheets[0].rows];
+  assert.equal(rows.length,201);
+  assert.equal(new Set(rows.map(row=>row[0])).size,201);
+  assert.equal(rows.filter(row=>row.includes('已逾期')).length,1);
+  assert.equal(db.sqlite.prepare("SELECT count(*) AS total FROM audit_events WHERE action='appointments.archive.requested'").get()?.total,2);
+  const exact=await staff.field.archive(leader,{...range,statuses:['cancelled']});
+  assert.equal(exact.sheets[0].rows.length,200);
+  assert.equal(exact.cursor,null);
+});
+
 test('ordinary members receive current repair facts while original evidence and operation history stay scoped to managers',async t=>{
   const {db,users,staff,service,order}=repairScenario(t);
   db.sqlite.exec("UPDATE member_department_memberships SET department_id='dept-office' WHERE id='post-20260002'");

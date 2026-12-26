@@ -1,3 +1,4 @@
+import { isStatsRange } from '../../shared/statistics.ts';
 import type { RepairOutcome, StoredRepairLink } from '../../shared/appointment-types.ts';
 import type { StaffAccountDto } from '../../shared/staff-types.ts';
 import type { AppointmentListQuery, AppointmentRecord } from '../db/records.ts';
@@ -319,7 +320,7 @@ export function statsQuery(input: QueryInput) {
   const range = input.range || 'all',
     day = input.day || '',
     campus = input.campus || '';
-  if (!['7', '30', 'all'].includes(range) || (day && !validDate(day)))
+  if (!isStatsRange(range) || (day && !validDate(day)))
     fail(400, '统计范围或日期不正确');
   if (campus && !CAMPUSES.some(value => value === campus)) fail(400, '校区不正确');
   return { range, day, campus };

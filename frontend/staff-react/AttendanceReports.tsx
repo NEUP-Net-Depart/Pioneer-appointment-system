@@ -1,4 +1,5 @@
 import type {
+  AttendancePeriod,
   AttendanceMatrix,
   VolunteerReport,
   VolunteerReportRow
@@ -21,7 +22,8 @@ import { useWorkspacePeriod, useWorkspaceValue } from './workspace-session';
 import { WorkspaceHeader } from './WorkspaceHeader';
 import { AttendanceReportSettings } from './AttendanceReportSettings.tsx';
 import { CampusScope } from './CampusScope.tsx';
-import { DatePicker } from './SelectionControls.tsx';
+import { archivePeriod } from '../../shared/archive.ts';
+import { DatePicker, Select } from './SelectionControls.tsx';
 import { RefreshTarget, useRefreshTab } from './WorkspaceToolbar.tsx';
 import { WeeklyAttendanceExport } from './WeeklyAttendanceExport.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -47,6 +49,46 @@ function MonthPicker({ value, onChange }: { value: string; onChange(value: strin
         label="选择报表月份"
         onChange={(event) => onChange(event.target.value)}
       />
+    </label>
+  );
+}
+
+function PeriodPicker({
+  period,
+  month,
+  onChange
+}: {
+  period: string;
+  month: string;
+  onChange: (month: string) => void;
+}) {
+  if (period === 'month') return <MonthPicker value={month} onChange={onChange} />;
+  const selected = archivePeriod(period, month + '-01').first.slice(0, 7);
+  const today = archivePeriod(period).first.slice(0, 7);
+  const latest = today > selected ? today : selected;
+  const options = [];
+  for (let value = latest; value >= '2000-01'; ) {
+    const range = archivePeriod(period, value + '-01');
+    options.push(
+      <option key={value} value={value}>
+        {value.replace('-', '.') + ' – ' + range.last.slice(0, 7).replace('-', '.')}
+      </option>
+    );
+    value = archivePeriod(
+      period === 'term' ? 'previousTerm' : 'previousYear',
+      range.first
+    ).first.slice(0, 7);
+  }
+  return (
+    <label className="report-month-picker">
+      时间范围
+      <Select
+        data-track="staff.history.period-range"
+        value={selected}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {options}
+      </Select>
     </label>
   );
 }
@@ -95,20 +137,31 @@ export function AttendanceReports({
     'volunteer',
     (value) => canExport && value === 'matrix'
   );
+  const [historyPeriod, setPeriod] = useWorkspaceValue('attendancePeriod', 'month', (value) =>
+    ['month', 'term', 'schoolYear'].includes(value)
+  );
+  const period = tab === 'matrix' ? historyPeriod : 'month';
+  const queryMonth =
+    period === 'month' ? month : archivePeriod(period, month + '-01').first.slice(0, 7);
   const client = useQueryClient();
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
   const [editingMember, setEditingMember] = useState<VolunteerReportRow | null>(null);
-  const result = useQuery<AttendanceMatrix | VolunteerReport>({
+  const result = useQuery<AttendanceMatrix | AttendancePeriod | VolunteerReport>({
     queryKey: [
       tab === 'volunteer' ? '/api/attendance/volunteer-report' : '/api/attendance/matrix',
-      { month, ...(campusId ? { campusId } : {}) }
+      {
+        month: queryMonth,
+        ...(period !== 'month' ? { period } : {}),
+        ...(campusId ? { campusId } : {})
+      }
     ],
     enabled: canExport && active,
     refetchInterval: false
   });
   const report = result.data;
   const volunteer = report && 'weeks' in report ? report : undefined;
+  const overview = report && 'people' in report ? report : undefined;
   const matrix = report && 'rows' in report ? report : undefined;
   function openHistoryPerson(target: AttendanceHistoryTarget) {
     const { campusId, memberId, month } = target;
@@ -234,12 +287,23 @@ export function AttendanceReports({
             />
           </div>
           <div className="report-controls">
-            <MonthPicker
-              value={month}
-              onChange={(value) => {
-                setMonth(value);
-              }}
-            />
+            <div className="history-period-controls">
+              {tab === 'matrix' && (
+                <label className="report-month-picker">
+                  统计范围
+                  <Select
+                    data-track="staff.history.period"
+                    value={period}
+                    onChange={(event) => setPeriod(event.target.value)}
+                  >
+                    <option value="month">按月</option>
+                    <option value="term">按学期</option>
+                    <option value="schoolYear">按学年</option>
+                  </Select>
+                </label>
+              )}
+              <PeriodPicker month={month} period={period} onChange={setMonth} />
+            </div>
             <CampusScope
               data-track="staff.attendancereports.campusscope.12"
               label="报表校区"
@@ -255,7 +319,7 @@ export function AttendanceReports({
               updatedAt={result.dataUpdatedAt}
               failed={result.isError}
               data-track="staff.attendancereports.button.10"
-              key={`${tab}:${month}:${campusId}`}
+              key={`${tab}:${period}:${queryMonth}:${campusId}`}
               onRefresh={() =>
                 Promise.all([
                   result.refetch({ throwOnError: true, cancelRefetch: false }),
@@ -367,8 +431,12 @@ export function AttendanceReports({
             )}
             {tab === 'matrix' && (
               <AttendanceHistory
-                key={`${month}:${campusId}`}
-                scope={`${month}:${campusId}`}
+                campuses={campuses}
+                campusId={campusId}
+                key={`${period}:${queryMonth}:${campusId}`}
+                scope={`${period}:${queryMonth}:${campusId}`}
+                overview={overview}
+                period={period}
                 report={matrix}
                 onOpenPerson={openHistoryPerson}
                 downloading={downloading}

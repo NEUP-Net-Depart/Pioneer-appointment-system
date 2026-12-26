@@ -302,6 +302,7 @@ export function Schedule({
                   '/api/field/board',
                   '/api/me/volunteer-summary',
                   '/api/attendance/volunteer-report',
+                  '/api/stats/summary',
                   '/api/attendance/matrix',
                   '/api/attendance/weekly-summary'
                 ]

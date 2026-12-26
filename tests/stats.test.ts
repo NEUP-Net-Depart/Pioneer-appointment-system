@@ -1,3 +1,5 @@
+import { statsQuery } from '../src/lib/validation.ts';
+import { compareDemand } from '../frontend/staff-react/service-comparison.ts';
 import { staffActor } from './fixtures/staff-services.ts';
 import { checkProperty } from './fixtures/workflow-seed.ts';
 import { test } from 'node:test';
@@ -47,12 +49,17 @@ test('recent statistics include both date boundaries, exclude future dates, and 
     for (const [query, total] of [
       [{ range: '7' }, 3],
       [{ range: '30' }, 5],
+      [{ range: 'term' }, 6],
+      [{ range: 'schoolYear' }, 6],
       [{ range: 'all' }, 7],
       [{ range: '7', day: addDays(today, 1) }, 1]
     ] as const) {
       const result = await service.summary(query, actor);
       assert.equal(result.total, total);
       assert.equal(result.completed, total);
+      assert.equal(result.onsite, total);
+      assert.equal(result.unresolved,0);
+      assert.deepEqual(result.faultResults, { 系统:{partial:0,unresolved:0} });
       assert.equal(result.repairSuccessRate, 100);
       assert.equal(
         Object.values(result.daily).reduce((n, row) => n + row.total, 0),
@@ -147,4 +154,89 @@ test('recent statistics include both date boundaries, exclude future dates, and 
       ),
     30
   );
+});
+
+test('service analysis reconciles school-year, campus and outcome counts without future bookings',async t=>{
+  const db=database();
+  t.after(()=>db.sqlite.close());
+  seedStaff(db,'20260001');
+  const service=statsService(statsRepository(db),appointmentRepository(db),()=>new Date('2027-03-02T03:00:00Z'),{scopedActor:async value=>value});
+  const actor=staffActor({authorizedCampuses:['南湖','浑南']});
+  for(const [date,campus,outcome] of [
+    ['2026-08-31','南湖','unrepaired'],
+    ['2026-09-01','南湖','partially_repaired'],
+    ['2027-03-01','浑南','unrepaired'],
+    ['2027-03-02','南湖','repaired'],
+    ['2027-03-03','南湖','unrepaired']
+  ] as const) seedAppointment(db,{id:date,campus,date,status:'completed',outcome,source:'onsite',registered_by:'20260001'});
+  seedAppointment(db,{id:'cancelled',date:'2027-03-01',campus:'南湖',status:'cancelled',source:'onsite',registered_by:'20260001'});
+  const year=await service.summary({range:'schoolYear'},actor);
+  assert.deepEqual(year.campuses,{南湖:3,浑南:1});
+  assert.deepEqual(year.faultResults,{系统:{partial:1,unresolved:1}});
+  assert.equal(year.repairSuccessRate,33);
+  assert.deepEqual(year.daily['2027-03-01'],{total:2,completed:1,cancelled:1});
+  const spring=await service.summary({range:'term',campus:'南湖'},actor);
+  assert.equal(spring.total,2);
+  assert.equal(spring.repairSuccessRate,100);
+  assert.deepEqual(spring.faultResults,{系统:{partial:0,unresolved:0}});
+});
+
+test('dashboard uses valid intervals only and traces cross-day inventory to the scoped arrival date',async t=>{
+  const db=database();
+  t.after(()=>db.sqlite.close());
+  seedStaff(db,'20260001');
+  const service=statsService(statsRepository(db),appointmentRepository(db),()=>new Date('2026-11-06T16:00:00Z'),{scopedActor:async value=>value});
+  const booking={date:'2026-11-05',source:'onsite',registered_by:'20260001',received_at:'2026-11-05T12:00:00Z'};
+  seedAppointment(db,{...booking,id:'completed',status:'completed',started_at:'2026-11-05T12:13:00Z',completed_at:'2026-11-05T13:30:00Z'});
+  seedAppointment(db,{...booking,id:'invalid',status:'completed',started_at:'2026-11-05T11:00:00Z',completed_at:'2026-11-05T10:00:00Z'});
+  seedAppointment(db,{...booking,id:'open',status:'booked'});
+  seedAppointment(db,{...booking,id:'elsewhere',status:'booked',campus:'浑南'});
+  const report=await service.summary({range:'7'},staffActor());
+  assert.equal(report.averageRepair,77);
+  assert.equal(report.averageWait,13);
+  assert.equal(report.repairSamples,1);
+  assert.equal(report.waitSamples,1);
+  assert.equal(report.overnight,1);
+  assert.deepEqual(report.firstBacklog,{date:'2026-11-05',campus:'南湖',count:1});
+  assert.equal(report.duty,undefined);
+});
+
+test('demand comparison excludes the current day and requires two complete seven-day windows',()=>{
+  const daily={'2026-09-30':{total:8},'2026-10-07':{total:2},'2026-10-13':{total:1},'2026-10-14':{total:99}};
+  assert.deepEqual(compareDemand(daily,'2026-09-30','2026-10-14'),{previous:8,recent:3,delta:-5});
+  assert.equal(compareDemand(daily,'2026-10-01','2026-10-14'),null);
+  assert.equal(compareDemand(daily,'',''),null);
+});
+
+test('dashboard calendar windows are Shanghai to date and distinguish calendar and school years', async t=>{
+  const db=database();
+  t.after(()=>db.sqlite.close());
+  const service=statsService(statsRepository(db),appointmentRepository(db),()=>new Date('2026-12-31T16:00:00Z'),{scopedActor:async value=>value});
+  seedStaff(db,'20260001');
+  for(const date of ['2026-08-31','2026-09-01','2026-12-27','2026-12-28','2027-01-01','2027-01-02']) seedAppointment(db,{id:date,date,status:'completed',source:'onsite',registered_by:'20260001'});
+  for(const [range,first,total] of [['today','2027-01-01',1],['week','2026-12-28',2],['month','2027-01-01',1],['year','2027-01-01',1],['term','2026-09-01',4],['schoolYear','2026-09-01',4]] as const) {
+    const result=await service.summary(statsQuery({range}),staffActor());
+    assert.deepEqual([result.first,result.last,result.total],[first,'2027-01-01',total]);
+  }
+  assert.throws(()=>statsQuery({range:'constructor'}));
+});
+
+test('single-day slots, multi-campus weekdays and duration thresholds reconcile with totals', async t=>{
+  const db=database();
+  t.after(()=>db.sqlite.close());
+  seedStaff(db,'20260001');
+  const service=statsService(statsRepository(db),appointmentRepository(db),()=>new Date('2026-11-06T09:00:00Z'),{scopedActor:async value=>value});
+  const actor=staffActor({authorizedCampuses:['南湖','浑南']});
+  const booking={date:'2026-11-05',status:'completed',received_at:'2026-11-05T11:00:00Z',started_at:'2026-11-05T11:30:00Z',completed_at:'2026-11-05T12:30:00Z'} as const;
+  seedAppointment(db,{...booking,id:'one'});
+  seedAppointment(db,{...booking,id:'two',campus:'浑南',time_slot:'20:00–20:30',received_at:'2026-11-05T10:59:59Z',completed_at:'2026-11-05T12:30:01Z'});
+  seedAppointment(db,{...booking,id:'three',source:'onsite',registered_by:'20260001',started_at:null});
+  const date=await service.summary({day:booking.date},actor);
+  assert.deepEqual(date.demand.map(row=>row.label),['19:00–19:30','20:00–20:30','现场登记']);
+  assert.deepEqual([date.repairSamples,date.waitSamples,date.longWait,date.longRepair],[2,2,1,1]);
+  const week=await service.summary({range:'week'},actor);
+  assert.deepEqual(week.demand.map(row=>[row.label,row.days,row.total]),[['周四',1,3]]);
+  const campus=await service.summary({range:'week',campus:'南湖'},actor);
+  assert.equal(campus.demand[0].total,2);
+  assert.equal(campus.longWait,0);
 });

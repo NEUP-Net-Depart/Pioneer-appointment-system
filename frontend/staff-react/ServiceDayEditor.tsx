@@ -120,6 +120,7 @@ export function ServiceDayEditor({ campus, onNavigate, editorRef }: CampusEditor
             '/api/me/roster',
             '/api/appointments/overview',
             '/api/attendance/volunteer-report',
+            '/api/stats/summary',
             '/api/attendance/matrix'
           ].includes(String(query.queryKey[0]))
       };

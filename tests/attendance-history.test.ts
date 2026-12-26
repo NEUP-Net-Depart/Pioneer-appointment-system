@@ -1,3 +1,4 @@
+import { statsRepository } from '../src/db/stats.ts';
 import type { DutyType } from '../shared/staff-types.ts';
 import { database, seedStaff } from './helpers/database.ts';
 import { staffActor, staffServices } from './fixtures/staff-services.ts';
@@ -112,6 +113,13 @@ test('lifetime months count distinct duty days within the readable campus and de
   checkin('other-campus', '2026-10-29', 'campus-hunnan', 'dept-hardware');
   checkin('paused', '2026-11-11', campus, 'dept-hardware');
   db.sqlite.prepare(`INSERT INTO service_day_overrides(business_date,campus_id,paused,updated_at) VALUES('2026-11-11',?,1,?)`).run(campus, today);
+  const dashboard = await statsRepository(db).aggregate({campuses:['南湖'],dutyCampuses:[campus],instant:today+'T13:00:00Z'});
+  assert.deepEqual(dashboard.duty?.map(({date,present,absent,signed,support,upcoming})=>[date,present,absent,signed,support,upcoming]),[
+    [today,0,0,0,0,1],['2026-11-10',1,0,1,0,0],['2026-10-28',0,0,1,1,0]
+  ]);
+  const ended = await statsRepository(db).aggregate({campuses:['南湖'],dutyCampuses:[campus],day:today,instant:today+'T14:00:00Z'});
+  assert.equal(ended.duty?.length,1);
+  assert.equal(ended.duty?.[0].absent,1);
   const months = await staffPlatformRepository(db).attendanceMonths(memberId, campus, today, `${today}T13:00:00Z`, ['dept-hardware']);
   assert.deepEqual(months.map(row => ({...row})), [
     { month: '2026-11', expected: 2, arrived: 0, absent: 1, support: 0 },
@@ -148,6 +156,38 @@ test('a leave-only month appears in lifetime history with the same weeks as the 
   const lifetime = await domain.attendanceLifetime(actor, { campusId, memberId });
   assert.deepEqual(month.rows[0].leaveWeeks, ['2020-03-23','2020-03-30']);
   assert.deepEqual(lifetime.months, [{ month: '2020-03', expected: 0, arrived: 0, absent: 0, support: 0, leaveWeeks: 2 }]);
+  db.sqlite.prepare("INSERT INTO attendance_events(id,type,policy_code,policy_version,campus_id,business_date,starts_at,ends_at,created_at) VALUES('april','duty','duty','1',?,'2020-04-02','18:00','22:00','2020-04-02')").run(campusId);
+  db.sqlite.prepare("INSERT INTO attendance_records(id,member_id,event_id,dedupe_key,occurred_at,recorded_at,method) VALUES('support',?,'april','support','2020-04-02','2020-04-02','qr')").run(memberId);
+  const updated = await domain.attendanceMatrix(actor,{ campusId,memberId,month:'2020-03' });
+  assert.deepEqual(updated.rows[0].leaveWeeks,['2020-03-23']);
+  assert.equal(updated.rows[0].summary.arrived,0);
+  const corrected = await domain.attendanceLifetime(actor,{campusId,memberId});
+  assert.equal(corrected.months.find(item=>item.month==='2020-03')?.leaveWeeks,1);
+  assert.equal(corrected.months.find(item=>item.month==='2020-04')?.support,1);
+  const context = await service.contextFor(actor);
+  const exporter = attendanceReportingDomain({ repository,
+    contextFor: async () => ({ ...context, permissions: { ...context.permissions, 'attendance.export': true } }),
+    evaluate: (current, action, target) => ({...service.evaluate(current,action,target), allowed: target.campusId === campusId}) });
+  const filters = {campusId,first:'2020-03-01',last:'2020-04-30',identities:['hardware']};
+  const overview = await exporter.attendancePeriod(actor,{campusId,month:'2020-04',period:'term'});
+  assert.equal(overview.first, '2020-03-01');
+  assert.equal(overview.last, '2020-08-31');
+  assert.deepEqual(overview.people[0].months.map(({month,leave,signed,support})=>[month,leave,signed,support]),[['2020-04',0,1,1],['2020-03',1,0,0]]);
+  assert.ok(!JSON.stringify(overview).includes('occurredAt'));
+  await assert.rejects(exporter.attendancePeriod(actor,{month:'2020-04',period:'all'}),{status:400});
+  await assert.rejects(exporter.attendancePeriod(actor,{campusId:'campus-hunnan',month:'2020-04',period:'schoolYear'}),{status:403});
+  const [total,monthly,details] = (await exporter.attendanceArchive(actor,filters)).sheets;
+  assert.equal(total.rows.length,1);
+  assert.equal(total.rows[0][total.headers.indexOf('请假周数')],1);
+  assert.equal(total.rows[0][total.headers.indexOf('签到合计')],1);
+  assert.equal(monthly.rows.length,2);
+  assert.equal(details.rows.length,1);
+  assert.equal((await exporter.attendanceArchive(actor,{...filters,identities:['exchange']})).sheets[0].rows.length,0);
+  await assert.rejects(exporter.attendanceArchive(actor,{...filters,campusId:'campus-hunnan'}),{status:403});
+  db.sqlite.prepare("INSERT INTO member_special_identities(member_id,code,granted_at,effective_to) VALUES(?,'retired_elder','2020-04-06','2021-04-06')").run(memberId);
+  const [combined,byMonth] = (await exporter.attendanceArchive(actor,{...filters,identities:['retired']})).sheets;
+  assert.equal(combined.rows[0][combined.headers.indexOf('请假周数')],1);
+  assert.deepEqual(byMonth.rows.map(row=>row[byMonth.headers.indexOf('附加身份')]),['','退休老登']);
 });
 
 test('monthly attendance distinguishes completed duty, leave, absence and exchange membership', async (t) => {

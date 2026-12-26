@@ -237,6 +237,7 @@ export function DutyPlanner({
             '/api/field/home',
             '/api/field/board',
             '/api/attendance/volunteer-report',
+            '/api/stats/summary',
             '/api/attendance/matrix'
           ].includes(String(query.queryKey[0]))
       };

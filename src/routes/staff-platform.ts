@@ -2,6 +2,10 @@ import type { Route } from './route.ts';
 import { json, readBody, fail, securityHeaders } from '../lib/http.ts';
 
 export const staffPlatformRoutes: Route[] = [
+  ['GET', /^\/api\/export\/departments$/, async context =>
+    json(await context.services.staffPlatform.archiveDepartments(await context.role('technician')))],
+  ['POST', /^\/api\/export\/attendance$/, async context =>
+    json(await context.services.staffPlatform.attendanceArchive(await context.role('technician'),await readBody(context.request,16384)))],
   ['GET', /^\/api\/field\/member-repairs$/, async context => json(await context.services.field.memberRepairs(await context.role('technician'), context.query))],
   ['GET', /^\/api\/attendance\/staffing$/, async context=>json(await context.services.staffPlatform.workStaffing(await context.role('technician'),context.query))],
   ['GET', /^\/api\/attendance\/day$/, async context=>json(await context.services.staffPlatform.attendanceDay(await context.role('technician'),context.query))],
@@ -19,6 +23,7 @@ export const staffPlatformRoutes: Route[] = [
   ['GET', /^\/api\/attendance\/matrix$/, async context=>{
     const actor = await context.role('technician');
     const reports = context.services.staffPlatform;
+    if (context.query.period !== undefined) return json(await reports.attendancePeriod(actor,context.query));
     return json(context.query.month === 'all' ? await reports.attendanceLifetime(actor,context.query) : await reports.attendanceMatrix(actor,context.query));
   }],
   ['GET', /^\/api\/attendance\/options$/, async context=>json(await context.services.staffPlatform.attendanceOptions(await context.role('technician'),context.query))],

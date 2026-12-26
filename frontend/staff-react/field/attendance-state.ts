@@ -27,6 +27,7 @@ export async function applyAttendance(client: QueryClient, record: AttendanceRec
         '/api/attendance/staffing',
         '/api/me/volunteer-summary',
         '/api/attendance/volunteer-report',
+        '/api/stats/summary',
         '/api/attendance/matrix',
         '/api/attendance/weekly-summary'
       ].includes(query.queryKey[0] as string)

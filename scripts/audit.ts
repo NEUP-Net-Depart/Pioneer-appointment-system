@@ -88,7 +88,7 @@ function visit(path: string) {
   visited.add(path);
   for (const dependency of graph.get(path) || []) visit(dependency);
 }
-for (const entry of ['frontend/user/main.tsx','frontend/staff-react/main.tsx','functions/api/[[path]].ts']) visit(resolve(root, entry));
+for (const entry of ['frontend/user/main.tsx','frontend/staff-react/main.tsx','frontend/staff-react/archive-worker.ts','functions/api/[[path]].ts']) visit(resolve(root, entry));
 const unreachable = [...graph.keys()].filter(path => !visited.has(path)).map(path => relative(root,path));
 assert.equal(unreachable.length, 0, `Unreachable runtime modules: ${unreachable.join(', ')}`);
 const { manifests, validateManifests } = await import('../src/modules/registry.ts');

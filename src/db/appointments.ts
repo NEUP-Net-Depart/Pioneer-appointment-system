@@ -133,6 +133,19 @@ function fromRow(row: AppointmentRow): AppointmentRecord {
       };
 }
 export function appointmentRepository(db: Database) {
+  async function repairEvents(appointmentIds: string[]) {
+    if (!appointmentIds.length) return [];
+    const result = await db.prepare(`SELECT action,occurred_at,reason,before_json,after_json,json_extract(source_ref,'$.id') AS appointment_id,
+      COALESCE((SELECT name FROM members WHERE id=actor_member_id),actor_account) AS actor_name
+      FROM audit_events WHERE substr(action,1,8)='repairs.' COLLATE NOCASE
+      AND json_valid(source_ref) AND json_extract(source_ref,'$.module')='repairs'
+      AND json_extract(source_ref,'$.type')='appointment'
+      AND json_extract(source_ref,'$.id') IN (SELECT value FROM json_each(?))
+      ORDER BY occurred_at,rowid`).bind(JSON.stringify(appointmentIds)).all<RepairAuditRow>();
+    return result.results.map(row => ({ appointmentId: row.appointment_id, action: row.action,
+      occurredAt: row.occurred_at, actorName: row.actor_name, reason: row.reason,
+      before: parseJson<unknown>(row.before_json,null), after: parseJson<unknown>(row.after_json,null) }));
+  }
   const writeColumns = { ...columns, bookingNotices: 'booking_notices' };
   const writeKeys = Object.keys(writeColumns) as (keyof typeof writeColumns)[];
   return {
@@ -293,17 +306,7 @@ export function appointmentRepository(db: Database) {
         items: Pick<AppointmentRecord, typeof fields[number]>[];
         events?: { appointmentId: string; action: string; occurredAt: string; actorName: string | null; reason: string; before: unknown; after: unknown }[];
       } = {items:items.map(item=>Object.fromEntries(fields.map(key=>[key,item[key]])) as Pick<AppointmentRecord, typeof fields[number]>)};
-      if (staff) {
-        const ids=JSON.stringify(items.map(item=>item.id));
-        const rows=(await db.prepare(`SELECT action,occurred_at,reason,before_json,after_json,json_extract(source_ref,'$.id') AS appointment_id,
-          (SELECT name FROM members WHERE id=actor_member_id) AS actor_name
-          FROM audit_events WHERE substr(action,1,8)='repairs.' COLLATE NOCASE
-          AND json_valid(source_ref) AND json_extract(source_ref,'$.module')='repairs'
-          AND json_extract(source_ref,'$.id') IN (SELECT value FROM json_each(?))
-          ORDER BY occurred_at,rowid`).bind(ids).all<RepairAuditRow>()).results;
-        result.events=rows.map(row=>({appointmentId:row.appointment_id,action:row.action,occurredAt:row.occurred_at,actorName:row.actor_name,
-          reason:row.reason,before:parseJson(row.before_json,null),after:parseJson(row.after_json,null)}));
-      }
+      if (staff) result.events = await repairEvents(items.map(item => item.id));
       return result;
     },
     async relatedForScan(parentId: string,childId: string) {
@@ -474,6 +477,45 @@ export function appointmentRepository(db: Database) {
         SELECT ?,?,?,?,?,'{}','success',? WHERE EXISTS(SELECT 1 FROM audit_events WHERE id=?)`).bind(workflow.actor.memberId,workflow.action,workflow.requestId,workflow.payloadHash,JSON.stringify({module:'repairs',type:'appointment',id:item.id}),workflow.at,auditId));
       const result=await db.batch(statements);
       return result[0].results.length ? this.find(item.id) : null;
+    },
+    repairEvents,
+    async archiveItems(filters: {
+      first: string; last: string; asOf: string; campuses: string[]; search: string;
+      statuses: string[]; sources: string[]; faults: string[]; outcomes: string[];
+      cursor: string[]; limit: number;
+    }) {
+      const { first,last,asOf,campuses,search,cursor,limit } = filters;
+      const conditions = ['date BETWEEN ? AND ?', 'created_at<=?', 'campus IN (SELECT value FROM json_each(?))'];
+      const args = [first,last,asOf,JSON.stringify(campuses)];
+      for (const [column, values] of [
+        ["CASE WHEN status='booked' AND received_at IS NOT NULL AND received_at<>'' THEN 'received' WHEN status='booked' AND started_at IS NULL AND expires_at<=? THEN 'expired' ELSE status END",filters.statuses],
+        ['source',filters.sources],['fault_type',filters.faults],['outcome',filters.outcomes]
+      ] as const) {
+        if (!values.length) continue;
+        conditions.push(column+' IN (SELECT value FROM json_each(?))');
+        if (values === filters.statuses) args.push(asOf);
+        args.push(JSON.stringify(values));
+      }
+      if (search) {
+        conditions.push('(instr(id,?) OR instr(student_id,?) OR instr(name,?))');
+        args.push(search,search,search);
+      }
+      if (cursor.length) {
+        conditions.push('(created_at,id)<(?,?)');
+        args.push(...cursor);
+      }
+      const fields = Object.values(columns).filter(key => !['signature','registration_key'].includes(key));
+      const result = await db.prepare(`SELECT id, revision, `+fields.join(',')+`,
+        (SELECT name FROM staff_accounts WHERE account=appointments.received_by) AS received_by_name,
+        (SELECT name FROM staff_accounts WHERE account=appointments.assigned_to) AS assigned_to_name,
+        `+memberIdentity+` FROM appointments WHERE `+conditions.join(' AND ')+` ORDER BY created_at DESC,id DESC LIMIT ?`)
+        .bind(...args,limit).all<AppointmentRow>();
+      return result.results.map(fromRow);
+    },
+    async archiveParents(ids: string[]) {
+      if (!ids.length) return [];
+      return (await db.prepare('SELECT id,campus,date,'+memberIdentity+' FROM appointments WHERE id IN (SELECT value FROM json_each(?))')
+        .bind(JSON.stringify(ids)).all<AppointmentRow>()).results.map(fromRow);
     },
     async exportPage(cursor: { createdAt: string; id: string } | null, limit: number, campuses: readonly string[]) {
       const campusScope = campuses.length

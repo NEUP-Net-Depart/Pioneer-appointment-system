@@ -68,7 +68,11 @@ export function dutyRepository({ db }: { db: Database }) {
           unassignedMember
             ? `AND w.campus_id=(SELECT home_campus_id FROM members WHERE id=?)
           AND NOT EXISTS (SELECT 1 FROM duty_assignments a WHERE a.member_id=? AND a.campus_id=w.campus_id
-            AND a.active=1 AND a.business_date BETWEEN w.week_start AND date(w.week_start,'+6 days'))`
+            AND a.active=1 AND a.business_date BETWEEN w.week_start AND date(w.week_start,'+6 days'))
+          AND NOT EXISTS (SELECT 1 FROM attendance_records ar JOIN attendance_events e ON e.id=ar.event_id
+            WHERE ar.member_id=? AND e.campus_id=w.campus_id AND e.type='duty'
+            AND e.business_date BETWEEN w.week_start AND date(w.week_start,'+6 days')
+            AND NOT EXISTS (SELECT 1 FROM service_day_overrides s WHERE s.campus_id=e.campus_id AND s.business_date=e.business_date AND s.paused=1))`
             : ''
         }`
         )
@@ -76,7 +80,7 @@ export function dutyRepository({ db }: { db: Database }) {
           first,
           last,
           JSON.stringify(campuses),
-          ...(unassignedMember ? [unassignedMember, unassignedMember] : [])
+          ...(unassignedMember ? [unassignedMember, unassignedMember, unassignedMember] : [])
         )
         .all<{ campusId: string; weekStart: string }>()
     );

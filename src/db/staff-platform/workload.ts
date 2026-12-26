@@ -118,5 +118,46 @@ export function workloadRepository({ db }: { db: Database }) {
       nextCursor: page.length > limit ? page[limit - 1].id : null
     };
   }
-  return { memberRepairWorkload, memberRepairMonths, memberRepairs };
+  async function archiveWorkload(
+    ids: string[],
+    first: string,
+    lastExclusive: string,
+    asOf: string,
+    campus: string
+  ) {
+    if (!ids.length) return [];
+    const { sql, args } = firstHandled(ids, asOf, campus);
+    return rows(
+      await db
+        .prepare(
+          sql +
+            `
+      SELECT member_id AS memberId, strftime('%Y-%m',handled_at,'+8 hours') AS month, COUNT(*) AS orders
+      FROM first_handled WHERE handled_at>=julianday(?) AND handled_at<julianday(?)
+      GROUP BY member_id,month`
+        )
+        .bind(...args, first, lastExclusive)
+        .all<{ memberId: string; month: string; orders: number }>()
+    );
+  }
+  async function archiveRetirements(ids: string[], first: string, last: string) {
+    return rows(
+      await db
+        .prepare(
+          `SELECT member_id AS memberId, date(granted_at,'+8 hours') AS effectiveFrom, effective_to AS effectiveTo
+      FROM member_special_identities
+      WHERE code='retired_elder' AND date(granted_at,'+8 hours')<=? AND effective_to>?
+      AND member_id IN (SELECT value FROM json_each(?))`
+        )
+        .bind(last, first, JSON.stringify(ids))
+        .all<{ memberId: string; effectiveFrom: string; effectiveTo: string }>()
+    );
+  }
+  return {
+    archiveWorkload,
+    archiveRetirements,
+    memberRepairWorkload,
+    memberRepairMonths,
+    memberRepairs
+  };
 }
