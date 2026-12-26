@@ -22,7 +22,10 @@ export function requireGrantScope(actor: StaffAccountDto, campuses: readonly str
   if (!campuses.length || campuses.some((campus) => !actor.authorizedCampuses.includes(campus)))
     fail(403, '不能管理授权范围以外的校区');
 }
-export function canManageAccount(actor: StaffAccountDto, target: StaffAccountDto) {
+export function canManageAccount(
+  actor: Pick<StaffAccountDto, 'account' | 'memberId' | 'authorizedCampuses'>,
+  target: Pick<StaffAccountDto, 'account' | 'memberId' | 'authorizedCampuses' | 'protected' | 'role'>
+) {
   return (
     !target.protected &&
     target.account !== actor.account &&

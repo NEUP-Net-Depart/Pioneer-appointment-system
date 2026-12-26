@@ -5,6 +5,8 @@ import { Github } from 'lucide-react';
 import { Modal } from './field/ui';
 import { WorkspaceLauncher } from './WorkspaceLauncher';
 import { WorkspaceIcon } from './WorkspaceIcon';
+import { PullRefresh } from '../PullRefresh';
+import { RefreshContext, usePageRefresh } from './WorkspaceToolbar';
 import { groupWorkspaceEntries, mobileWorkspaceEntries } from './workspace-navigation.ts';
 import { pendingEditors } from './useUnsavedChanges.ts';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
@@ -81,10 +83,14 @@ export function StaffWorkspace({
   const [manualSaveMessage, setManualSaveMessage] = useState('');
   const [navigationSaveLabel, setNavigationSaveLabel] = useState('');
   const navigationLock = useRef(false);
+  const updates = usePageRefresh();
   function choose(id: string) {
     if (navigationLock.current || pending) return;
     setMore(null);
-    if (id === active) return;
+    if (id === active) {
+      void updates.refresh();
+      return;
+    }
     const editors = pendingEditors({ includeHidden: id === '__logout__' || id === '__refresh__' });
     if (editors.length) {
       const manualEditor = editors.find((editor) => !editor.canSave);
@@ -231,7 +237,11 @@ export function StaffWorkspace({
                     key={entry.id}
                     type="button"
                     className={active === entry.id ? 'active' : ''}
+                    aria-label={entry.label}
                     aria-current={active === entry.id ? 'page' : undefined}
+                    aria-description={
+                      active === entry.id && updates.available ? '点击刷新当前页' : undefined
+                    }
                     onPointerEnter={() => onPrepare?.(entry.id)}
                     onFocus={() => onPrepare?.(entry.id)}
                     onTouchStart={() => onPrepare?.(entry.id)}
@@ -262,7 +272,13 @@ export function StaffWorkspace({
         </div>
         {projectLink}
       </aside>
-      {children}
+      <PullRefresh
+        key={active}
+        scope="main.workspace-route:not([hidden])"
+        canRefresh={() => updates.available}
+        onRefresh={updates.refresh}
+      />
+      <RefreshContext.Provider value={updates}>{children}</RefreshContext.Provider>
       {opening && (
         <div className="workspace-navigation-status" role="status">
           正在打开{opening}…

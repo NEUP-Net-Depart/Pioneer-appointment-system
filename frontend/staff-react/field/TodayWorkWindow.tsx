@@ -1,6 +1,6 @@
 import { Check, QrCode, ArrowUpRight, ScanLine } from 'lucide-react';
 import { StaffIdentity } from '../StaffIdentity';
-import { RefreshButton } from '../WorkspaceToolbar.tsx';
+import { RefreshTarget, WorkspaceUpdateTime } from '../WorkspaceToolbar.tsx';
 import { DataValue } from '../DataValue';
 import { useWorkStaffing } from '../WorkStaffing.tsx';
 import { campusAttendance } from './attendance-state';
@@ -14,6 +14,8 @@ export function TodayWorkWindow({
   onScan,
   onCheckIn,
   onShowCode,
+  updatedAt,
+  failed,
   onRefresh,
   onPeople
 }: {
@@ -23,6 +25,8 @@ export function TodayWorkWindow({
   onScan: () => void;
   onCheckIn: () => void;
   onShowCode: () => void;
+  updatedAt: number;
+  failed: boolean;
   onRefresh: () => Promise<unknown>;
   onPeople: (kind: string) => void;
 }) {
@@ -41,7 +45,10 @@ export function TodayWorkWindow({
     <section className="today-work-window" aria-label="工作视窗">
       <div className="work-window-heading">
         <div>
-          <h2 className="work-window-eyebrow">今日工作</h2>
+          <div className="workspace-metadata">
+            <h2 className="work-window-eyebrow">今日工作</h2>
+            <WorkspaceUpdateTime />
+          </div>
           <h1>欢迎您！</h1>
         </div>
         <div className="work-window-campus" role="group" aria-label="接待校区">
@@ -113,11 +120,12 @@ export function TodayWorkWindow({
               {signed ? '展示签到码' : '到岗签到'}
             </button>
           )}
-          <RefreshButton
+          <RefreshTarget
+            updatedAt={canRead ? Math.min(updatedAt, staffing.dataUpdatedAt) : updatedAt}
+            key={data.campusId}
+            failed={failed || staffing.isError}
             data-track="staff.field.todayworkwindow.refresh"
-            label="刷新工作台"
-            compactOnMobile
-            disabled={busy}
+            disabled={busy && !failed}
             onRefresh={onRefresh}
           />
         </div>

@@ -1,9 +1,9 @@
 import type { Query } from '@tanstack/react-query';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
-import { NEU_COLLEGES } from '../../../shared/neu-colleges.ts';
+import { isNeuCollege } from '../../../shared/neu-colleges.ts';
 import type { IdentityLabel } from '../../../shared/staff-types.ts';
-import { ChoiceMenu } from '../ChoiceMenu';
+import { CollegeSelect } from '../CollegeSelect.tsx';
 import { StaffIdentity } from '../StaffIdentity';
 import { useUnsavedChanges } from '../useUnsavedChanges.ts';
 import { ActivityContext, api } from './ui';
@@ -67,6 +67,10 @@ export function PersonalProfile({
   async function save(event?: { preventDefault(): void }) {
     event?.preventDefault();
     if (!profile || !changed || busy) return true;
+    if (college && !isNeuCollege(college)) {
+      setError('学院必须为名单内名称或留空');
+      return false;
+    }
     setBusy(true);
     setError('');
     setMessage('');
@@ -123,7 +127,7 @@ export function PersonalProfile({
             className="field-primary personal-profile-save"
             type="submit"
             form={formId}
-            disabled={!name.trim() || !college || busy}
+            disabled={!name.trim() || (!!college && !isNeuCollege(college)) || busy}
           >
             {busy ? '保存中…' : '保存资料'}
           </button>
@@ -154,23 +158,19 @@ export function PersonalProfile({
             学号
             <output>{profile?.member.studentId || '—'}</output>
           </label>
-          <ChoiceMenu
-            data-track="staff.field.personalprofile.choicemenu.4"
-            className="personal-college-choice"
-            label="学院"
-            value={college}
-            disabled={!profile || busy}
-            onChange={(value) => {
-              setCollege(value);
-              setMessage('');
-            }}
-            options={[
-              ...(college && !NEU_COLLEGES.includes(college)
-                ? [{ value: college, label: college }]
-                : []),
-              ...NEU_COLLEGES.map((item) => ({ value: item, label: item }))
-            ]}
-          />
+          <label className="workspace-choice personal-college-choice">
+            <span className="report-control-label">学院</span>
+            <CollegeSelect
+              data-track="staff.field.personalprofile.choicemenu.4"
+              value={college}
+              allowEmpty
+              disabled={!profile || busy}
+              onChange={(value) => {
+                setCollege(value);
+                setMessage('');
+              }}
+            />
+          </label>
           <label>
             所属校区
             <output>{campusName}</output>

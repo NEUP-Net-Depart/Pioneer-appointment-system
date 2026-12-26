@@ -11,6 +11,7 @@ import { addDays, dateKey } from '../../shared/time.ts';
 import { request } from './request.ts';
 import { Modal, time } from './field/ui';
 import { DatePicker } from './SelectionControls.tsx';
+import { MemberRepairs } from './MemberRepairs.tsx';
 import './attendance-history.css';
 
 const labels = { arrived: '已签到', absent: '缺勤', upcoming: '待签到', paused: '暂停服务' };
@@ -420,8 +421,10 @@ export function AttendancePersonHistory({
             <MetricFilters monthly counts={counts} filter={filter} select={select} />
             {filter === 'orders' && (
               <section className="person-history-leave" aria-label="接单统计">
-                <h3>{month} 接单</h3>
-                <p>首次接手工单 {counts.orders ?? '—'} 单</p>
+                <h3>
+                  {month} 首次接手工单 {counts.orders ?? '—'} 单
+                </h3>
+                <MemberRepairs memberId={memberId} campusId={campusId} month={month} />
               </section>
             )}
             {filter !== 'orders' && filter !== 'leaveWeeks' && (

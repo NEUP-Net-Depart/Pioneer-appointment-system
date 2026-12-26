@@ -24,7 +24,7 @@ test('workload counts distinct handled orders across campuses and the first hand
   event('20261001', 'received-only', 'repairs.received', '2026-11-04T10:00:00Z');
   seedAppointment(db, { id: 'future', status: 'in_progress', assigned_to: '20261001', started_at: '2026-12-01T10:00:00Z' });
   event('20261001', 'future', 'repairs.started', '2026-12-01T10:00:00Z');
-  db.sqlite.prepare("UPDATE staff_accounts SET status='disabled' WHERE account='20261001'").run();
+  db.sqlite.prepare("UPDATE members SET status='inactive' WHERE id='member-20261001'").run();
   const result = await staffPlatformRepository(db).memberRepairWorkload(
     ['member-20261001', 'member-20261002', 'member-20261003'],
     '2026-10-31T16:00:00.000Z', '2026-11-09T11:10:00.000Z'

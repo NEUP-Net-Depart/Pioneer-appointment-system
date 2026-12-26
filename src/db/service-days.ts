@@ -25,7 +25,7 @@ export function serviceDayRepository(db: Database) {
     try {await db.batch([
       db.prepare(`INSERT INTO audit_events(id,actor_member_id,actor_account,action,source_ref,after_json,request_id,occurred_at)
         SELECT ?,?,?,'service.day.changed',?,?,?,? WHERE COALESCE((SELECT revision FROM service_day_overrides WHERE business_date=? AND campus_id=?),-1)=?
-        AND EXISTS(SELECT 1 FROM staff_accounts WHERE member_id=? AND auth_version=? AND status='enabled')`)
+        AND EXISTS(SELECT 1 FROM staff_accounts a JOIN members m ON m.id=a.member_id WHERE a.member_id=? AND a.auth_version=? AND m.status='active')`)
         .bind(marker,actor.memberId,actor.account,JSON.stringify({module:'settings',type:'service-day',id:`${input.businessDate}:${input.campusId}`}),JSON.stringify(result),input.requestId,at,input.businessDate,input.campusId,input.revision,actor.memberId,actor.authVersion),
       db.prepare(`INSERT INTO service_day_overrides(business_date,campus_id,paused,reason,revision,updated_at)
         SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM audit_events WHERE id=?) ON CONFLICT(business_date,campus_id) DO UPDATE SET paused=excluded.paused,reason=excluded.reason,revision=excluded.revision,updated_at=excluded.updated_at`)
@@ -51,7 +51,7 @@ export function serviceDayRepository(db: Database) {
         WHERE s.business_date=json_extract(item.value,'$.businessDate') AND s.campus_id=json_extract(item.value,'$.campusId')),-1)<>json_extract(item.value,'$.revision')
         OR json_extract(item.value,'$.businessDate')<date(?,'+8 hours'))
       AND EXISTS(SELECT 1 FROM staff_accounts a JOIN members m ON m.id=a.member_id
-        WHERE a.account=? AND a.member_id=? AND a.auth_version=? AND a.status='enabled' AND m.status='active')`)
+        WHERE a.account=? AND a.member_id=? AND a.auth_version=? AND m.status='active')`)
       .bind(marker,actor.memberId,actor.account,JSON.stringify({module:'settings',type:'service-days'}),JSON.stringify(result),input.requestId,at,JSON.stringify(input.items),at,actor.account,actor.memberId,actor.authVersion)];
     for(const item of result.items)statements.push(db.prepare(`INSERT INTO service_day_overrides(business_date,campus_id,paused,reason,revision,updated_at)
       SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM audit_events WHERE id=?) ON CONFLICT(business_date,campus_id)

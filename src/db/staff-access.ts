@@ -2,7 +2,8 @@
 // from a correlated subquery scans every account before applying the filter.
 export function activeRetiredElderSql(memberId: string) {
   return `EXISTS(SELECT 1 FROM member_special_identities si WHERE si.member_id=${memberId}
-    AND si.code='retired_elder' AND si.effective_to>date('now','+8 hours'))`;
+    AND si.code='retired_elder' AND date(si.granted_at,'+8 hours')<=date('now','+8 hours')
+    AND si.effective_to>date('now','+8 hours'))`;
 }
 
 export function campusArraySql(alias: string, value = 'campus') {
@@ -23,5 +24,6 @@ export function campusArraySql(alias: string, value = 'campus') {
 
 export function specialIdentitiesSql(memberId: string) {
   return `(SELECT json_group_array(code) FROM member_special_identities
-    WHERE member_id=${memberId} AND effective_to>date('now','+8 hours'))`;
+    WHERE member_id=${memberId} AND date(granted_at,'+8 hours')<=date('now','+8 hours')
+    AND effective_to>date('now','+8 hours'))`;
 }

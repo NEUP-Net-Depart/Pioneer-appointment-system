@@ -57,21 +57,32 @@ export async function listStudentMatches(db: Database, studentId: string, { camp
   return results;
 }
 
-export async function listContactCandidates<Row extends PageRow, Item>(db: Database, select: string, fromRow: (row: Row) => Item, query: AppointmentListQuery, scope: AppointmentDatabaseScope, cursor = '', token: string | null = null) {
-  const args = [...scope.campuses];
-  const where = [
-    `${scope.campuses.length ? `appointments.campus IN (${scope.campuses.map(() => '?').join(',')})` : '0'} AND (${accessPredicate(scope.summaryRules, args, true)})`
-  ];
-  for (const [key, column] of [['campus', 'campus'], ['date', 'date'], ['timeSlot', 'time_slot']] as const) {
-    if (query[key]) {
-      where.push(`appointments.${column}=?`);
-      args.push(query[key]);
-    }
+function addScheduleFilters(query: AppointmentListQuery, where: string[], args: (string | number)[]) {
+  if (query.campus) {
+    where.push('appointments.campus=?');
+    args.push(query.campus);
+  }
+  if (query.date) {
+    where.push('appointments.date=?');
+    args.push(query.date);
+  }
+  if (query.timeSlot) {
+    // Onsite registrations store the first slot as a placeholder.
+    where.push("appointments.source='booking' AND appointments.time_slot=?");
+    args.push(query.timeSlot);
   }
   if (query.dateFrom && query.dateTo) {
     where.push('appointments.date>=? AND appointments.date<=?');
     args.push(query.dateFrom, query.dateTo);
   }
+}
+
+export async function listContactCandidates<Row extends PageRow, Item>(db: Database, select: string, fromRow: (row: Row) => Item, query: AppointmentListQuery, scope: AppointmentDatabaseScope, cursor = '', token: string | null = null) {
+  const args = [...scope.campuses];
+  const where = [
+    `${scope.campuses.length ? `appointments.campus IN (${scope.campuses.map(() => '?').join(',')})` : '0'} AND (${accessPredicate(scope.summaryRules, args, true)})`
+  ];
+  addScheduleFilters(query, where, args);
   if (query.liveDate) {
     where.push(`(appointments.date=? OR appointments.status='in_progress' OR
       (appointments.status='booked' AND appointments.received_at IS NOT NULL))`);
@@ -104,19 +115,7 @@ export async function listAppointments<Row extends PageRow, Item>(
   const scope = `${campuses.length ? `campus IN (${campuses.map(() => '?').join(',')})` : '0'} AND (${accessPredicate(summaryRules, scopeArgs, true)})`;
   const where = [scope],
     args: (string | number)[] = [...scopeArgs];
-  for (const [key, column] of [
-    ['campus', 'campus'],
-    ['date', 'date'],
-    ['timeSlot', 'time_slot']
-  ] as const)
-    if (query[key]) {
-      where.push(`${column}=?`);
-      args.push(query[key]);
-    }
-  if (query.dateFrom && query.dateTo) {
-    where.push('date>=? AND date<=?');
-    args.push(query.dateFrom, query.dateTo);
-  }
+  addScheduleFilters(query, where, args);
   if (query.q) {
     const text = query.q.toLowerCase();
     const studentId = appointmentStudentId(query.q);

@@ -13,6 +13,7 @@ import {
   bookingDeviceQuestions
 } from '../../shared/student-booking.ts';
 import { productSeriesForBrand } from '../../shared/product-series.ts';
+import { CollegeSelect } from './CollegeSelect.tsx';
 
 function brandChoice(brand: string) {
   if (BRANDS.some((option) => option.value === brand)) return brand;
@@ -262,6 +263,14 @@ export function RepairInformation({
                               </option>
                             ))}
                           </Select>
+                        ) : key === 'college' ? (
+                          <CollegeSelect
+                            data-track="staff.repairdetails.input.4"
+                            value={values.college}
+                            allowEmpty
+                            disabled={busy}
+                            onChange={(college) => changeField('college', college)}
+                          />
                         ) : fieldOptions[key] ? (
                           <Select
                             data-track="staff.repairdetails.input.4"

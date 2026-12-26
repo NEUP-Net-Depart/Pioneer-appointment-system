@@ -23,6 +23,7 @@ const labels = {
   'identity.qualification.archived': '工作资格历史归档',
   'organization.membership.updated': '新增任职',
   'organization.membership.ended': '结束任职',
+  'organization.membership.corrected': '更正任职日期',
   'authorization.member_roles.updated': '修改特殊授权',
   'authorization.member_activation.updated': '更新账号激活信息',
   'authorization.account.updated': '修改登录账号'

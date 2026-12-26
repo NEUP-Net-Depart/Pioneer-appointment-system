@@ -1,0 +1,107 @@
+name: Pioneer performance benchmark
+run-name: "Pioneer performance · PR #${{ inputs.pr || github.event.pull_request.number }} · ${{ inputs.stress && 'stress' || 'standard' }} · ${{ github.sha }}"
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open pull request number (dispatch from the default branch)
+        required: true
+        type: number
+      stress:
+        description: Include L datasets and the historical migration benchmark
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: pioneer-performance-${{ inputs.pr || github.event.pull_request.number }}${{ github.event.action == 'edited' && github.event.changes.base.ref == null && '-metadata' || '' }}
+  cancel-in-progress: true
+jobs:
+  benchmark:
+    if: github.event.action != 'edited' || github.event.changes.base.ref != null
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Pin the PR's Base, Head and synthetic merge
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr || github.event.pull_request.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[1-9][0-9]{0,7}$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+            base=$(jq -er '.base.sha' <<< "$pr")
+            head=$(jq -er '.head.sha' <<< "$pr")
+            merge=$(jq -er '.merge_commit_sha' <<< "$pr")
+            trusted="$GITHUB_SHA"
+          else
+            base=$(jq -er '.pull_request.base.sha' "$GITHUB_EVENT_PATH")
+            head=$(jq -er '.pull_request.head.sha' "$GITHUB_EVENT_PATH")
+            merge="$GITHUB_SHA"
+            trusted="refs/heads/$DEFAULT_BRANCH"
+            pr=$(jq -e '.pull_request' "$GITHUB_EVENT_PATH")
+          fi
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.state == "open" and .base.repo.full_name == $repo' <<< "$pr" >/dev/null
+          for sha in "$base" "$head" "$merge"; do [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; done
+          printf 'pr=%s\nbase=%s\nhead=%s\nmerge=%s\ntrusted=%s\n' "$PR" "$base" "$head" "$merge" "$trusted" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.revision.outputs.trusted }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.revision.outputs.merge }}
+          fetch-depth: 2
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Measure pinned revisions on the same runner
+        env:
+          PERF_PR: ${{ steps.revision.outputs.pr }}
+          PERF_BASE: ${{ steps.revision.outputs.base }}
+          PERF_HEAD: ${{ steps.revision.outputs.head }}
+          PERF_MERGE: ${{ steps.revision.outputs.merge }}
+          PERF_MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+          PERF_STRESS: ${{ inputs.stress || false }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PERF_TRUSTED
+          PERF_TRUSTED=$(git -C trusted rev-parse HEAD)
+          [[ $(git -C source rev-parse HEAD) == "$PERF_MERGE" ]]
+          [[ $(git -C source show -s --format=%P HEAD) == "$PERF_BASE $PERF_HEAD" ]]
+          args=(--ci --source source --base "$PERF_BASE" --candidate "$PERF_MERGE")
+          if [[ "$PERF_STRESS" == true ]]; then args+=(--stress); fi
+          if [[ -f trusted/scripts/test-performance.ts ]]; then
+            node trusted/scripts/test-performance.ts "${args[@]}"
+          else
+            # The workflow being introduced cannot establish a trusted A/B yet.
+            mkdir -p output/performance
+            jq -n --arg base "$PERF_BASE" --arg head "$PERF_HEAD" --arg merge "$PERF_MERGE" \
+              --arg trusted "$PERF_TRUSTED" --arg repository "$GITHUB_REPOSITORY" --argjson pr "$PERF_PR" \
+              --argjson id "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" --argjson stress "$PERF_STRESS" \
+              '{version:1,spec:("0" * 64),bootstrap:true,groups:[],proposed:[],stress:$stress,
+                run:{$base,$head,$merge,$trusted,$repository,$pr,$id,$attempt}}' > output/performance/report.json
+            echo 'Bootstrap: no trusted benchmark specification exists on the default branch yet.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Archive measurements and comparison
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pioneer-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            output/performance/report.json
+            output/performance/comparison.json
+          if-no-files-found: ignore
+          retention-days: 30

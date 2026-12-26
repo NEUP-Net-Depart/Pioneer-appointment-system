@@ -2,13 +2,20 @@ import type { Membership, StaffAccountDto } from '../../shared/staff-types.ts';
 import type { AccountRecord, AuditRecordInput, StaffAccountRow } from './records.ts';
 import { parseJson } from '../platform/contracts.ts';
 
-const accountColumns = { role: 'role', status: 'status', name: 'name', homeCampus: 'home_campus', passwordHash: 'password_hash' };
+const accountColumns = { role: 'role', name: 'name', homeCampus: 'home_campus', passwordHash: 'password_hash' };
 type AccountPatch = Partial<Pick<AccountRecord, keyof typeof accountColumns | 'authorizedCampuses'>>;
 
 import type { Database } from '../platform/environment.ts';
 import { dateKey } from '../../shared/time.ts';
 import { staffIdentities } from '../../shared/staff-identities.ts';
 import { campusArraySql, specialIdentitiesSql } from './staff-access.ts';
+import { STAFF_LIST_PAGE_SIZE } from '../lib/staff-list-page.ts';
+
+interface AccountListQuery {
+  actor: Pick<StaffAccountDto, 'account' | 'memberId' | 'role' | 'authorizedCampuses'>;
+  q: string;
+  after: string[];
+}
 
 const roleNames = `(SELECT json_group_array(name) FROM (SELECT DISTINCT r.name FROM member_roles mr JOIN roles r ON r.id=mr.role_id
   WHERE mr.member_id=staff_accounts.member_id AND r.enabled=1 AND mr.effective_from<=? AND (mr.effective_to IS NULL OR mr.effective_to>?) ORDER BY r.level DESC,r.name)) AS role_names`;
@@ -21,7 +28,7 @@ const select = (extra = '') => `SELECT staff_accounts.*,(SELECT status FROM memb
   ${extra}
   FROM staff_accounts`;
 export function publicUser(row: StaffAccountRow | null): StaffAccountDto | null {
-  return row ? { account: row.account, memberId: row.member_id || '', memberStatus: row.member_status || 'active', name: row.name, role: row.role, status: row.status,
+  return row ? { account: row.account, memberId: row.member_id || '', memberStatus: row.member_status || 'inactive', name: row.name, role: row.role, status: row.member_status === 'active' ? 'enabled' : 'disabled',
     homeCampus: row.home_campus, authorizedCampuses: parseJson<string[]>(row.campuses, []),
     protected: !!row.protected, createdAt: row.created_at, workload: row.workload ?? 0,
     authVersion: row.auth_version ?? row.token_version ?? 0,
@@ -50,30 +57,52 @@ export function userRepository(db: Database) {
     async assignees({ campus, q }: { campus: string; q: string }) {
       const search = q.toLowerCase();
       return (await db.prepare(`SELECT account,trim(name) AS name FROM staff_accounts
-        WHERE status='enabled'
-          AND EXISTS(SELECT 1 FROM members WHERE id=staff_accounts.member_id AND status='active')
+        WHERE EXISTS(SELECT 1 FROM members WHERE id=staff_accounts.member_id AND status='active')
           AND EXISTS(SELECT 1 FROM staff_access_campuses WHERE account=staff_accounts.account AND campus=?)
           AND (instr(lower(name),?)>0 OR instr(lower(account),?)>0)
         ORDER BY name,account`).bind(campus,search,search).all<{ account: string; name: string }>()).results;
     },
-    async list(campuses: readonly string[] = []) {
+    async list({ actor, q, after }: AccountListQuery) {
       const day = dateKey();
-      return (await db.prepare(`${select(`,${roleNames},${memberships},
-        (SELECT COUNT(*) FROM appointments WHERE campus IN (SELECT value FROM json_each(?)) AND assigned_to=staff_accounts.account AND
-          status IN ('in_progress','completed')) AS workload`)}
-        ORDER BY role DESC,name`).bind(day,day,day,day,JSON.stringify(campuses)).all<StaffAccountRow>()).results.flatMap(row => publicUser(row) ?? []);
+      const campuses = JSON.stringify(actor.authorizedCampuses);
+      const conditions = [`EXISTS(SELECT COUNT(*) FROM json_each(${campusArraySql('candidate')})
+        HAVING candidate.account=? OR (COUNT(*)>0
+          AND SUM(value IN (SELECT value FROM json_each(?)))=COUNT(*)
+          AND (?='superadmin' OR (candidate.protected=0 AND candidate.role<>'superadmin'
+            AND (candidate.member_id IS NULL OR candidate.member_id<>?)))))`];
+      const args: unknown[] = [actor.account, campuses, actor.role, actor.memberId];
+      if (q) {
+        conditions.push('(instr(lower(candidate.name),?)>0 OR instr(candidate.account,?)>0)');
+        args.push(q.toLowerCase(), q.toLowerCase());
+      }
+      if (after.length) {
+        conditions.push('(candidate.role<=? AND (candidate.role<? OR (candidate.role=? AND (candidate.name,candidate.account)>(?,?))))');
+        args.push(after[0], after[0], ...after);
+      }
+      const result = await db.prepare(`WITH page AS MATERIALIZED (
+        SELECT candidate.account FROM staff_accounts candidate WHERE ${conditions.join(' AND ')}
+        ORDER BY candidate.role DESC,candidate.name,candidate.account LIMIT ${STAFF_LIST_PAGE_SIZE + 1}
+      ) ${select(`,${roleNames},${memberships},(SELECT COUNT(*) FROM appointments
+          WHERE assigned_to=staff_accounts.account AND campus IN (SELECT value FROM json_each(?))
+          AND status IN ('in_progress','completed')) AS workload`)} JOIN page USING(account)
+        ORDER BY staff_accounts.role DESC,staff_accounts.name,staff_accounts.account`)
+        .bind(...args,day,day,day,day,campuses).all<StaffAccountRow>();
+      return result.results.flatMap(row => {
+        const account = publicUser(row);
+        return account ? [{ ...account, revision: row.revision }] : [];
+      });
     },
     async update(target: AccountRecord, patch: AccountPatch, { selfPassword = false, auditRecord }: { selfPassword?: boolean; auditRecord?: AuditRecordInput } = {}) {
       const fields = [], args = [];
       for (const [key,column] of Object.entries(accountColumns) as [keyof typeof accountColumns, string][]) {
         if (patch[key] !== undefined) { fields.push(`${column}=?`); args.push(patch[key]); }
       }
-      if ((['role','status','passwordHash','authorizedCampuses'] as const).some(key => patch[key] !== undefined)) fields.push('token_version=token_version+1','auth_version=auth_version+1');
+      if ((['role','passwordHash','authorizedCampuses'] as const).some(key => patch[key] !== undefined)) fields.push('token_version=token_version+1','auth_version=auth_version+1');
       const protection = selfPassword ? '' : ' AND protected=0';
-      const authorization=auditRecord?.authVersion !== undefined ? " AND EXISTS(SELECT 1 FROM staff_accounts writer JOIN members m ON m.id=writer.member_id WHERE writer.account=? AND writer.member_id=? AND writer.auth_version=? AND writer.status='enabled' AND m.status='active')" : '';
+      const authorization=auditRecord?.authVersion !== undefined ? " AND EXISTS(SELECT 1 FROM staff_accounts writer JOIN members m ON m.id=writer.member_id WHERE writer.account=? AND writer.member_id=? AND writer.auth_version=? AND m.status='active')" : '';
       const authorizationArgs=auditRecord?.authVersion !== undefined ? [auditRecord.actorAccount,auditRecord.actorMemberId,auditRecord.authVersion] : [];
-      const initialEligible = `EXISTS(SELECT 1 FROM staff_accounts WHERE account=? AND revision=?${protection})${authorization}`;
-      const initialArgs=[target.account,target.revision,...authorizationArgs];
+      const initialEligible = `EXISTS(SELECT 1 FROM staff_accounts WHERE account=? AND revision=? AND auth_version=?${protection})${authorization}`;
+      const initialArgs=[target.account,target.revision,target.authVersion,...authorizationArgs];
       const marker=crypto.randomUUID();
       const eligible='EXISTS(SELECT 1 FROM audit_events WHERE id=?)';
       const eligibleArgs=[marker];

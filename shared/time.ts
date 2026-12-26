@@ -40,6 +40,10 @@ export function nextYearDate(key: string) {
   if (date.getUTCMonth() !== month) date.setUTCDate(0);
   return calendarKey(date);
 }
+export function academicYear(key: string, offset = 0) {
+  const year = Number(key.slice(0, 4)) - Number(key.slice(5) < '09-01') + offset;
+  return { effectiveFrom: `${year}-09-01`, effectiveTo: `${year + 1}-09-01` };
+}
 export function weekRange(key = dateKey()) {
   const start = addDays(key, -((calendar(key).getUTCDay() + 6) % 7));
   return { start, end: addDays(start, 6) };

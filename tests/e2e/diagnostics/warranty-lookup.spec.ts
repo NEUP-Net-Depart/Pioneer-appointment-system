@@ -488,7 +488,7 @@ test('a repair order links to the service center of its current brand', async ({
     })
   );
   const order = await onsiteOrder(page, { brand: '华硕' });
-  await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
+  await staffPage(page, '今日工作');
   await page.getByRole('button').filter({ hasText: order.id }).first().click();
   const dialog = page.getByRole('dialog', { name: '维修工单', exact: true });
   const link = dialog.getByRole('link', { name: '查找售后网点', exact: true });
@@ -497,17 +497,18 @@ test('a repair order links to the service center of its current brand', async ({
   await expectIsolatedPopup(page, link, asus);
   const details = dialog.locator('.repair-information');
   await details.getByRole('button', { name: '修改工单信息', exact: true }).click();
-  const brand = details.getByLabel('品牌', { exact: true });
-  await brand.selectOption('荣耀');
+  const brand = details.getByRole('combobox', { name: '品牌', exact: true });
+  await chooseOption(page, details.getByRole('combobox', { name: '学院', exact: true }), '理学院');
+  await chooseOption(page, brand, '荣耀');
   await details.getByRole('button', { name: '保存工单信息', exact: true }).click();
   await expect(link).toHaveAttribute('href', honor);
   await details.getByRole('button', { name: '修改工单信息', exact: true }).click();
-  await brand.selectOption('other');
+  await chooseOption(page, brand, 'other');
   await details.getByLabel('其他品牌完整名称', { exact: true }).fill('机械师');
   await details.getByRole('button', { name: '保存工单信息', exact: true }).click();
   await expect(link).toHaveCount(0);
   await details.getByRole('button', { name: '修改工单信息', exact: true }).click();
-  await brand.selectOption('荣耀');
+  await chooseOption(page, brand, '荣耀');
   await details.getByRole('button', { name: '保存工单信息', exact: true }).click();
   await expect(link).toHaveAttribute('href', honor);
 });

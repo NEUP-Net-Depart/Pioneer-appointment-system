@@ -99,7 +99,7 @@ function validateGrant(
   validateGrantValidity(grant.validity);
 }
 
-function csvRows(value: string) {
+function csvRows(value: string, separator = ',') {
   const rows = [],
     current = [];
   let cell = '',
@@ -120,7 +120,7 @@ function csvRows(value: string) {
     } else if (char === '"') {
       if (cell || closed) fail(400, 'CSV 引号格式不正确');
       quoted = true;
-    } else if (char === ',') {
+    } else if (char === separator) {
       current.push(cell);
       cell = '';
       closed = false;
@@ -129,7 +129,8 @@ function csvRows(value: string) {
       current.push(cell);
       cell = '';
       closed = false;
-      if (current.some((item) => item.trim())) rows.push(current.splice(0));
+      const row = current.splice(0);
+      if (row.some((item) => item.trim())) rows.push(row);
     } else {
       if (closed) fail(400, 'CSV 引号后的内容不正确');
       cell += char;

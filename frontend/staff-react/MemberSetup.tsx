@@ -15,7 +15,8 @@ export interface MemberSetupDraft {
   maintenanceParticipation: boolean;
 }
 import { Select, DatePicker } from './SelectionControls.tsx';
-import { addDays, dateKey, nextYearDate, validDate } from '../../shared/time.ts';
+import { academicYear, addDays, dateKey, nextYearDate, validDate } from '../../shared/time.ts';
+import { globalLeadershipPositions } from '../../shared/staff-organization.ts';
 import {
   DepartmentAppointmentFields,
   AdditionalMembershipFields
@@ -25,7 +26,7 @@ export const newMemberSetup = (user: Pick<StaffProfileDto, 'homeCampus'>): Membe
   homeCampusId: user.homeCampus === '浑南' ? 'campus-hunnan' : 'campus-nanhu',
   departmentId: '',
   positionCode: 'member',
-  effectiveFrom: dateKey(),
+  effectiveFrom: '',
   effectiveTo: '',
   authorizedCampuses: [],
   exchangeParticipation: false,
@@ -36,20 +37,37 @@ export function MemberSetup({
   value,
   onChange,
   departments,
+  bulkImport = false,
   canAuthorize = false,
   disabled = false
 }: {
   value: MemberSetupDraft;
   onChange: (value: MemberSetupDraft) => void;
   departments: readonly OrganizationUnitDto[];
+  bulkImport?: boolean;
   canAuthorize?: boolean;
   disabled?: boolean;
 }) {
   const change = (patch: Partial<MemberSetupDraft>) => onChange({ ...value, ...patch });
+  const today = dateKey();
+  const start =
+    value.effectiveFrom || (value.departmentId ? academicYear(today).effectiveFrom : today);
+  const end =
+    value.effectiveTo ||
+    (validDate(start)
+      ? value.departmentId
+        ? academicYear(start).effectiveTo
+        : nextYearDate(start)
+      : '');
+  const bothCampuses =
+    !!value.departmentId && globalLeadershipPositions.includes(value.positionCode);
+  const showDates =
+    !bulkImport &&
+    (value.departmentId || value.exchangeParticipation || value.maintenanceParticipation);
   return (
     <fieldset className="workspace-form-fields" disabled={disabled}>
       <DepartmentAppointmentFields value={value} onChange={onChange} departments={departments} />
-      <AdditionalMembershipFields value={value} onChange={onChange} />
+      {!bulkImport && <AdditionalMembershipFields value={value} onChange={onChange} />}
       <div className="react-form-grid">
         <label>
           所属校区
@@ -63,34 +81,35 @@ export function MemberSetup({
           </Select>
         </label>
       </div>
-      {(value.departmentId || value.exchangeParticipation || value.maintenanceParticipation) && (
+      {showDates && (
         <div className="react-form-grid">
           <label>
             生效日期
             <DatePicker
               data-track="staff.membersetup.input.2"
               required
-              value={value.effectiveFrom}
+              value={start}
               onChange={(event) => change({ effectiveFrom: event.target.value })}
             />
           </label>
           <label>
-            结束日期
+            最后有效日
             <DatePicker
               data-track="staff.membersetup.effective-to"
-              min={validDate(value.effectiveFrom) ? addDays(value.effectiveFrom, 1) : undefined}
-              value={
-                value.effectiveTo ||
-                (validDate(value.effectiveFrom) ? nextYearDate(value.effectiveFrom) : '')
+              min={validDate(start) ? start : undefined}
+              value={validDate(end) ? addDays(end, -1) : ''}
+              onChange={(event) =>
+                change({
+                  effectiveTo: validDate(event.target.value) ? addDays(event.target.value, 1) : ''
+                })
               }
-              onChange={(event) => change({ effectiveTo: event.target.value })}
             />
           </label>
         </div>
       )}
       {canAuthorize && (
-        <fieldset className="workspace-campus-options">
-          <legend>授权校区（新增人员默认所属校区）</legend>
+        <fieldset className="workspace-campus-options workspace-campus-readonly" disabled>
+          <legend>{bothCampuses && start > today ? '任职生效后的授权校区' : '授权校区'}</legend>
           {[
             ['campus-nanhu', '南湖'],
             ['campus-hunnan', '浑南']
@@ -99,14 +118,8 @@ export function MemberSetup({
               <input
                 data-track="staff.membersetup.input.3"
                 type="checkbox"
-                checked={value.authorizedCampuses.includes(id)}
-                onChange={(event) =>
-                  change({
-                    authorizedCampuses: event.target.checked
-                      ? [...value.authorizedCampuses, id].sort()
-                      : value.authorizedCampuses.filter((item: string) => item !== id)
-                  })
-                }
+                checked={bothCampuses || value.homeCampusId === id}
+                disabled
               />
               <span>{name}</span>
             </label>

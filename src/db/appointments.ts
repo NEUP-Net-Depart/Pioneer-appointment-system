@@ -99,10 +99,11 @@ function rowEntries(row: AppointmentRow) {
 
 
 const assigneeName =
-  "(SELECT trim(name) FROM staff_accounts WHERE account=appointments.assigned_to AND status='enabled') AS assigned_to_name";
+  "(SELECT trim(s.name) FROM staff_accounts s JOIN members m ON m.id=s.member_id WHERE s.account=appointments.assigned_to AND m.status='active') AS assigned_to_name";
 const memberIdentity =
   '(SELECT member_id FROM staff_accounts WHERE account=appointments.assigned_to) AS assigned_member_id';
-const select = `SELECT appointments.*,(SELECT trim(name) FROM staff_accounts WHERE account=appointments.received_by) AS received_by_name,(SELECT paused FROM service_day_overrides s JOIN campuses c ON c.id=s.campus_id WHERE s.business_date=appointments.date AND c.name=appointments.campus) AS service_paused,${assigneeName},${memberIdentity} FROM appointments`;
+const appointmentFields = `appointments.*,(SELECT trim(name) FROM staff_accounts WHERE account=appointments.received_by) AS received_by_name,(SELECT paused FROM service_day_overrides s JOIN campuses c ON c.id=s.campus_id WHERE s.business_date=appointments.date AND c.name=appointments.campus) AS service_paused,${assigneeName},${memberIdentity}`;
+const select = `SELECT ${appointmentFields} FROM appointments`;
 const contactSelect = `SELECT appointments.id,appointments.revision,appointments.campus,appointments.date,
   appointments.time_slot,appointments.status,appointments.outcome,appointments.phone,appointments.email,
   appointments.contact_value,appointments.social,
@@ -111,9 +112,11 @@ const contactSelect = `SELECT appointments.id,appointments.revision,appointments
   FROM appointments`;
 // UNION deduplicates ancestors and descendants, including historical branches.
 const repairChain = `WITH RECURSIVE repair_chain(id) AS (
- SELECT ? UNION SELECT CASE WHEN a.id=chain.id THEN a.parent_appointment_id ELSE a.id END
- FROM repair_chain chain JOIN appointments a ON a.id=chain.id OR a.parent_appointment_id=chain.id
- WHERE a.parent_appointment_id IS NOT NULL
+ SELECT ?
+ UNION SELECT a.parent_appointment_id FROM repair_chain chain
+ JOIN appointments a ON a.id=chain.id WHERE a.parent_appointment_id IS NOT NULL
+ UNION SELECT a.id FROM repair_chain chain
+ JOIN appointments a INDEXED BY idx_appointment_parent ON a.parent_appointment_id=chain.id
 )`;
 const memberAccounts =
   '(SELECT account FROM staff_accounts WHERE member_id=(SELECT member_id FROM staff_accounts WHERE account=?))';
@@ -130,6 +133,19 @@ function fromRow(row: AppointmentRow): AppointmentRecord {
       };
 }
 export function appointmentRepository(db: Database) {
+  async function repairEvents(appointmentIds: string[]) {
+    if (!appointmentIds.length) return [];
+    const result = await db.prepare(`SELECT action,occurred_at,reason,before_json,after_json,json_extract(source_ref,'$.id') AS appointment_id,
+      COALESCE((SELECT name FROM members WHERE id=actor_member_id),actor_account) AS actor_name
+      FROM audit_events WHERE substr(action,1,8)='repairs.' COLLATE NOCASE
+      AND json_valid(source_ref) AND json_extract(source_ref,'$.module')='repairs'
+      AND json_extract(source_ref,'$.type')='appointment'
+      AND json_extract(source_ref,'$.id') IN (SELECT value FROM json_each(?))
+      ORDER BY occurred_at,rowid`).bind(JSON.stringify(appointmentIds)).all<RepairAuditRow>();
+    return result.results.map(row => ({ appointmentId: row.appointment_id, action: row.action,
+      occurredAt: row.occurred_at, actorName: row.actor_name, reason: row.reason,
+      before: parseJson<unknown>(row.before_json,null), after: parseJson<unknown>(row.after_json,null) }));
+  }
   const writeColumns = { ...columns, bookingNotices: 'booking_notices' };
   const writeKeys = Object.keys(writeColumns) as (keyof typeof writeColumns)[];
   return {
@@ -260,9 +276,12 @@ export function appointmentRepository(db: Database) {
         where.push(campuses.length ? `campus IN (${campuses.map(() => '?').join(',')})` : '0');
         args.push(...campuses);
       }
+      // The campus index also includes every completed order. For list reads,
+      // only inspect unstarted bookings whose deadline has already passed.
+      const expiryIndex = campuses?.length && !id && !repairChainId ? ' INDEXED BY idx_booked_expiry' : '';
       return db
         .prepare(
-          `UPDATE appointments SET status='expired',outcome=NULL,completed_at=?,revision=revision+1 WHERE ${where.join(' AND ')}`
+          `UPDATE appointments${expiryIndex} SET status='expired',outcome=NULL,completed_at=?,revision=revision+1 WHERE ${where.join(' AND ')}`
         )
         .bind(...args)
         .run();
@@ -277,22 +296,17 @@ export function appointmentRepository(db: Database) {
     },
     async repairHistory(id: string,{staff=false,campuses}: { staff?: boolean; campuses?: readonly string[] } = {}) {
       const scope=campuses ? ` AND campus IN (${campuses.map(()=>'?').join(',') || "''"})` : '';
-      const items=(await db.prepare(`${repairChain} ${select} WHERE id IN (SELECT id FROM repair_chain)${scope} ORDER BY created_at,id`).bind(id,...(campuses || [])).all<AppointmentRow>()).results.map(fromRow);
+      // Drive the join from the small chain even before SQLite has collected statistics.
+      const items=(await db.prepare(`${repairChain} SELECT ${appointmentFields}
+        FROM repair_chain chain CROSS JOIN appointments ON appointments.id=chain.id
+        WHERE 1=1${scope} ORDER BY appointments.created_at,appointments.id`)
+        .bind(id,...(campuses || [])).all<AppointmentRow>()).results.map(fromRow);
       const fields = ['id','campus','date','timeSlot','status','outcome','parentAppointmentId','linkKind','receivedAt','startedAt','completedAt','source','expiresAt','createdAt',...(staff?['repairNote','assignedToName'] as const:[])] as const;
       const result: {
         items: Pick<AppointmentRecord, typeof fields[number]>[];
         events?: { appointmentId: string; action: string; occurredAt: string; actorName: string | null; reason: string; before: unknown; after: unknown }[];
       } = {items:items.map(item=>Object.fromEntries(fields.map(key=>[key,item[key]])) as Pick<AppointmentRecord, typeof fields[number]>)};
-      if (staff) {
-        const ids=JSON.stringify(items.map(item=>item.id));
-        const rows=(await db.prepare(`SELECT action,occurred_at,reason,before_json,after_json,json_extract(source_ref,'$.id') AS appointment_id,
-          (SELECT name FROM members WHERE id=actor_member_id) AS actor_name
-          FROM audit_events WHERE json_extract(source_ref,'$.module')='repairs'
-          AND json_extract(source_ref,'$.id') IN (SELECT value FROM json_each(?))
-          AND action LIKE 'repairs.%' ORDER BY occurred_at,rowid`).bind(ids).all<RepairAuditRow>()).results;
-        result.events=rows.map(row=>({appointmentId:row.appointment_id,action:row.action,occurredAt:row.occurred_at,actorName:row.actor_name,
-          reason:row.reason,before:parseJson(row.before_json,null),after:parseJson(row.after_json,null)}));
-      }
+      if (staff) result.events = await repairEvents(items.map(item => item.id));
       return result;
     },
     async relatedForScan(parentId: string,childId: string) {
@@ -335,7 +349,7 @@ export function appointmentRepository(db: Database) {
             AND p.generation=json_extract(e.value,'$.generation'))`).bind(input)
       ]);
     },
-    async overview(start: string, end: string, campuses: readonly string[], serviceStart = start) {
+    async overview(start: string, end: string, campuses: readonly string[], serviceStart: string | null = start) {
       const scope = campuses.length ? `campus IN (${campuses.map(() => '?').join(',')})` : '0';
       const [totals, capacities, pauses, nextService] = await db.batch([
         db
@@ -343,13 +357,13 @@ export function appointmentRepository(db: Database) {
             `SELECT campus,date,time_slot,COUNT(*) AS occupied,
           COUNT(CASE WHEN status='booked' THEN 1 END) AS booked,
           COUNT(CASE WHEN status='in_progress' THEN 1 END) AS in_progress
-        FROM appointments WHERE ${scope} AND date>=? AND date<=? AND source='booking'
-          AND status<>'cancelled' GROUP BY campus,date,time_slot`
+        FROM appointments WHERE ${scope} AND date>=? AND date<=?
+          AND source='booking' AND status<>'cancelled' GROUP BY campus,date,time_slot`
           )
           .bind(...campuses, start, end),
         scheduleStatement(db, start, end, campuses),
         db.prepare('SELECT s.business_date AS date,c.name AS campus FROM service_day_overrides s JOIN campuses c ON c.id=s.campus_id WHERE s.business_date BETWEEN ? AND ? AND s.paused=1').bind(start, end),
-        db.prepare(`WITH origins(date) AS (
+        ...(serviceStart ? [db.prepare(`WITH origins(date) AS (
           SELECT ? UNION SELECT date(date,'+1 day') FROM booking_day_slots WHERE date>=?
           UNION SELECT date(business_date,'+1 day') FROM service_day_overrides WHERE business_date>=? AND paused=1
         ), candidates(campus,date) AS (
@@ -361,11 +375,11 @@ export function appointmentRepository(db: Database) {
             WHERE c.name=s.campus AND p.business_date=s.date AND p.paused=1)
           AND (EXISTS(SELECT 1 FROM booking_day_slots b WHERE b.campus=s.campus AND b.date=s.date AND b.capacity>0)
             OR NOT EXISTS(SELECT 1 FROM booking_day_slots b WHERE b.campus=s.campus AND b.date=s.date))`)
-          .bind(serviceStart, serviceStart, serviceStart, serviceStart, ...campuses)
+          .bind(serviceStart, serviceStart, serviceStart, serviceStart, ...campuses)] : [])
       ]);
       const pauseRows = pauses.results as { campus: string; date: string }[];
       const paused = new Set(pauseRows.map((row) => `${row.campus}:${row.date}`));
-      return { nextServiceDate: (nextService.results[0] as { date: string } | undefined)?.date || null, totals: totals.results as (ScheduleSlotRow & { occupied: number; booked: number; in_progress: number })[], capacities: (capacities.results as ScheduleSlotRow[]).map((row) => ({ ...row, paused: paused.has(`${row.campus}:${row.date}`) })) };
+      return { nextServiceDate: (nextService?.results[0] as { date: string } | undefined)?.date || null, totals: totals.results as (ScheduleSlotRow & { occupied: number; booked: number; in_progress: number })[], capacities: (capacities.results as ScheduleSlotRow[]).map((row) => ({ ...row, paused: paused.has(`${row.campus}:${row.date}`) })) };
     },
     async create(item: AppointmentWrite, request?: Omit<BookingRequest, 'appointmentId'> | null, onsite?: { actor: string; authVersion: number }) {
       const suffix = `${item.campus === '浑南' ? '1' : '0'}${item.date.replaceAll('-', '')}-`;
@@ -400,7 +414,7 @@ export function appointmentRepository(db: Database) {
         FROM appointments WHERE id LIKE ? OR id LIKE ? OR id LIKE ?
         HAVING 1 ${request ? 'AND NOT EXISTS(SELECT 1 FROM booking_requests WHERE request_key=?)' : ''}
         ${onsite ? `AND EXISTS(SELECT 1 FROM staff_accounts s JOIN members m ON m.id=s.member_id JOIN staff_access_campuses g ON g.account=s.account
-         WHERE s.account=? AND s.auth_version=? AND s.status='enabled' AND m.status='active' AND g.campus=?)` : ''}
+         WHERE s.account=? AND s.auth_version=? AND m.status='active' AND g.campus=?)` : ''}
         ON CONFLICT(registered_by,registration_key) DO UPDATE SET registration_key=excluded.registration_key RETURNING *`
         )
         .bind(
@@ -441,7 +455,7 @@ export function appointmentRepository(db: Database) {
       const keys=writable.filter(key=>patch[key]!==undefined);
       if (!keys.length) return null;
       const guard=workflow ? ` AND EXISTS(SELECT 1 FROM staff_accounts sa JOIN members m ON m.id=sa.member_id
-        WHERE sa.account=? AND sa.auth_version=? AND sa.status='enabled' AND m.status='active')
+        WHERE sa.account=? AND sa.auth_version=? AND m.status='active')
         AND EXISTS(SELECT 1 FROM staff_access_campuses g WHERE g.account=? AND g.campus=appointments.campus)` : '';
       const statement=db.prepare(`UPDATE appointments SET ${keys.map(key=>columns[key]+'=?').join(',')},revision=revision+1
         WHERE id=? AND revision=?${guard} RETURNING *`)
@@ -463,6 +477,45 @@ export function appointmentRepository(db: Database) {
         SELECT ?,?,?,?,?,'{}','success',? WHERE EXISTS(SELECT 1 FROM audit_events WHERE id=?)`).bind(workflow.actor.memberId,workflow.action,workflow.requestId,workflow.payloadHash,JSON.stringify({module:'repairs',type:'appointment',id:item.id}),workflow.at,auditId));
       const result=await db.batch(statements);
       return result[0].results.length ? this.find(item.id) : null;
+    },
+    repairEvents,
+    async archiveItems(filters: {
+      first: string; last: string; asOf: string; campuses: string[]; search: string;
+      statuses: string[]; sources: string[]; faults: string[]; outcomes: string[];
+      cursor: string[]; limit: number;
+    }) {
+      const { first,last,asOf,campuses,search,cursor,limit } = filters;
+      const conditions = ['date BETWEEN ? AND ?', 'created_at<=?', 'campus IN (SELECT value FROM json_each(?))'];
+      const args = [first,last,asOf,JSON.stringify(campuses)];
+      for (const [column, values] of [
+        ["CASE WHEN status='booked' AND received_at IS NOT NULL AND received_at<>'' THEN 'received' WHEN status='booked' AND started_at IS NULL AND expires_at<=? THEN 'expired' ELSE status END",filters.statuses],
+        ['source',filters.sources],['fault_type',filters.faults],['outcome',filters.outcomes]
+      ] as const) {
+        if (!values.length) continue;
+        conditions.push(column+' IN (SELECT value FROM json_each(?))');
+        if (values === filters.statuses) args.push(asOf);
+        args.push(JSON.stringify(values));
+      }
+      if (search) {
+        conditions.push('(instr(id,?) OR instr(student_id,?) OR instr(name,?))');
+        args.push(search,search,search);
+      }
+      if (cursor.length) {
+        conditions.push('(created_at,id)<(?,?)');
+        args.push(...cursor);
+      }
+      const fields = Object.values(columns).filter(key => !['signature','registration_key'].includes(key));
+      const result = await db.prepare(`SELECT id, revision, `+fields.join(',')+`,
+        (SELECT name FROM staff_accounts WHERE account=appointments.received_by) AS received_by_name,
+        (SELECT name FROM staff_accounts WHERE account=appointments.assigned_to) AS assigned_to_name,
+        `+memberIdentity+` FROM appointments WHERE `+conditions.join(' AND ')+` ORDER BY created_at DESC,id DESC LIMIT ?`)
+        .bind(...args,limit).all<AppointmentRow>();
+      return result.results.map(fromRow);
+    },
+    async archiveParents(ids: string[]) {
+      if (!ids.length) return [];
+      return (await db.prepare('SELECT id,campus,date,'+memberIdentity+' FROM appointments WHERE id IN (SELECT value FROM json_each(?))')
+        .bind(JSON.stringify(ids)).all<AppointmentRow>()).results.map(fromRow);
     },
     async exportPage(cursor: { createdAt: string; id: string } | null, limit: number, campuses: readonly string[]) {
       const campusScope = campuses.length

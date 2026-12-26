@@ -2,14 +2,7 @@ import type { ReactNode } from 'react';
 import type { StaffProfileDto } from '../../shared/staff-types.ts';
 import { failureFrom } from '../../shared/api-types.ts';
 import type { Home } from './field/types.ts';
-
-interface DutyFocus {
-  id: string;
-  campusId: string;
-  kind: string;
-  businessDate?: string;
-  memberId?: string;
-}
+import type { DutyFocus } from './management-types.ts';
 interface WorkspaceProps {
   user: StaffProfileDto;
   identityError: string;
@@ -50,6 +43,7 @@ import './workspace-foundation.css';
 import './workspace-design.css';
 import './workspace-mobile.css';
 import { workspaceEntry } from './workspace-navigation.ts';
+import { useWorkspaceValue, WorkspaceScope, workspaceScope } from './workspace-session';
 
 const pageModules = {
   duties: DutyModule,
@@ -71,7 +65,17 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
     },
     []
   );
-  const [page, setPage] = useState('workbench');
+  const [page, setPage] = useWorkspaceValue(
+    'page',
+    'workbench',
+    (view) =>
+      ['staff', 'duties', 'members', 'permissions', 'stats', 'settings'].includes(view) &&
+      staffViewAllowed(user, view) &&
+      (view !== 'permissions' || !!user.navigation?.some((entry) => entry.id === 'roles')) &&
+      (view !== 'members' ||
+        !!user.navigation?.some((entry) => entry.id === 'members') ||
+        staffPermission(user, 'accounts.manage'))
+  );
   const [fieldSelection, setFieldSelection] = useState({
     resource: '/api/field/home',
     campusId: ''
@@ -88,6 +92,7 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
     enabled: false
   });
   const field = context.data || home.data;
+  const [recordFocus, setRecordFocus] = useState<{ date: string; campus: string } | null>(null);
   const [dutyFocus, setDutyFocus] = useState<DutyFocus | null>(null);
   const selectField = useCallback(
     (resource: string, campusId: string) =>
@@ -98,9 +103,13 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
       ),
     []
   );
-  const [workScene, setWorkScene] = useState<string | null>(null);
-  const [visited, setVisited] = useState(['workbench', 'duties']);
-  const [settingsSection, setSettingsSection] = useState('security');
+  const [workScene, setWorkScene] = useWorkspaceValue('scene', '', (value) => value === 'mine');
+  const [visited, setVisited] = useState(() => [...new Set(['workbench', 'duties', page])]);
+  const [settingsSection, setSettingsSection] = useWorkspaceValue(
+    'settings',
+    'security',
+    (value) => value === 'capacity' && staffViewAllowed(user, value)
+  );
   useEffect(() => {
     trackPage(
       'staff.' +
@@ -256,6 +265,10 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
           setDutyFocus({ campusId, kind, id: crypto.randomUUID() });
           requestNavigate('duties');
         }}
+        onDutyRequests={() => {
+          setDutyFocus({ campusId: field.campusId, kind: 'requests', id: crypto.randomUUID() });
+          requestNavigate('duties');
+        }}
         onLogout={() => requestNavigate('__logout__')}
         requestedScene={workScene}
         onSceneChange={setWorkScene}
@@ -276,12 +289,30 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
   const moduleRoutes = [
     route(
       'staff',
-      <Records user={effectiveUser} />,
+      <Records user={effectiveUser} focus={recordFocus} />,
       workspaceLinks.some((entry) => entry.id === 'staff')
     ),
     route(
       'stats',
-      <Statistics />,
+      <Statistics
+        campuses={effectiveUser.authorizedCampuses}
+        onRecords={
+          workspaceLinks.some((entry) => entry.id === 'staff')
+            ? (date, campus) => {
+                setRecordFocus({ date, campus });
+                requestNavigate('staff');
+              }
+            : undefined
+        }
+        onDuty={
+          staffPermission(effectiveUser, 'attendance.correct')
+            ? (businessDate, campusId) => {
+                setDutyFocus({ businessDate, campusId, kind: 'history', id: crypto.randomUUID() });
+                requestNavigate('duties');
+              }
+            : undefined
+        }
+      />,
       workspaceLinks.some((entry) => entry.id === 'stats')
     ),
     route(
@@ -408,7 +439,9 @@ function WorkspaceSession(props: WorkspaceProps) {
           }}
         />
       ) : (
-        <Workspace {...props} />
+        <WorkspaceScope.Provider value={workspaceScope(props.user)}>
+          <Workspace {...props} />
+        </WorkspaceScope.Provider>
       )}
     </QueryClientProvider>
   );
@@ -424,15 +457,7 @@ function StaffApp() {
     return <StaffLogin {...identity} onLogin={identity.login} onRetry={identity.retry} />;
   if (!identity.user) return <WorkspacePending error={identity.error} onRetry={identity.retry} />;
   const user = identity.user;
-  const scope = JSON.stringify([
-    user.account,
-    user.memberId,
-    user.authVersion,
-    user.role,
-    user.permissions,
-    user.authorizedCampuses,
-    user.memberships
-  ]);
+  const scope = JSON.stringify([workspaceScope(user), user.memberships]);
   return (
     <WorkspaceSession
       key={scope}

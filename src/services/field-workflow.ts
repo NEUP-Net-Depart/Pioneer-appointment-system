@@ -1,3 +1,5 @@
+import { appointmentArchive, originalRegistration } from './appointment-archive.ts';
+import { hashPayload } from './staff-platform/shared.ts';
 import type { StaffAccountDto } from '../../shared/staff-types.ts';
 import type { StaffRepository } from '../db/staff-platform.ts';
 import type { appointmentRepository } from '../db/appointments.ts';
@@ -32,6 +34,7 @@ type FieldAppointment = Omit<AppointmentRecord, RestrictedAppointmentField> &
 export type FieldWorkflow = ReturnType<typeof fieldWorkflow>;
 
 import { fail } from '../lib/http.ts';
+import { stringField } from '../lib/validation.ts';
 import { dateKey } from '../platform/time.ts';
 import { campusId } from '../modules/authorization/scopes.ts';
 import { scanCode } from '../lib/scan-code.ts';
@@ -72,6 +75,20 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
     if (!summaryRules.length) fail(403,'没有工单查询权限');
     const identityRules = appointmentAccessRules(authorizer,actor,'customer.identity.read',context);
     return {context,summaryRules,identityRules,searchCapabilities:searchCapabilities(context)};
+  }
+  async function memberRepairs(actor: StaffAccountDto, query: CampusQuery & { memberId?: string; month?: string; cursor?: string }) {
+    const memberId = stringField(query.memberId, '成员编号', 128, true);
+    const month = stringField(query.month, '接单月份', 7);
+    if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) fail(400, '月份不正确');
+    const cursor = stringField(query.cursor, '工单游标', 128);
+    const { context, summaryRules } = await listAccess(actor);
+    const campuses = summaryRules.map(rule => rule.campus).filter(campus => {
+      const target = { campusId: campusId(campus), memberId };
+      if (query.campusId && query.campusId !== target.campusId) return false;
+      return allowed(context, 'members.manage', target) || allowed(context, 'attendance.correct', target) || allowed(context, 'attendance.export', target);
+    });
+    if (!campuses.length) fail(403, '没有查看该人员接单记录的权限');
+    return repository.memberRepairs(memberId, new Date().toISOString(), campuses, month, cursor);
   }
   async function projectList(actor: StaffAccountDto,items: readonly AppointmentRecord[],providedContext?: StaffContext) {
     const context = providedContext || await staff.contextFor(actor);
@@ -194,19 +211,40 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
     return { items, hasMore: false };
   }
 
-  async function detail(actor: StaffAccountDto,id: string) {
-    const item = await appointments.find(id);
-    if (!item) fail(404,'工单不存在');
+  async function requireDetail(actor: StaffAccountDto, item: AppointmentRecord) {
     const context = await staff.contextFor(actor);
     const visible = await project(actor,item,context,true);
     if (!visible) fail(403,'没有该工单的访问权限');
     await repository.audit({actorMemberId:context.actor.memberId,actorAccount:actor.account,
-      action:'customer.contact.read',sourceRef:{module:'repairs',type:'appointment',id},
+      action:'customer.contact.read',sourceRef:{module:'repairs',type:'appointment',id:item.id},
       occurredAt:new Date().toISOString()});
+    return { context, visible };
+  }
+  async function archive(actor: StaffAccountDto,input: Record<string,unknown>) {
+    const context = await staff.contextFor(actor);
+    if (input.campus !== undefined && typeof input.campus !== 'string') fail(400,'校区不正确');
+    const permits = (target: PolicyResource) => ['statistics.read','repair.summary.read','customer.identity.read','repair.correct'].every(code=>allowed(context,code,target));
+    const campuses = actor.authorizedCampuses.filter(name => (!input.campus || name === input.campus) && permits({campusId:campusId(name)}));
+    if (!campuses.length) fail(403,'没有该校区的工单留档权限');
+    const contacts = actor.role === 'superadmin' && context.actor.role === 'superadmin';
+    if (contacts && !encryptionKey) fail(503,'联系方式解密配置不可用');
+    const scope = hashPayload([actor.account,context.authVersion,actor.role,campuses,context.permissions]);
+    const result = await appointmentArchive(appointments,input,campuses,scope,item => campuses.includes(item.campus) && permits(appointmentTarget(item)),contacts ? encryptionKey : undefined);
+    await repository.audit({actorMemberId:context.actor.memberId,actorAccount:actor.account,
+      action:'appointments.archive.requested',sourceRef:{module:'repairs',type:'export',id:result.asOf},
+      after:{campuses,first:input.first,last:input.last,contacts,count:result.sheets[0].rows.length},occurredAt:new Date().toISOString()});
+    return result;
+  }
+  async function detail(actor: StaffAccountDto,id: string) {
+    const item = await appointments.find(id);
+    if (!item) fail(404,'工单不存在');
+    const { context, visible } = await requireDetail(actor, item);
     const own = item.assignedMemberId === context.actor.memberId;
     const canInspect = allowed(context,'repair.correct',appointmentTarget(item));
     const canCorrect = item.status==='completed' && ((own && allowed(context,'repair.finish.own',appointmentTarget(item))) || allowed(context,'repair.correct',appointmentTarget(item)));
-    return {...visible,businessDate:dateKey(),serverNow:new Date().toISOString(),
+    const repairHistory = canInspect ? await appointments.repairHistory(id,{staff:true,campuses:actor.authorizedCampuses}) : undefined;
+    const serverNow = new Date().toISOString();
+    return {...visible,businessDate:dateKey(),serverNow,
       canStart:allowed(context,'repair.start',appointmentTarget(item)) && item.status==='booked' && (!!item.receivedAt || item.date===dateKey()),
       canReceive:allowed(context,'repair.receive',appointmentTarget(item)) && item.status==='booked' && !item.receivedAt && item.date===dateKey(),
       canTransfer:allowed(context,'repair.transfer',appointmentTarget(item)) && item.status==='in_progress' && !own,
@@ -214,12 +252,11 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
       canEdit:allowed(context,'repair.receive',appointmentTarget(item)),
       canSupplement:allowed(context,'repair.receive',appointmentTarget(item)) && item.photoDeferredBy===actor.account && (!item.frontPhotoId || !item.backPhotoId),
       ...(canInspect ? {
-        repairHistory:await appointments.repairHistory(id,{staff:true,campuses:actor.authorizedCampuses}),
-        original:{note:item.note,signature:item.signature,agreementAt:item.agreementAt,agreementVersion:item.agreementVersion,college:item.college,serial:item.serial,liquidDrop:item.liquidDrop,
-          brand:item.brand,series:item.series,deviceModel:item.deviceModel,issue:item.issue,warranty:item.warranty,liquidMetal:item.liquidMetal,dellG15:item.dellG15}
+        repairHistory,
+        original:{...originalRegistration(item,repairHistory?.events || []),studentId:item.studentId,signature:item.signature,agreementAt:item.agreementAt,agreementVersion:item.agreementVersion}
       } : {}),
       customerHistory:(await appointments.customerHistory(item.studentId,actor.authorizedCampuses)).filter(row=>row.id!==id).map(row=>({id:row.id,date:row.date,brand:row.brand,series:row.series,deviceModel:row.deviceModel,faultType:row.faultType,outcome:row.outcome,repairNote:row.repairNote})),
-      intake:await repository.latestIntake(id),
+      ...await repository.intakeAndPhotoCounts(id,serverNow),
       repairCode:scanCode(item.id,secret)};
   }
   function campusScope(actor: StaffAccountDto,query: CampusQuery) {
@@ -235,12 +272,12 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
     const {campuses,selected} = campusScope(actor,query);
     const capability = Object.fromEntries(['repair.summary.read','repair.start','repair.transfer','repair.receive','onsite.create','attendance.self','attendance.session.manage','attendance.token.issue','members.manage','roles.manage'].map(code=>[code,allowed(context,code,{campusId:selected,memberId:context.actor.memberId})]));
     const businessDate = dateKey();
-    const [progress,pendingPhotos,directAttendance,event,pendingCoverInvitations,attendance] = await Promise.all([
+    const [progress,pendingPhotos,directAttendance,event,pendingCoverDates,attendance] = await Promise.all([
       providedRepairs || appointments.inProgress(actor.account),
       appointments.pendingPhotos(actor.account,names[selected]),
       staff.directAttendanceAction(actor,selected,context),
       repository.dutyEvent(dateKey(),selected),
-      context.permissions['roster.read'] ? repository.pendingCoverInvitations(context.actor.memberId) : Promise.resolve(0),
+      context.permissions['roster.read'] ? repository.pendingCoverDates(context.actor.memberId) : Promise.resolve([]),
       repository.findAttendanceByDedupe(`duty:${context.actor.memberId}:${businessDate}`)
     ]);
     const repairs = progress.filter(item=>item.campus===names[selected]);
@@ -253,7 +290,7 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
       repairs:await projectList(actor,repairs,context),pendingPhotos:await projectList(actor,pendingPhotos,context),
       todayDuties:context.todayDuties.filter(item=>item.campusId===selected),identities:staffIdentities(context),
       searchCapabilities:searchCapabilities(context),
-      event,pendingCoverInvitations,
+      event,pendingCoverDates,pendingCoverInvitations:pendingCoverDates.length,
       updatedAt:new Date().toISOString()};
   }
   async function board(actor: StaffAccountDto,query: CampusQuery = {}) {
@@ -286,5 +323,5 @@ export function fieldWorkflow({ repository, appointments, staff, authorizer, enc
     }
     return {payloadHash:hash, requestId: key};
   }
-  return {projectList,listAccess,contactMatches,search,home,board,detail,requireEligible,requireIntake,receipt};
+  return {archive,projectList,listAccess,contactMatches,search,home,board,detail,requireDetail,requireEligible,requireIntake,receipt,memberRepairs};
 }

@@ -1,8 +1,18 @@
-import type { QueryClientConfig } from '@tanstack/react-query';
+import type { InfiniteData, QueryClientConfig } from '@tanstack/react-query';
 import { failureFrom } from '../../shared/api-types.ts';
 import { recentlyActive } from '../../shared/telemetry-client.ts';
 import { QueryClient } from '@tanstack/react-query';
 import { request } from './request.ts';
+
+const singlePage = (query: { state: { data?: InfiniteData<unknown> } }) =>
+  (query.state.data?.pages.length ?? 0) <= 1;
+
+export const listRefreshPolicy = {
+  refetchOnWindowFocus: singlePage,
+  refetchOnReconnect: singlePage,
+  staleTime: (query: { state: { data?: InfiniteData<unknown> } }) =>
+    singlePage(query) ? 30000 : 120000
+};
 
 export function createQueryClient(options: QueryClientConfig = {}) {
   return new QueryClient({

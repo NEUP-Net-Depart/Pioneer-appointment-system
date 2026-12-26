@@ -74,6 +74,7 @@ export async function rehearseSnapshot(dump: string, directory = resolve(root, '
     const upgradingExpirations = !ledger.has('0036_appointment_expiration_time.sql');
     const convertingSignatures = !ledger.has('0053_signature_documents.sql');
     const retiringAdminRole = !ledger.has('0058_staff_identity_lifecycle.sql');
+    const unifyingStaffStatus = !ledger.has('0061_unify_staff_status.sql');
     const extendingDay = !ledger.has('0044_appointment_day.sql'), replacingRepairs=!ledger.has('0045_direct_repairs.sql'), linkingRepairs=!ledger.has('0046_repair_links.sql');
     if (sqlite.prepare('PRAGMA table_info(staff_accounts)').all().some(row => row.name === 'member_id')) {
       const conflicts = sqlite.prepare('SELECT COUNT(*) AS count FROM (SELECT member_id FROM staff_accounts GROUP BY member_id HAVING COUNT(*)>1)').get()?.count;
@@ -128,6 +129,7 @@ export async function rehearseSnapshot(dump: string, directory = resolve(root, '
       // The expiration migration changes only pending defaults and revisions.
       const normalize = (rows: string[], advanceExpiration = false) => rows.map(value => {
         const row = JSON.parse(value); delete row.token_version; delete row.auth_version;
+        if (advanceExpiration && unifyingStaffStatus && original.table === 'staff_accounts') row.status = 'enabled';
         if (advanceExpiration && retiringAdminRole && original.table === 'staff_accounts' && row.role === 'admin') {
           row.role = 'technician';
           row.revision++;
@@ -160,7 +162,7 @@ export async function rehearseSnapshot(dump: string, directory = resolve(root, '
     const users = userRepository(db), repository = staffPlatformRepository(db), platform = composeStaffPlatform({ repository, repairs: appointmentRepository(db) });
     const staff = staffPlatformService({ repository, platform, manifests: platform.manifests });
     const counts: Partial<Record<string, number>> = {};
-    for (const row of sqlite.prepare('SELECT account,role,status FROM staff_accounts').all()) {
+    for (const row of sqlite.prepare('SELECT account,role FROM staff_accounts').all()) {
       const user = await users.find(String(row.account));
       assert.ok(user?.memberId, 'Account is missing its stable member identity');
       const roleCodes = sqlite.prepare('SELECT department_id,position_code FROM member_department_memberships WHERE member_id=? ORDER BY department_id,position_code').all(user.memberId).map(post => `${post.department_id}:${post.position_code}`);

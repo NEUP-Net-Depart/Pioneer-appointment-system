@@ -1,3 +1,4 @@
+import { isStatsRange } from '../../shared/statistics.ts';
 import type { RepairOutcome, StoredRepairLink } from '../../shared/appointment-types.ts';
 import type { StaffAccountDto } from '../../shared/staff-types.ts';
 import type { AppointmentListQuery, AppointmentRecord } from '../db/records.ts';
@@ -42,8 +43,16 @@ import {
 } from '../../shared/constants.ts';
 import { validDate } from '../../shared/time.ts';
 import { validSignature } from '../../shared/signature.ts';
-import { studentFieldErrors, AGREEMENT_VERSION, ANSWERS, bookingDeviceQuestions } from '../../shared/student-booking.ts';
+import {
+  studentFieldErrors,
+  AGREEMENT_VERSION,
+  ANSWERS,
+  bookingDeviceQuestions,
+  isValidAppointmentStudentId,
+  normalizeAppointmentStudentId
+} from '../../shared/student-booking.ts';
 import { isProductSeriesForBrand } from '../../shared/product-series.ts';
+import { isNeuCollege } from '../../shared/neu-colleges.ts';
 
 export const account = (value: unknown) =>
   String(value ?? '')
@@ -99,17 +108,19 @@ export function onsiteBookingInput(input: Input): BookingData {
       stringField(input[key], key, max, required.has(key))
     ])
   ) as Record<keyof typeof limits | 'signature', string>;
+  if (data.college && !isNeuCollege(data.college)) fail(400, '请选择列表中的学院');
   const questions = bookingDeviceQuestions(data.deviceType === '笔记本电脑' ? '笔记本' : data.deviceType, data.brand);
   for (const key of ['liquidMetal','dellG15'] as const) {
     if (!questions[key]) data[key] = '';
     else if (data[key] && !ANSWERS.includes(data[key])) fail(400, key === 'liquidMetal' ? '请选择是否使用液金' : '请选择是否属于 Dell G15 / G16 系列');
   }
   if (
-    !/^\d{6,20}$/.test(data.studentId) ||
+    !isValidAppointmentStudentId(data.studentId, data.college) ||
     data.name.length < 2 ||
     (data.phone && !/^[0-9+()\-\s]{6,30}$/.test(data.phone))
   )
     fail(400, '学号、姓名或联系方式格式不正确');
+  data.studentId = normalizeAppointmentStudentId(data.studentId, data.college);
   if (!['南湖', '浑南'].includes(data.campus)) fail(400, '校区不正确');
   if (!validDate(data.date)) fail(400, '预约日期不正确');
   data.timeSlot = normalizeTimeSlot(data.timeSlot);
@@ -155,6 +166,7 @@ export function bookingInput(input: Input): BookingData {
   ] as const;
   const fields = Object.fromEntries(keys.map((key) => [key, ((input[key] || '') as string).trim()])) as Record<typeof keys[number], string>;
   const data: BookingData = { ...fields, timeSlot };
+  data.studentId = normalizeAppointmentStudentId(data.studentId, data.college);
   data.liquidMetal = data.deviceType === '笔记本' ? input.liquidMetal as string : null;
   data.dellG15 =
     data.deviceType === '笔记本' && data.brand === 'Dell' ? (input.dellG15 || null) as string | null : null;
@@ -308,7 +320,7 @@ export function statsQuery(input: QueryInput) {
   const range = input.range || 'all',
     day = input.day || '',
     campus = input.campus || '';
-  if (!['7', '30', 'all'].includes(range) || (day && !validDate(day)))
+  if (!isStatsRange(range) || (day && !validDate(day)))
     fail(400, '统计范围或日期不正确');
   if (campus && !CAMPUSES.some(value => value === campus)) fail(400, '校区不正确');
   return { range, day, campus };
@@ -362,10 +374,14 @@ export function campusGrants(value: unknown): string[] {
   return [...value].sort();
 }
 export function userPatch(input: Input) {
-  const patch: Partial<Pick<StaffAccountDto, 'name' | 'status' | 'role' | 'homeCampus' | 'authorizedCampuses'>> & { password?: string } = {};
+  const patch: Partial<Pick<StaffAccountDto, 'name' | 'status' | 'role' | 'homeCampus' | 'authorizedCampuses'>> & { password?: string; revision?: number } = {};
+  if (input.revision !== undefined) {
+    if (typeof input.revision !== 'number' || !Number.isInteger(input.revision) || input.revision < 0) fail(400, '账号版本不正确');
+    patch.revision = input.revision;
+  }
   if (input.password !== undefined) patch.password = passwordInput(input.password);
   if (input.status !== undefined) {
-    if (input.status !== 'enabled' && input.status !== 'disabled') fail(400, '账号状态不正确');
+    if (input.status !== 'enabled' && input.status !== 'disabled') fail(400, '人员状态不正确');
     patch.status = input.status;
   }
   if (input.name !== undefined) {

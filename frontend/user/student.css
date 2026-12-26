@@ -141,7 +141,6 @@ fieldset.field { padding: 0; border: 0; }
 @media(max-width:759px) { .success-layout { grid-template-columns: minmax(0,1fr); } .success-qr-panel { order: -1; } }
 #lookup-list .student-heading { margin-bottom: 8px; }
 #lookup-list .student-heading h1 { margin: 0; }
-.lookup-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .record-group { margin: 16px 0; }
 .record-group h2 { font-size: 17px; }
 .student-record { display: grid; width: 100%; gap: 5px; text-align: left; background: white; border: 1px solid var(--line); border-radius: var(--student-surface-radius); padding: 16px 20px; margin: 10px 0; }
@@ -156,6 +155,13 @@ fieldset.field { padding: 0; border: 0; }
 .student-record .record-top .status-pill { max-width: 50%; }
 .user-mode .empty-state { padding: 42px 16px; background: white; border: 1px solid var(--line); border-radius: var(--student-surface-radius); }
 .user-mode .empty-state h2 { font-size: 18px; margin: 0 0 16px; }
+.not-found-shell { max-width: 680px; }
+.not-found-illustration { display: block; width: min(100%, 240px); height: auto; margin: 0 auto 20px; }
+.not-found-action { display: inline-flex; align-items: center; text-decoration: none; }
+@media(max-width:480px) {
+  .user-mode.not-found-mode .topbar { height: 64px; }
+  .user-mode.not-found-mode .topbar-inner { padding-block: 0; }
+}
 .detail-section { margin: 16px 0; }
 .user-mode:has(#lookup-view.is-active #lookup-detail:not([hidden])) { background: #fff; }
 #lookup-detail {
@@ -179,6 +185,12 @@ fieldset.field { padding: 0; border: 0; }
 .user-mode #lookup-detail .notice { background: var(--soft); border-color: var(--line); }
 .user-mode #lookup-detail :is(button, a, input, summary):focus-visible { outline-color: #505050; }
 .detail-page-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; }
+#lookup-view .update-time { margin-block: -7px; margin-inline-start: auto; }
+@media (max-width: 380px) {
+  .detail-page-heading { column-gap: 8px; }
+  .detail-page-heading .update-time:not([aria-busy=true]) span { display: none; }
+  .detail-page-heading .update-time { min-width: 0; }
+}
 #appointment-detail-title { margin: 0; padding-inline-start: 14px; border-inline-start: 1px solid var(--line); font-size: 16px; line-height: 1.3; }
 #appointment-detail > * { min-width: 0; padding-block: 20px; }
 #appointment-detail > * + * { border-top: 1px solid var(--line); }
@@ -263,7 +275,7 @@ fieldset.field { padding: 0; border: 0; }
 .photo-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; min-width: 0; }
 .photo-card img { width: 100%; height: 140px; object-fit: cover; border-radius: 6px; }
 .photo-card p { font-size: 12px; margin: 8px 0; overflow-wrap: anywhere; }
-.photo-card button, #refresh-my-appointments { min-width: 44px; min-height: 44px; }
+.photo-card button { min-width: 44px; min-height: 44px; }
 .photo-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .photo-card progress { width: 100%; }
 .photo-preview-button { display: block; padding: 0; border: 0; width: 100%; background: transparent; }

@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react';
+import { WorkspaceUpdateTime } from './WorkspaceToolbar';
 
 export function WorkspaceHeader({
   group,
@@ -14,9 +15,12 @@ export function WorkspaceHeader({
   return (
     <header className="workspace-heading field-top">
       <div className="workspace-heading-copy">
-        <p data-motion-value="text" className="field-kicker">
-          {group || '工作人员平台'}
-        </p>
+        <div className="workspace-metadata">
+          <p data-motion-value="text" className="field-kicker">
+            {group || '工作人员平台'}
+          </p>
+          <WorkspaceUpdateTime />
+        </div>
         <h1>{title}</h1>
         {description && (
           <p data-motion-value="text" className="workspace-heading-description field-muted">

@@ -56,11 +56,12 @@ export function contextDomain({
 
   async function scopedActor<T extends StaffAccountDto>(
     actor: T,
-    permissionCode: string
+    permissionCode: string,
+    context?: StaffContext
   ): Promise<T> {
-    const context = await contextFor(actor);
-    const authorizedCampuses = (context.actor.authorizedCampuses || []).filter(
-      (campusId: string) => evaluate(context, permissionCode, { campusId }).allowed
+    const snapshot = context ?? (await contextFor(actor));
+    const authorizedCampuses = (snapshot.actor.authorizedCampuses || []).filter(
+      (campusId: string) => evaluate(snapshot, permissionCode, { campusId }).allowed
     );
     if (!authorizedCampuses.length) fail(403, '没有执行此操作的权限');
     return { ...actor, authorizedCampuses };

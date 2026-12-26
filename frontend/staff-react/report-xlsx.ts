@@ -13,18 +13,18 @@ const escapeXml = (value: CellValue) =>
       character
   );
 
-function column(number: number) {
+export function column(number: number) {
   let result = '';
   for (let value = number; value; value = Math.floor((value - 1) / 26))
     result = String.fromCharCode(65 + ((value - 1) % 26)) + result;
   return result;
 }
 
-function cell(row: number, index: number, value: CellValue, style = 0) {
+export function cell(row: number, index: number, value: CellValue, style = 0) {
   const ref = `${column(index)}${row}`;
   if (typeof value === 'number' && Number.isFinite(value))
     return `<c r="${ref}" s="${style}"><v>${value}</v></c>`;
-  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t>${escapeXml(value)}</t></is></c>`;
+  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
 }
 
 const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

@@ -15,7 +15,7 @@ import type { Database } from '../platform/environment.ts';
 // changes presence, and its fact, audit and retry receipt commit together.
 const fingerprintSql = `SELECT json_object(
   'event',(SELECT json_group_array(json_array(id,type,policy_code,policy_version,rule_snapshot,campus_id,business_date,starts_at,ends_at,source_ref,revision)) FROM attendance_events WHERE id=?),
-  'access',(SELECT json_group_array(json_array(s.account,s.auth_version,s.status,g.campus)) FROM staff_accounts s LEFT JOIN staff_access_campuses g ON g.account=s.account WHERE s.member_id=?),
+  'access',(SELECT json_group_array(json_array(s.account,s.auth_version,g.campus)) FROM staff_accounts s LEFT JOIN staff_access_campuses g ON g.account=s.account WHERE s.member_id=?),
   'member',(SELECT json_group_array(json_array(id,name,student_id,status,revision)) FROM members WHERE id=?),
   'departments',(SELECT json_group_array(json_array(id,department_id,department_name,is_primary,effective_from,effective_to,revision)) FROM
     (SELECT mm.*,d.name AS department_name FROM member_department_memberships mm JOIN departments d ON d.id=mm.department_id

@@ -1,5 +1,8 @@
+import { readFile } from 'node:fs/promises';
+import { strFromU8, unzipSync } from 'fflate';
 import type { FieldOrder } from './support/staff.ts';
 import type { AppointmentCredential } from '../../shared/appointment-types.ts';
+import { NEU_COLLEGES } from '../../shared/neu-colleges.ts';
 import { present } from '../helpers/present.ts';
 import type { ManagedBookingDto } from '../../frontend/staff-react/management-types.ts';
 import { runWorkflow } from '../fixtures/workflow-seed.ts';
@@ -16,10 +19,150 @@ import {
 } from './support/staff.ts';
 import { chooseTime, fillDevice, goReview, submitStudent, PHOTO } from './support/student.ts';
 import { WORKFLOW_TIME } from '../fixtures/workflow-seed.ts';
-import { dateKey, weekRange, addDays } from '../../shared/time.ts';
+import { dateKey, weekRange, addDays, formatDate } from '../../shared/time.ts';
 
 const thisWeek = weekRange(dateKey(new Date(WORKFLOW_TIME))).start;
 const nextWeek = addDays(thisWeek, 7);
+
+test('archive dialogs download scoped appointment and attendance workbooks',async ({page},info)=>{
+  await loginStaff(page);
+  await onsiteOrder(page,{issue:'启动后黑屏'});
+  await publishDuty(page,{weekStart:addDays(thisWeek,-7)});
+  const records = await staffPage(page,'预约记录');
+  await records.getByRole('button',{name:'导出',exact:true}).click();
+  const dialog = page.locator('dialog.archive-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByText('预约来源',{exact:true}).click();
+  await dialog.getByRole('button',{name:'现场登记'}).click();
+  await expect(dialog.getByRole('button',{name:'现场登记'})).toHaveAttribute('aria-pressed','true');
+  async function save(kind:string){
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button',{name:'导出 Excel'})).toBeInViewport();
+    await page.screenshot({path:info.outputPath(kind+'.png'),animations:'disabled'});
+    const pending = page.waitForEvent('download');
+    await dialog.getByRole('button',{name:'导出 Excel'}).click();
+    const download=await pending;
+    await download.saveAs(info.outputPath(kind+'.xlsx'));
+    expect(download.suggestedFilename()).toMatch(/\.xlsx$/);
+    const files=unzipSync(await readFile(info.outputPath(kind+'.xlsx')));
+    const names=kind==='appointments'?['预约工单','原始登记','维修交接记录','信息修改记录']:['综合考核表','月度统计表','考勤明细表'];
+    for (const [index,name] of names.entries()) {
+      expect(strFromU8(files['xl/workbook.xml'])).toContain('name="'+name+'"');
+      const sheet=strFromU8(files['xl/worksheets/sheet'+(index+1)+'.xml']);
+      expect(sheet).toContain('<autoFilter');
+      if (!index) expect(sheet).toContain(kind==='appointments'?'启动后黑屏':'接单量');
+    }
+    await expect(dialog).toBeHidden();
+  }
+  await save('appointments');
+  const history=await dutyPage(page,'统计与历史');
+  await history.getByRole('button',{name:'考勤记录',exact:true}).click();
+  await history.getByRole('button',{name:'导出',exact:true}).click();
+  await dialog.getByText('身份',{exact:true}).click();
+  await dialog.getByRole('button',{name:'硬件部部员'}).click();
+  await save('attendance');
+});
+
+test('analysis drills into dates and attendance periods without per-person requests', async ({page},info)=>{
+  await loginStaff(page);
+  await onsiteOrder(page);
+  await publishDuty(page,{weekStart:addDays(thisWeek,-7)});
+  await publishDuty(page,{weekStart:addDays(thisWeek,-14)});
+  const queries:string[]=[];
+  page.on('request',request=>{
+    const {pathname,search}=new URL(request.url());
+    if(['/api/stats/summary','/api/attendance/matrix'].includes(pathname)) queries.push(pathname+search);
+  });
+  const stats=await staffPage(page,'统计分析');
+  const chart=stats.getByRole('region',{name:'服务趋势'});
+  await expect(chart).toContainText('现场登记 1');
+  await expect(page.locator('#toast.show')).not.toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await chart.getByRole('button',{name:/2026-10-12/}).click();
+  await expect(chart.locator('.trend-readout')).toContainText('2026-10-12');
+  expect(queries).toHaveLength(1);
+  for(const [label,start] of [['今天','2026-10-15'],['本周','2026-10-12'],['本月','2026-10-01'],['本学期','2026-09-01'],['本年度','2026-01-01']]){
+    await stats.getByRole('button',{name:label,exact:true}).click();
+    await expect(stats.locator('.stats-interval')).toContainText(start);
+    if(label==='今天') {
+      await expect(stats.locator('.demand-rows')).toContainText('现场登记');
+      await capture('day');
+    }
+  }
+  await chooseOption(page,stats.getByRole('combobox',{name:'统计范围'}),'7');
+  await expect(stats.locator('.stats-interval')).toContainText('2026-10-09');
+  await stats.getByRole('button',{name:'本周',exact:true}).click();
+  await expect(stats.locator('.stats-interval')).toContainText('2026-10-12');
+  await page.route('**/api/stats/summary?*',async route=>{
+    const daily=Object.fromEntries([12,8,9,11].map((total,index)=>[addDays('2026-10-12',index),{total,completed:[10,7,5,9][index],cancelled:index===0?2:0,expired:index===1||index===2?1:0}]));
+    await route.fulfill({json:{total:40,completed:31,cancelled:2,expired:2,partial:4,unresolved:2,repaired:24,classified:31,repairSuccessRate:77,linkedRepairs:2,received:1,repairing:3,onsite:8,first:'2026-10-12',last:'2026-10-15',daily,longWait:4,longRepair:7,demand:[12,8,9,11].map((total,index)=>({label:["周一","周二","周三","周四"][index],days:1,total,expired:[0,1,1,0][index],completed:[10,7,5,9][index],averageWait:[20,10,9,15][index],averageRepair:[48,53,60,41][index]})),averageWait:14,waitSamples:34,averageRepair:49,repairSamples:31,overnight:2,firstBacklog:{campus:'南湖',date:'2026-10-14',count:2},
+      duty:[{date:'2026-10-15',campusId:'campus-nanhu',present:6,absent:0,support:2,signed:8,upcoming:0},{date:'2026-10-14',campusId:'campus-hunnan',present:5,absent:2,support:1,signed:6,upcoming:0},{date:'2026-10-13',campusId:'campus-nanhu',present:7,absent:1,support:0,signed:7,upcoming:0}],
+      availableCampuses:['南湖','浑南'],campuses:{南湖:25,浑南:15},sites:[{label:'南湖',total:25,open:3,expired:1,completed:19,averageWait:16,averageRepair:51,success:74},{label:'浑南',total:15,open:1,expired:1,completed:12,averageWait:11,averageRepair:46,success:83}],faults:{系统:16,硬件:10,其他:5},faultResults:{系统:{partial:2,unresolved:1},硬件:{partial:2,unresolved:1}},technicians:{'20261003':{assignedToName:'周宁',studentId:'20261003',identity:{code:'member',label:'硬件部部员'},started:34,completed:31}}}});
+  },{times:1});
+  await staffPage(page,'统计分析');
+  await expect(chart).toContainText('预约高峰 · 2026-10-12');
+  await expect(stats.getByText('部分解决 2 · 未解决 1').first()).toBeVisible();
+  async function capture(name:string) {
+    const viewport=page.viewportSize();
+    if(viewport && viewport.width<700) await page.setViewportSize({...viewport,height:await page.evaluate(()=>document.documentElement.scrollHeight)});
+    await page.screenshot({path:info.outputPath(name+'.png'),animations:'disabled',fullPage:true});
+    if(viewport && viewport.width<700) await page.setViewportSize(viewport);
+  }
+  await expect(page.locator('#toast.show')).not.toBeVisible();
+  const viewport=page.viewportSize();
+  if(viewport){
+    const widths=viewport.width<700 ? [320,375,viewport.width]:[1024,viewport.width];
+    for (const width of widths){
+      await page.setViewportSize({...viewport,width});
+      const clipped=await stats.locator('.board-layout > .field-card,.board-summary,.board-kpis article,.flow-totals article,.result-composition,.board-snapshots,.board-overview,.board-site-row,.demand-rows,.board-filters,.board-ranges').evaluateAll(nodes=>nodes.filter(node=>node.scrollWidth>node.clientWidth+1).map(node=>node.className));
+      expect(clipped,'宽度 '+width).toEqual([]);
+      const attendanceRows=await stats.locator('.board-numbers dd').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().top)));
+      expect(new Set(attendanceRows).size).toBe(1);
+      if(width<700) expect(await stats.locator('.board-overview').evaluate(node=>node.clientWidth)).toBeGreaterThan(width*0.78);
+    }
+  }
+  await expect(stats.locator('.flow-plot .flow-point')).toHaveCount(4);
+  await expect(stats.locator('.result-total strong')).toHaveText('31');
+  await expect(stats.locator('.board-speed')).toContainText('超过 30 分钟 4 单');
+  await expect(stats.locator('.board-snapshot dd')).toHaveCount(18);
+  await page.screenshot({path:info.outputPath('overview.png'),animations:'disabled'});
+  await capture('trend');
+  await stats.getByRole('button',{name:'仅看缺勤'}).click();
+  await expect(stats.locator('.board-duty-list button')).toHaveCount(2);
+  const history=await dutyPage(page,'统计与历史');
+  await history.getByRole('button',{name:'考勤记录',exact:true}).click();
+  const overview=history.getByRole('region',{name:'考勤概览'});
+  await expect(overview).toContainText('1 人缺勤');
+  await chooseOption(page,history.getByRole('combobox',{name:'统计范围'}),'term');
+  await expect(overview).toContainText('1 人多次缺勤');
+  const count=queries.length;
+  const team=history.getByRole('combobox',{name:'工作身份'});
+  await chooseOption(page,team,'maintenance');
+  await expect(history.getByRole('button',{name:'查看周宁的个人考勤'})).toHaveCount(0);
+  await chooseOption(page,team,'hardware');
+  await overview.getByRole('button',{name:/多次缺勤/}).click();
+  await history.getByRole('button',{name:'查看周宁的个人考勤'}).click();
+  const months=history.locator('.analysis-months button');
+  await expect(months).toHaveCount(2);
+  expect(queries).toHaveLength(count);
+  await capture('assessment');
+  await months.filter({hasText:'2026-09'}).click();
+  const person=page.getByRole('dialog',{name:'周宁 · 个人考勤'});
+  await expect(person.getByRole('textbox',{name:'个人考勤月份'})).toHaveValue('2026-09');
+});
+
+test('dashboard opens the selected day in records and duty',async ({page})=>{
+  await loginStaff(page);
+  await onsiteOrder(page);
+  await publishDuty(page,{weekStart:thisWeek});
+  const stats=await staffPage(page,'统计分析');
+  const request=page.waitForRequest(item=>item.url().includes('/api/appointments?'));
+  await stats.getByRole('button',{name:'查看当日工单'}).click();
+  expect(new URL((await request).url()).searchParams.get('date')).toBe('2026-10-15');
+  await staffPage(page,'统计分析');
+  await stats.locator('.board-duty-list button').first().click();
+  await expect(page.getByLabel('值班日期').first()).toHaveValue(thisWeek);
+});
 
 test('attendance history connects the monthly list and the selected duty day', { tag: ['@smoke', '@mobile-smoke'] }, async ({ page }) => {
   await loginStaff(page);
@@ -92,6 +235,9 @@ test(
             await page.goto('/');
             await chooseTime(page);
             await fillDevice(page, { studentId: '20269991' });
+            const college = page.locator('select[name=college]');
+            await expect(college.locator('option')).toHaveText(['请选择学院', ...NEU_COLLEGES]);
+            await college.selectOption('教职工');
             await goReview(page);
             await submitStudent(page);
             await expect(page.locator('#success-summary')).toContainText('南湖测试维修室');
@@ -103,6 +249,7 @@ test(
           run: async () => {
             await page.locator('#view-created-appointment').click();
             await expect(page.locator('#appointment-detail')).toBeVisible();
+            await expect(page.locator('#appointment-detail')).toContainText('教职工');
             await expect(page.locator('#appointment-detail')).not.toContainText('操作历史');
           }
         }
@@ -148,7 +295,7 @@ test('working campus isolates data, survives navigation and reload, and resets b
           await expect(
             campus.getByRole('button', { name: '切换校区，当前南湖', exact: true })
           ).toBeVisible();
-          await work.getByRole('button', { name: '刷新工作台', exact: true }).click();
+          await staffPage(page, '今日工作');
           await expect(
             work.getByRole('button').filter({ hasText: present(orders['南湖']).id })
           ).toBeVisible();
@@ -192,7 +339,7 @@ test('working campus isolates data, survives navigation and reload, and resets b
               .getByRole('button', { name: '南湖', exact: true })
           ).toHaveAttribute('aria-pressed', 'true');
           await staffPage(page, '今日工作');
-          await work.getByRole('button', { name: '刷新工作台', exact: true }).click();
+          await staffPage(page, '今日工作');
           await expect(
             campus.getByRole('button', { name: '切换校区，当前浑南', exact: true })
           ).toBeVisible();
@@ -287,7 +434,7 @@ test(
             created = await (await bookingResponse).json();
             await loginStaff(page, '20261003', 'StaffTest!2026');
             await staffPage(page, '今日工作');
-            await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
+            await staffPage(page, '今日工作');
             await page.getByRole('button').filter({ hasText: created.id }).click();
             dialog = page.getByRole('dialog', { name: '维修工单' });
             for (const side of ['正面', '背面'])
@@ -305,17 +452,19 @@ test(
             await dialog.getByLabel('部分解决', { exact: true }).check();
             await dialog.getByLabel('简短处理说明').fill('系统恢复，键盘仍需更换（内部）');
             await dialog.getByRole('button', { name: '结束本次服务' }).click();
-            await expect(dialog.getByRole('button', { name: '保存结果更正' })).toBeVisible();
+            await expect(dialog.getByRole('button', { name: '更正结果' })).toBeVisible();
           }
         },
         {
           event: 'CORRECT',
 
           run: async () => {
+            await dialog.getByRole('button', { name: '更正结果' }).click();
             await dialog.getByLabel('已解决', { exact: true }).check();
             await dialog.getByLabel('简短处理说明').fill('键盘更换后通过复核（内部）');
             await dialog.getByRole('button', { name: '保存结果更正' }).click();
-            await expect(dialog.getByText('已解决 · 键盘更换后通过复核（内部）')).toBeVisible();
+            await expect(dialog.getByText('键盘更换后通过复核（内部）', { exact: true })).toBeVisible();
+            await expect(dialog.getByText('已解决', { exact: true })).toBeVisible();
           }
         },
         {
@@ -365,7 +514,7 @@ test('office reception lets hardware take over and a manager finish with the ori
           await loginStaff(page, '20261001', 'StaffTest!2026');
           await staffPage(page, '今日工作');
           created = await onsiteOrder(page, { name: '共同值班同学' });
-          await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
+          await staffPage(page, '今日工作');
           await page.getByRole('button').filter({ hasText: created.id }).click();
           dialog = page.getByRole('dialog', { name: '维修工单' });
           await expect(
@@ -407,7 +556,8 @@ test('office reception lets hardware take over and a manager finish with the ori
           await dialog.getByLabel('部分解决', { exact: true }).check();
           await dialog.getByLabel('简短处理说明').fill('系统恢复，键盘仍需更换');
           await dialog.getByRole('button', { name: '结束本次服务', exact: true }).click();
-          await expect(dialog.getByText('部分解决 · 系统恢复，键盘仍需更换')).toBeVisible();
+          await expect(dialog.getByText('系统恢复，键盘仍需更换', { exact: true })).toBeVisible();
+          await expect(dialog.getByText('部分解决', { exact: true })).toBeVisible();
           await expect(dialog.locator('.repair-summary-fields').getByText('周宁', { exact: true })).toBeVisible();
         }
       }
@@ -441,35 +591,137 @@ test('member availability produces a published shift visible after reloading', {
   await expect(personal.getByRole('article').filter({ hasText: nextWeek })).toContainText('维修');
 });
 
-test('a member invites a replacement and the recipient confirms without manager approval', async ({
-  page,
-  context
-}) => {
+test.describe('member duty exchanges', () => {
+  test.use({ workflowTime: '2026-10-13T02:00:00Z' });
+
+  test('shows both shifts, exchanges once, and removes expired controls on an open page', { tag: ['@smoke', '@mobile-smoke'] }, async ({ page: manager, browser, workflowTime }, info) => {
+    const dutyDate = dateKey(new Date(workflowTime));
+    const targetDate = addDays(dutyDate, 1);
+    const otherDutyDate = addDays(dutyDate, 2);
+    await loginStaff(manager);
+    await publishDuty(manager, {
+      weekStart: thisWeek, businessDate: dutyDate,
+      additionalShifts: [
+        { memberId: 'member-20261002', businessDate: targetDate },
+        { memberId: 'member-20261003', businessDate: otherDutyDate }
+      ]
+    });
+    const options = {
+      ...info.project.use,
+      baseURL: new URL(manager.url()).origin
+    };
+    const workerContext = await browser.newContext(options);
+    const recipientContext = await browser.newContext(options);
+    try {
+      await workerContext.clock.install({ time: new Date(workflowTime) });
+      await recipientContext.clock.install({ time: new Date(workflowTime) });
+      const page = await workerContext.newPage();
+      await loginStaff(page, '20261003');
+      const personal = await dutyPage(page, '我的值班');
+      const shifts = personal.getByRole('region', { name: '我的本周班次', exact: true });
+      const otherShift = shifts.getByRole('article').filter({ hasText: otherDutyDate });
+      const recipientPage = await recipientContext.newPage();
+      const send = async (originalDate: string, newDate: string) => {
+        const shift = shifts.getByRole('article').filter({ hasText: originalDate });
+        await shift.getByRole('button', { name: '申请调班', exact: true }).click();
+        await expect(otherShift.getByRole('combobox', { name: '调班对象' })).toHaveCount(0);
+        await shift.getByRole('combobox', { name: '调班对象', exact: true }).click();
+        const exchanges = page.getByRole('group', { name: '调换', exact: true });
+        await expect(page.getByRole('group', { name: '顶岗', exact: true }).getByRole('option').first()).toBeVisible();
+        await exchanges.getByRole('option', { name: new RegExp(`陈宇.*${formatDate(newDate)}.*维修.*19:00`) }).click();
+        await expect(shift.locator('form dl > div').nth(0)).toContainText(`原班次${formatDate(originalDate)}`);
+        await expect(shift.locator('form dl > div').nth(1)).toContainText(`调换后${formatDate(newDate)}`);
+        await shift.getByRole('button', { name: '发送邀请', exact: true }).click();
+        await expect(personal.getByText('待对方确认', { exact: true })).toBeVisible();
+        await expect(shift.getByRole('status')).toHaveText('已有调班请求待确认');
+        await expect(shift.getByRole('button', { name: '申请调班', exact: true })).toHaveCount(0);
+      };
+      await send(dutyDate, targetDate);
+      const sent = personal.getByRole('article').filter({ hasText: '待对方确认' });
+      const footer = present(await sent.locator('footer').boundingBox());
+      const withdraw = present(await sent.getByRole('button', { name: '撤回请求' }).boundingBox());
+      expect(Math.abs(footer.x + footer.width - withdraw.x - withdraw.width)).toBeLessThan(2);
+      expect(withdraw.height).toBeGreaterThanOrEqual(44);
+      await loginStaff(recipientPage, '20261002');
+      const initialWorkbench = await staffPage(recipientPage, '今日工作');
+      const requestsTodo = initialWorkbench.getByRole('region', { name: '待查看的调班请求' });
+      await expect(requestsTodo).toContainText('一份值班调换请求待查看');
+      await requestsTodo.getByRole('button', { name: '查看', exact: true }).click();
+      const recipient = recipientPage.getByRole('region', { name: '调班请求', exact: true });
+      await expect(recipient.getByRole('heading', { name: '调班请求' })).toBeFocused();
+      const received = recipient.getByRole('article').filter({ hasText: '待你确认' });
+      const recipientShifts = recipientPage.getByRole('region', { name: '我的本周班次', exact: true });
+      await expect(recipientShifts.getByRole('status')).toHaveText('请先处理收到的调班请求');
+      await expect(recipientShifts.getByRole('button', { name: '申请调班', exact: true })).toHaveCount(0);
+      await expect(received.locator('dl > div').nth(0)).toContainText(`原班次${formatDate(targetDate)}`);
+      await expect(received.locator('dl > div').nth(1)).toContainText(`调换后${formatDate(dutyDate)}`);
+      await expect(received).toContainText(`${formatDate(dutyDate)} 18:30 前确认`);
+      await received.getByRole('button', { name: '同意', exact: true }).click();
+      await expect(recipient.getByText('已调换', { exact: true })).toBeVisible();
+      await expect(recipientShifts.getByRole('article').filter({ hasText: dutyDate }).getByRole('button', { name: '申请调班' })).toBeVisible();
+      await staffPage(page, /^(我的)?值班$/);
+      await expect(shifts.getByRole('article').filter({ hasText: dutyDate })).toHaveCount(0);
+      await expect(otherShift.getByRole('button', { name: '申请调班' })).toBeEnabled();
+      await send(targetDate, dutyDate);
+      await staffPage(recipientPage, /^(我的)?值班$/);
+      await expect(received.getByRole('button', { name: '同意', exact: true })).toBeVisible();
+      const workbenchPage = await recipientContext.newPage();
+      const recipientToken = await recipientPage.evaluate(() => sessionStorage.getItem('pioneerToken'));
+      await workbenchPage.addInitScript((token) => sessionStorage.setItem('pioneerToken', token), present(recipientToken));
+      await workbenchPage.goto('/staff/');
+      const workbench = await staffPage(workbenchPage, '今日工作');
+      const pending = workbench.getByRole('region', { name: '待查看的调班请求' });
+      await expect(pending).toBeVisible();
+      const cutoff = new Date(`${dutyDate}T18:30:00+08:00`);
+      await recipientContext.clock.fastForward(cutoff.getTime() - (await recipientPage.evaluate(() => Date.now())) + 1000);
+      await expect(recipient.getByText('已过调换期限', { exact: true })).toBeVisible();
+      await expect(recipient.getByRole('button', { name: '同意', exact: true })).toHaveCount(0);
+      await expect(pending).toHaveCount(0);
+    } finally {
+      await workerContext.close();
+      await recipientContext.close();
+    }
+  });
+});
+
+test('a member can invite someone without a shift to take over', { tag: ['@smoke', '@mobile-smoke'] }, async ({ page, context }) => {
   await loginStaff(page);
-  await publishDuty(page, { weekStart: nextWeek });
+  const dutyDate = dateKey(new Date(WORKFLOW_TIME));
+  await publishDuty(page, { weekStart: thisWeek, businessDate: dutyDate });
   const worker = await context.newPage();
   await loginStaff(worker, '20261003');
   const personal = await dutyPage(worker, '我的值班');
-  await personal.getByRole('textbox', { name: '所在周', exact: true }).fill(nextWeek);
-  const shift = personal.getByRole('article').filter({ hasText: nextWeek });
-  await expect(personal.getByRole('button', { name: /请假/ })).toHaveCount(0);
-  await shift.getByRole('button', { name: '邀请接替', exact: true }).click();
-  await chooseOption(
-    worker,
-    personal.getByRole('combobox', { name: '接替成员', exact: true }),
-    'member-root001'
-  );
-  await shift.getByRole('button', { name: '发送接替邀请', exact: true }).click();
-  await expect(personal.getByText('待对方确认', { exact: false })).toBeVisible();
-  const recipient = await dutyPage(page, '我的值班');
-  await recipient.getByRole('textbox', { name: '所在周', exact: true }).fill(nextWeek);
-  await recipient.getByRole('button', { name: '确认接替', exact: true }).click();
-  await expect(
-    recipient
-      .getByRole('article')
-      .filter({ hasText: nextWeek })
-      .filter({ hasText: '周宁 → 预览负责人' })
-  ).toContainText('已接替');
+  const shift = personal.getByRole('article').filter({ hasText: dutyDate });
+  await expect(shift.getByRole('button')).toHaveCount(1);
+  await shift.getByRole('button', { name: '申请调班', exact: true }).click();
+  const picker = shift.getByRole('combobox', { name: '调班对象', exact: true });
+  await picker.click();
+  const candidates = worker.getByRole('group', { name: '顶岗', exact: true });
+  await expect(candidates.getByRole('option', { name: /预览负责人/ })).toHaveCount(0);
+  await candidates.getByRole('option', { name: /陈宇/ }).click();
+  await shift.getByRole('button', { name: '发送邀请', exact: true }).click();
+  await expect(personal.getByText('邀请已发出', { exact: true })).toBeVisible();
+  await expect(shift.getByRole('status')).toHaveText('已有调班请求待确认');
+  const receiver = await context.newPage();
+  await loginStaff(receiver, '20261002');
+  const recipient = await dutyPage(receiver, '我的值班');
+  const received = recipient.getByRole('article').filter({ hasText: '顶岗 · 来自 周宁' });
+  await received.getByRole('button', { name: '同意', exact: true }).click();
+  await expect(received.getByText('已顶岗', { exact: true })).toBeVisible();
+  const planner = await dutyPage(page, '安排下周');
+  await planner.getByRole('textbox', { name: '所在周', exact: true }).fill(thisWeek);
+  const changed = planner.locator('.duty-assignee').filter({ hasText: '自行接替' });
+  await changed.getByRole('button', { name: '陈宇', exact: true }).click();
+  const details = page.getByRole('dialog', { name: '陈宇', exact: true });
+  await expect(details).toContainText('由周宁改为陈宇');
+  await details.getByRole('button', { name: '恢复原值班人到草稿' }).click();
+  await expect(planner.getByText('未发布草稿', { exact: true })).toBeVisible();
+  await planner.getByRole('button', { name: '发布班表', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '发布前确认' })).toContainText('发布后将覆盖以下成员自行确认的安排');
+  await page.getByRole('button', { name: '确认发布', exact: true }).click();
+  await expect(planner.getByText('班表已发布', { exact: true })).toBeVisible();
+  await expect(changed).toHaveCount(0);
+  await expect(planner.locator('.duty-assignee').getByRole('button', { name: '周宁', exact: true })).toBeVisible();
 });
 
 test('daytime supplementation explains its default time without changing attendance', async ({
@@ -556,7 +808,7 @@ test('temporary attendance uses the selected historical date and campus without 
     .click();
   const day = addDays(thisWeek, -5);
   await daily.getByLabel('值班日期').fill(day);
-  await daily.getByRole('button', { name: '刷新值班', exact: true }).click();
+  await staffPage(page, /^(我的)?值班$/);
   await daily.getByRole('button', { name: '补录其他人员', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '补记漏签', exact: true });
   await expect(dialog).toContainText(`${day} · 浑南`);

@@ -614,8 +614,7 @@
   color: #b45309;
   border-color: #f6c66d;
 }
-.request-row,
-.review-row {
+.request-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -623,15 +622,13 @@
   padding: 14px 0;
   border-bottom: 1px solid #e6edf3;
 }
-.request-row > div,
-.review-row > div:first-child {
+.request-row > div {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
 }
-.request-row span:not(.status-pill),
-.review-row span {
+.request-row span:not(.status-pill) {
   color: #52677d;
   font-size: 13px;
   overflow: hidden;
@@ -702,8 +699,7 @@
     flex-direction: column;
     gap: 4px;
   }
-  .request-row,
-  .review-row {
+  .request-row {
     align-items: flex-start;
     flex-wrap: wrap;
   }

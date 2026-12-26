@@ -1,4 +1,5 @@
 import { recentlyActive } from '../../../shared/telemetry-client.ts';
+import { hasOpenDialog } from '../../PullRefresh';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -73,13 +74,26 @@ export function useFieldWorkspace({
     }
   });
   const data = result.data?.campusId === campus ? result.data : null;
-  const refresh = () =>
-    Promise.all(
+  async function refresh() {
+    if (scene === 'today' && result.isSuccess) {
+      const age = Math.max(0, Date.now() - result.dataUpdatedAt);
+      if (age < 500) {
+        await new Promise((resolve) => setTimeout(resolve, 500 - age));
+        if (hasOpenDialog() || document.hidden) throw new DOMException('已取消更新', 'AbortError');
+      }
+    }
+    return Promise.all(
       (scene === 'mine'
         ? [resource, '/api/me/profile', '/api/me/volunteer-summary', '/api/me/roster']
         : [resource, '/api/attendance/staffing']
-      ).map((path) => client.invalidateQueries({ queryKey: [path] }, { throwOnError: true }))
+      ).map((path) =>
+        client.refetchQueries(
+          { queryKey: scene === 'today' ? [path, { campusId: campus }] : [path], type: 'active' },
+          { throwOnError: true, cancelRefetch: false }
+        )
+      )
     );
+  }
   function setCampus(value: string) {
     if (busy || !initial.campuses.some((item) => item.id === value)) return;
     if (scene === 'today') writeFieldCampus(sessionKey, value);

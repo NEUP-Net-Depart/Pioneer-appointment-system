@@ -1,0 +1,46 @@
+.field-app button.update-time,
+.user-mode button.update-time {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: #626973;
+  line-height: 1.4;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.update-time:disabled {
+  cursor: default;
+}
+.update-time[aria-busy='true'] {
+  cursor: progress;
+}
+.field-app button.update-time:enabled:is(:hover, :focus-visible),
+.user-mode button.update-time:enabled:is(:hover, :focus-visible) {
+  color: #17191c;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.update-time svg {
+  margin-inline-end: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .update-time[aria-busy='true'] svg {
+    animation: update-rotation 1s linear infinite;
+  }
+}
+@keyframes update-rotation {
+  to {
+    transform: rotate(360deg);
+  }
+}

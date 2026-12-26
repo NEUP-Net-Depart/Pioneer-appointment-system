@@ -17,7 +17,7 @@ import { failureFrom } from '../../shared/api-types.ts';
 import type { CampusDutyProps } from './management-types.ts';
 import { WeekPicker } from './WeekPicker.tsx';
 import { HelpHint } from './HelpHint';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { Select } from './SelectionControls.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Settings, X } from 'lucide-react';
@@ -25,14 +25,17 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { ActivityContext, Modal } from './field/ui';
 import { request } from './request.ts';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
-import { addDays, dutyWeekKey } from '../../shared/time.ts';
+import { addDays, dutyWeekKey, formatInstant, validDate } from '../../shared/time.ts';
+import { useWorkspacePeriod } from './workspace-session';
 import { activeMemberships, membershipLabel } from '../../shared/staff-organization.ts';
 import {
   dutyChanges,
   dutyDraftShift,
   dutyPlacementIssue,
-  dutyTargetKey,
-  mergeDutyDraft
+  dutyRestorePlan,
+  mergeDutyDraft,
+  retainPublishedShifts,
+  updateDutyExclusions
 } from './duty-draft.ts';
 import {
   DUTY_START,
@@ -47,6 +50,8 @@ import {
   availableForDuty,
   dutyCandidateTypes,
   dutyPlanningReview,
+  dutySelfChange,
+  dutyWeekLoads,
   manualDutyPriority
 } from '../../shared/duty.ts';
 
@@ -64,8 +69,7 @@ const unassignedLabel: Partial<Record<string, string>> = {
   paused: '空闲日停服'
 };
 const unassignedOrder = ['not_scheduled', 'missing_availability', 'other_campus', 'paused'];
-const shiftSource = (row: DutyShift) =>
-  row.source ? { auto: '自动', manual: '手动' }[row.source] : '原排班';
+const changeLabels = { cover: '自行接替', exchange: '自行调换' };
 const editableRows = (
   data: CampusRosterDto | null | undefined,
   rows = data?.rosters.flatMap((row) => row.assignments) || []
@@ -81,7 +85,11 @@ export function DutyPlanner({
   const active = useContext(ActivityContext),
     lock = useRef(false),
     saveId = useRef(crypto.randomUUID());
-  const [week, setWeek] = useState(() => addDays(dutyWeekKey(), 7)),
+  const [week, setWeek] = useWorkspacePeriod(
+      'planWeek',
+      addDays(dutyWeekKey(), 7),
+      (value) => validDate(value) && dutyWeekKey(value) === value
+    ),
     [draft, setDraft] = useState<DutyShift[]>([]),
     [draftSource, setDraftSource] = useState<CampusRosterDto | null | undefined>(null),
     [dirty, setDirty] = useState(false),
@@ -113,6 +121,17 @@ export function DutyPlanner({
   const failure = error || result.error?.message;
   const visibleDraft = data ? draft : [];
   const published = editableRows(data);
+  const selfChanges = data?.selfChanges ?? [];
+  const shiftSource = (row: DutyShift) => {
+    const entry = dutySelfChange(row, selfChanges);
+    if (entry) return changeLabels[entry.kind];
+    return row.source ? { auto: '自动', manual: '手动' }[row.source] : '原排班';
+  };
+  const replacedChanges = published.filter(
+    (row) =>
+      dutySelfChange(row, selfChanges) &&
+      !draft.some((item) => item.id === row.id && dutySelfChange(item, selfChanges))
+  );
   const pausedRows =
     data?.rosters.flatMap((row) =>
       row.assignments.filter((item) => data.paused.includes(item.businessDate))
@@ -139,7 +158,8 @@ export function DutyPlanner({
     if (!data || dirty) return;
     setDraft(editableRows(data));
   }, [data, dirty]);
-  function change(items: DutyShift[], exclusions = excluded) {
+  function change(next: DutyShift[], exclusions = excluded) {
+    const items = retainPublishedShifts(published, next);
     const changed = dutyChanges(draft, items);
     if (changed.added || changed.moved || changed.removed || excluded !== exclusions) {
       setUndo({ rows: draft, excluded, week, campusId });
@@ -195,6 +215,7 @@ export function DutyPlanner({
           weekStart: week,
           campusId,
           sourceVersion: data.sourceVersion,
+          replacedAssignmentIds: replacedChanges.map((item) => item.id),
           requestId: saveId.current,
           rosters: data.rosters.map((row) => ({
             dutyType: row.dutyType,
@@ -216,6 +237,7 @@ export function DutyPlanner({
             '/api/field/home',
             '/api/field/board',
             '/api/attendance/volunteer-report',
+            '/api/stats/summary',
             '/api/attendance/matrix'
           ].includes(String(query.queryKey[0]))
       };
@@ -233,7 +255,7 @@ export function DutyPlanner({
     dirty: dirty || busy,
     active,
     busy,
-    save: canPublish ? save : undefined,
+    save: canPublish && !replacedChanges.length ? save : undefined,
     saveLabel: '发布并继续',
     leaveMessage: '请先在排班页处理草稿，或丢弃调整后继续。',
     discard: resetDraft
@@ -247,10 +269,12 @@ export function DutyPlanner({
       const fresh = latest.data;
       const latestRows = editableRows(fresh);
       if (dirty && !discard) {
+        const invalidateSuggestions = fresh?.sourceVersion !== data?.sourceVersion;
         const merged = mergeDutyDraft(
           editableRows(fresh, published),
           editableRows(fresh, draft),
-          latestRows
+          latestRows,
+          invalidateSuggestions
         );
         const remainingExclusions = excluded.filter(
           (row) => !fresh?.paused.includes(row.businessDate)
@@ -269,7 +293,13 @@ export function DutyPlanner({
               merged.conflicts.length
           )
         );
-        setNotice(merged.conflicts.length ? '班表已更新，请确认冲突' : '已载入最新班表');
+        setNotice(
+          merged.conflicts.length
+            ? '班表已更新，请确认冲突'
+            : invalidateSuggestions && draft.some((item) => item.suggested)
+              ? '班表已更新，请重新生成补排建议'
+              : '已载入最新班表'
+        );
       } else {
         resetDraft();
         setDraft(latestRows);
@@ -313,23 +343,24 @@ export function DutyPlanner({
           ...conflict.local.map(({ suggested, ...row }) => row)
         ]
       : draft;
-    setDraft(rows);
+    const exclusions = useLocal
+      ? updateDutyExclusions(excluded, conflict.remote, conflict.local)
+      : excluded.filter((item) => item.memberId !== conflict.memberId);
+    setExcluded(exclusions);
+    setDraft(retainPublishedShifts(published, rows));
     setMergeConflicts(remaining);
     setUndo(null);
     saveId.current = crypto.randomUUID();
     const delta = dutyChanges(published, rows);
     setDirty(
-      Boolean(delta.added || delta.moved || delta.removed || excluded.length || remaining.length)
+      Boolean(delta.added || delta.moved || delta.removed || exclusions.length || remaining.length)
     );
     setNotice(remaining.length ? '请确认剩余冲突' : '冲突已处理');
   }
   function remove(row: DutyShift) {
     change(
       draft.filter((item) => item.id !== row.id),
-      [
-        ...excluded.filter((item) => dutyTargetKey(item) !== dutyTargetKey(row)),
-        { memberId: row.memberId, businessDate: row.businessDate, dutyType: row.dutyType }
-      ]
+      updateDutyExclusions(excluded, [row], [])
     );
     setNotice(`已移除${peopleById.get(row.memberId)?.name || row.memberName || '人员'}`);
   }
@@ -349,23 +380,18 @@ export function DutyPlanner({
       return;
     const people = [peopleById.get(from.memberId), swap && peopleById.get(swap.memberId)];
     if (!people[0] || (swap && (!people[1] || swap.memberId === from.memberId))) return;
-    const remaining = draft.filter((row) => row.id !== from.id && row.id !== swap?.id);
     const moved = [dutyDraftShift(people[0], target)];
     if (swap && people[1]) moved.push(dutyDraftShift(people[1], from));
+    const original = [from, ...(swap ? [swap] : [])];
+    replaceShifts(original, moved, swap ? '班次已互换' : '班次已移动');
+  }
+  function replaceShifts(original: DutyShift[], moved: DutyShift[], message: string) {
+    const remaining = draft.filter((row) => !original.some((item) => item.id === row.id));
     const rows = [...remaining, ...moved];
     if (moved.some((row) => placementIssue(row, rows))) return;
-    const original = [from, ...(swap ? [swap] : [])];
-    const replaced = new Map(excluded.map((row) => [dutyTargetKey(row), row]));
-    for (const { memberId, businessDate, dutyType } of original)
-      replaced.set(dutyTargetKey({ memberId, businessDate, dutyType }), {
-        memberId,
-        businessDate,
-        dutyType
-      });
-    for (const row of moved) replaced.delete(dutyTargetKey(row));
-    change(rows, [...replaced.values()]);
+    change(rows, updateDutyExclusions(excluded, original, moved));
     setInspected(null);
-    setNotice(swap ? '班次已互换' : '班次已移动');
+    setNotice(message);
   }
   function toggle(person: DutyPlannerPersonDto) {
     if (!picker) return;
@@ -377,11 +403,7 @@ export function DutyPlanner({
     );
     if (found) return remove(found);
     const row = dutyDraftShift(person, { businessDate: picker.day, dutyType: picker.type });
-    if (!placementIssue(row))
-      change(
-        [...draft, row],
-        excluded.filter((item) => dutyTargetKey(item) !== dutyTargetKey(row))
-      );
+    if (!placementIssue(row)) change([...draft, row], updateDutyExclusions(excluded, [], [row]));
   }
   const dates = [
     ...new Set([
@@ -416,14 +438,15 @@ export function DutyPlanner({
   };
   const availabilityLabel = (row: DutyShift) =>
     dutyAvailabilityLabel(peopleById.get(row.memberId), row, campusId, week);
-  const activeRowsFor = (memberId: string) => draft.filter((row) => row.memberId === memberId);
+  const loads = dutyWeekLoads(draft, selfChanges);
   const repeatRepair = (row: DutyShift, person?: DutyPlannerPersonDto) =>
     person &&
     serviceDates.some((day) => dutyCandidateTypes(person.memberships, day).includes('repair')) &&
-    activeRowsFor(row.memberId).length > 1;
+    (loads.get(row.memberId) ?? 0) > 1;
   const rowFlags = (row: DutyShift) => {
     const person = peopleById.get(row.memberId);
     const issue = placementIssue(row);
+    if (dutySelfChange(row, selfChanges)) return issue ? [issue] : [];
     const availability = availabilityLabel(row);
     return [
       issue,
@@ -534,6 +557,9 @@ export function DutyPlanner({
           )
       : [];
   const inspectedRow = draft.find((row) => row.id === inspected?.id);
+  const inspectedChange = inspectedRow && dutySelfChange(inspectedRow, selfChanges);
+  const restoration =
+    inspectedChange && dutyRestorePlan(inspectedChange, selfChanges, draft, placementIssue);
   const inspectedPerson = inspected && peopleById.get(inspected.memberId);
   const shiftTargets = serviceDates.flatMap((businessDate) =>
     DUTY_TYPES.map((dutyType) => ({ businessDate, dutyType }))
@@ -663,13 +689,25 @@ export function DutyPlanner({
             下周
           </button>
         )}
-        <RefreshButton
-          data-track="staff.dutyplanner.refreshbutton.13"
-          key={`${campusId}:${week}`}
-          label="读取最新班表"
-          disabled={busy || mergeConflicts.length > 0}
-          onRefresh={() => reload()}
-        />
+        {!dirty && !failure && (
+          <RefreshTarget
+            updatedAt={result.dataUpdatedAt}
+            data-track="staff.dutyplanner.refreshbutton.13"
+            key={`${campusId}:${week}`}
+            disabled={busy || mergeConflicts.length > 0}
+            onRefresh={() => reload()}
+          />
+        )}
+        {dirty && !failure && (
+          <button
+            type="button"
+            data-track="staff.dutyplanner.refreshbutton.13"
+            disabled={busy || mergeConflicts.length > 0}
+            onClick={() => void reload().catch(() => {})}
+          >
+            合并最新班表
+          </button>
+        )}
       </div>
       {failure && (
         <p role="alert" className="react-error">
@@ -699,7 +737,7 @@ export function DutyPlanner({
         onSubmit={(event) => {
           event.preventDefault();
           if (!canPublish) return;
-          if (reviewCount) setReviewOpen('publish');
+          if (reviewCount || replacedChanges.length) setReviewOpen('publish');
           else void save(event).catch(() => {});
         }}
       >
@@ -710,6 +748,7 @@ export function DutyPlanner({
                 安排一周值班
                 <HelpHint data-track="staff.dutyplanner.helphint.14" label="班表生成规则">
                   优先补齐办公值班。每人每周最多一班，硬件部员每周一天。维修人数最多相差两人，尽量避开空闲冲突。
+                  互换时名额随成员调换，接替时保留原成员名额。补排不会给已接班的成员再加班。
                 </HelpHint>
               </h2>
               {data && (
@@ -1065,7 +1104,17 @@ export function DutyPlanner({
                 {error}
               </p>
             )}
-            {reviewCount === 0 && <p>暂无异常</p>}
+            {replacedChanges.length > 0 && (
+              <div>
+                <h3>发布后将覆盖以下成员自行确认的安排</h3>
+                {replacedChanges.map((row) => (
+                  <p key={row.id}>
+                    {shiftName(row)} · {row.memberName} · {shiftSource(row)}
+                  </p>
+                ))}
+              </div>
+            )}
+            {reviewCount === 0 && !replacedChanges.length && <p>暂无异常</p>}
             {renderShiftReview(shiftReviews[0])}
             {review.gaps.length > 0 && (
               <div>
@@ -1334,6 +1383,43 @@ export function DutyPlanner({
                   .join(' · ')}
               </span>
             </div>
+          )}
+          {inspectedChange && restoration && (
+            <section className="duty-self-change">
+              <strong>双方于{formatInstant(inspectedChange.decidedAt)}确认</strong>
+              {restoration.affected.map(({ current, name }) => (
+                <div key={current.id}>
+                  {weekdayName(current.businessDate)}
+                  {dutyTypeLabels[current.dutyType]}由{name}改为
+                  {peopleById.get(current.memberId)?.name || current.memberName}
+                </div>
+              ))}
+              <p>补排时计入{inspectedChange.planningName}的每周名额，保留现状无需操作。</p>
+              {selfChanges.some(
+                (item) => item.coverId === inspectedChange.coverId && item.hasPriorChanges
+              ) && <p>班次有过多次变更。恢复只回到上次变更前，发布后按手动排班计算。</p>}
+              {restoration.issue ? (
+                <p>无法直接恢复：{restoration.issue}</p>
+              ) : (
+                <button
+                  type="button"
+                  data-track="staff.dutyplanner.restore-change"
+                  disabled={busy || !!mergeConflicts.length}
+                  onClick={() => {
+                    const originals = restoration.affected.map(({ current }) => current);
+                    replaceShifts(
+                      originals,
+                      restoration.affected.map((person) => dutyDraftShift(person, person.current)),
+                      '已恢复到草稿，发布后生效'
+                    );
+                  }}
+                >
+                  {inspectedChange.kind === 'exchange'
+                    ? '恢复双方原班次到草稿'
+                    : '恢复原值班人到草稿'}
+                </button>
+              )}
+            </section>
           )}
           {inspectedPerson && (
             <div className="duty-person-days">

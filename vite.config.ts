@@ -21,7 +21,7 @@ function studentStyles(): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler(html, context) {
-        return context.path === '/index.html'
+        return ['/index.html', '/404.html'].includes(context.path)
           ? html.replace('/user/student.css', '/' + fileName)
           : html;
       }
@@ -81,7 +81,11 @@ export default defineConfig({
     minify: 'esbuild',
     sourcemap: true,
     rolldownOptions: {
-      input: { student: path('./frontend/index.html'), staff: path('./frontend/staff/index.html') },
+      input: {
+        student: path('./frontend/index.html'),
+        staff: path('./frontend/staff/index.html'),
+        notFound: path('./frontend/404.html')
+      },
       external: [/^\/vendor\//]
     }
   }

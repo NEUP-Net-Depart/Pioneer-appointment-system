@@ -47,7 +47,7 @@ test('ministers manage every department in their campus; directors and president
   }
   for(const permission of ['roles.manage','settings.manage'])assert.ok(!ctx.permissions[permission]);
   const office=await staff.memberDetail(head,'member-20261004');
-  await staff.updateMember(head,'member-20261004',{revision:office.member.revision,name:'办公室成员新姓名'});
+  await staff.updateMember(head,'member-20261004',{revision:office.member.revision,name:'办公室成员新姓名',college:'理学院'});
   await assert.rejects(staff.memberDetail(head,'member-20261006'),{status:403});
   const other=await staff.memberDetail(director,'member-20261006');
   await staff.updateMember(director,'member-20261006',{revision:other.member.revision,college:'软件学院'});

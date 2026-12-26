@@ -48,7 +48,6 @@ export interface BookingFields {
   name: string;
   studentId: string;
   college: string;
-  collegeOther: string;
   email: string;
   contactType?: string;
   qqAccount: string;

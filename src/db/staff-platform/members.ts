@@ -46,11 +46,10 @@ interface MemberFilters {
 }
 interface MemberListRow extends MemberRow {
   account: string | null;
-  account_status: string | null;
+  activation_status: string | null;
   role: StaffAccountDto['role'] | null;
   auth_version: number | null;
   primary_department: string | null;
-  access_campuses: string | null;
 }
 
 import { parseJson, SCHEMA_VERSION } from '../../platform/contracts.ts';
@@ -175,18 +174,14 @@ export function membersDomain({
 
   async function authorizationContext(
     user: Pick<StaffAccountDto, 'account'> & Partial<Pick<StaffAccountDto, 'name'>>,
-    businessDate = dateKey()
+    businessDate = dateKey(),
+    known?: { account: MemberAccountRow; member: MemberRow; memberships: Membership[]; on: string }
   ) {
-    const account = await accountRow(user.account);
+    const account = known?.account ?? (await accountRow(user.account));
     const memberId = account?.mapped_member_id || null;
     const authorizationDate = dateKey();
-    const result = await db.batch([
-      db.prepare(`SELECT ${memberColumns} FROM members m WHERE m.id=?`).bind(memberId),
-      db
-        .prepare(
-          `SELECT mdm.*,d.name AS department_name,d.code AS department_code,d.kind AS organization_kind,d.enabled AS department_enabled FROM member_department_memberships mdm JOIN departments d ON d.id=mdm.department_id WHERE mdm.member_id=? AND mdm.effective_from<=? AND (mdm.effective_to IS NULL OR ?<mdm.effective_to) ORDER BY mdm.is_primary DESC,mdm.effective_from`
-        )
-        .bind(memberId, authorizationDate, authorizationDate),
+    const knownMemberships = known?.on === authorizationDate ? known.memberships : undefined;
+    const [grantResult, dutyResult, ...identityResults] = await db.batch([
       db
         .prepare(
           `SELECT rg.*,mr.scope_bindings,mr.effective_from,mr.effective_to,'explicit' AS source,r.code AS role_code FROM member_roles mr JOIN roles r ON r.id=mr.role_id AND r.enabled=1 JOIN role_grants rg ON rg.role_id=r.id WHERE mr.member_id=? AND mr.effective_from<=? AND (mr.effective_to IS NULL OR ?<mr.effective_to) ORDER BY rg.permission_code`
@@ -196,11 +191,24 @@ export function membersDomain({
         .prepare(
           `SELECT da.*,(SELECT paused FROM service_day_overrides s WHERE s.business_date=da.business_date AND s.campus_id=da.campus_id) AS service_paused,c.name AS campus_name FROM duty_assignments da JOIN campuses c ON c.id=da.campus_id WHERE da.active=1 AND da.member_id=? AND da.business_date=? ORDER BY da.start_at`
         )
-        .bind(memberId, businessDate)
+        .bind(memberId, businessDate),
+      ...(!known
+        ? [db.prepare(`SELECT ${memberColumns} FROM members m WHERE m.id=?`).bind(memberId)]
+        : []),
+      ...(!knownMemberships
+        ? [
+            db
+              .prepare(
+                `SELECT mdm.*,d.name AS department_name,d.code AS department_code,d.kind AS organization_kind,d.enabled AS department_enabled FROM member_department_memberships mdm JOIN departments d ON d.id=mdm.department_id WHERE mdm.member_id=? AND mdm.effective_from<=? AND (mdm.effective_to IS NULL OR ?<mdm.effective_to) ORDER BY mdm.is_primary DESC,mdm.effective_from`
+              )
+              .bind(memberId, authorizationDate, authorizationDate)
+          ]
+        : [])
     ]);
-    const member = (rows(result[0]) as MemberRow[])[0] || null;
-    const membershipItems = (rows(result[1]) as MembershipRow[]).map(membership);
-    const grantItems = (rows(result[2]) as EffectiveGrantRow[]).map((row) => ({
+    const member = known?.member ?? (rows(identityResults[0]) as MemberRow[])[0] ?? null;
+    const membershipItems =
+      knownMemberships ?? (rows(identityResults.at(-1)) as MembershipRow[]).map(membership);
+    const grantItems = (rows(grantResult) as EffectiveGrantRow[]).map((row) => ({
       id: row.id,
       roleId: row.role_id,
       roleCode: row.role_code,
@@ -211,14 +219,15 @@ export function membersDomain({
       source: row.source,
       binding: { effectiveFrom: row.effective_from, effectiveTo: row.effective_to }
     }));
-    const duties = (rows(result[3]) as DutyAssignmentRow[]).map(assignment);
+    const duties = (rows(dutyResult) as DutyAssignmentRow[]).map(assignment);
     const authVersion = account?.auth_version ?? 0;
     return {
       actor: {
         memberId,
         account: user.account,
         name: member?.name || user.name,
-        status: account?.status || ('disabled' as const),
+        status:
+          account && member?.status === 'active' ? ('enabled' as const) : ('disabled' as const),
         memberStatus: member?.status || ('inactive' as const),
         role: account?.role,
         homeCampus: account?.home_campus,
@@ -253,8 +262,25 @@ export function membersDomain({
       args.push(q, q, q, q, filters.businessDate || dateKey(), filters.businessDate || dateKey());
     }
     if (filters.status) {
-      conditions.push('m.status=?');
-      args.push(filters.status);
+      if (filters.status === 'pending' || filters.status === 'awaiting') {
+        conditions.push(
+          `m.status='active' AND sa.account IS NULL AND invitation.status='open' AND ${filters.status === 'awaiting' ? 'NOT ' : ''}EXISTS(SELECT 1 FROM activation_requests r WHERE r.student_id=invitation.student_id AND r.status='pending')`
+        );
+      } else if (filters.status === 'suspended' || filters.status === 'disabled') {
+        conditions.push("m.status='inactive'");
+      } else if (filters.status === 'enabled') {
+        conditions.push("m.status='active' AND sa.account IS NOT NULL");
+      } else if (filters.status === 'revoked' || filters.status === 'unset') {
+        conditions.push(
+          "m.status='active' AND sa.account IS NULL AND " +
+            (filters.status === 'revoked'
+              ? "invitation.status='revoked'"
+              : "(invitation.status IS NULL OR invitation.status='activated')")
+        );
+      } else {
+        conditions.push('m.status=?');
+        args.push(filters.status);
+      }
     }
     if (filters.homeCampusId) {
       conditions.push('m.home_campus_id=?');
@@ -265,20 +291,30 @@ export function membersDomain({
       args.push(...filters.homeCampusIds);
     }
     if (filters.after) {
-      conditions.push('(m.name>? OR (m.name=? AND m.id>?))');
-      args.push(filters.after.name, filters.after.name, filters.after.memberId);
+      conditions.push('(m.name,m.id)>(?,?)');
+      args.push(filters.after.name, filters.after.memberId);
     }
-    const query = `SELECT ${memberColumns},sa.account,sa.status AS account_status,sa.role,sa.auth_version,
-      ${campusArraySql('sa', "CASE campus WHEN '南湖' THEN 'campus-nanhu' ELSE 'campus-hunnan' END")} AS access_campuses,
+    const query = `WITH page AS MATERIALIZED (
+      SELECT m.id FROM members m
+      ${
+        filters.status
+          ? `LEFT JOIN staff_accounts sa ON sa.member_id=m.id
+      LEFT JOIN staff_whitelist invitation ON invitation.student_id=m.student_id`
+          : ''
+      }
+      ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY m.name,m.id LIMIT 101
+    )
+      SELECT ${memberColumns},sa.account,sa.role,sa.auth_version,
+      CASE WHEN invitation.status='open' THEN CASE WHEN EXISTS(SELECT 1 FROM activation_requests r WHERE r.student_id=invitation.student_id AND r.status='pending') THEN 'pending' ELSE 'awaiting' END ELSE invitation.status END AS activation_status,
       (SELECT GROUP_CONCAT(d.name,'、') FROM member_department_memberships mdm JOIN departments d ON d.id=mdm.department_id
        WHERE mdm.member_id=m.id AND mdm.is_primary=1 AND mdm.effective_from<=?
          AND (mdm.effective_to IS NULL OR ?<mdm.effective_to)) AS primary_department
-      FROM members m LEFT JOIN staff_accounts sa ON sa.account=(SELECT account FROM staff_accounts WHERE member_id=m.id ORDER BY account LIMIT 1)
-      ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY m.name,m.id LIMIT 101`;
+      FROM page JOIN members m ON m.id=page.id LEFT JOIN staff_accounts sa ON sa.member_id=m.id
+      LEFT JOIN staff_whitelist invitation ON invitation.student_id=m.student_id ORDER BY m.name,m.id`;
     const businessDate = filters.businessDate || dateKey();
     const result = await db
       .prepare(query)
-      .bind(businessDate, businessDate, ...args)
+      .bind(...args, businessDate, businessDate)
       .all<MemberListRow>();
     return rows(result).map((row) => ({
       memberId: row.id,
@@ -289,13 +325,11 @@ export function membersDomain({
       homeCampusId: row.home_campus_id || '',
       status: row.status,
       account: row.account || '',
-      accountStatus: row.account_status || '',
+      activationStatus: row.activation_status || 'unset',
       role: row.role || ('' as const),
       authVersion: row.auth_version || 0,
       primaryDepartment: row.primary_department || '',
       revision: row.revision,
-      accessCampusIds: parseJson<string[]>(row.access_campuses, []),
-      memberships: [],
       specialIdentities: parseJson<string[]>(row.special_identities, [])
     }));
   }
@@ -307,6 +341,7 @@ export function membersDomain({
     auditRecord: AuditRecordInput & {
       invitationGuard?: SqlGuard & { value: string };
       syncInvitationName?: boolean;
+      moveInvitationFrom?: string;
     }
   ) {
     const fields = [],
@@ -356,12 +391,57 @@ export function membersDomain({
           ...(invitationGuard ? [...invitationGuard.args, invitationGuard.value] : [])
         )
     ];
-    if (auditRecord) statements.push(auditStatement(auditRecord, true));
+    const auditId = crypto.randomUUID();
+    if (auditRecord) statements.push(auditStatement({ ...auditRecord, id: auditId }, true));
+    if (auditRecord.moveInvitationFrom && patch.studentId) {
+      const source = auditRecord.moveInvitationFrom;
+      const gate = 'EXISTS(SELECT 1 FROM audit_events WHERE id=?)';
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO staff_whitelist(student_id,expected_name,expected_role,created_by,created_at,status)
+          SELECT ?, (SELECT name FROM members WHERE id=?),expected_role,created_by,created_at,status FROM staff_whitelist WHERE student_id=? AND ${gate}`
+          )
+          .bind(patch.studentId, memberId, source, auditId),
+        db
+          .prepare(
+            `INSERT INTO whitelist_campus_grants(student_id,campus) SELECT ?,campus FROM whitelist_campus_grants WHERE student_id=? AND ${gate}`
+          )
+          .bind(patch.studentId, source, auditId),
+        db
+          .prepare(
+            `UPDATE whitelist_campus_grants SET campus=(SELECT c.name FROM members m JOIN campuses c ON c.id=m.home_campus_id WHERE m.id=?)
+          WHERE student_id=? AND campus=? AND (SELECT COUNT(*) FROM whitelist_campus_grants WHERE student_id=?)=1 AND ${gate}`
+          )
+          .bind(
+            memberId,
+            patch.studentId,
+            (auditRecord.before as MemberRow).home_campus_id === 'campus-hunnan' ? '浑南' : '南湖',
+            patch.studentId,
+            auditId
+          ),
+        db
+          .prepare(
+            `UPDATE activation_member_bindings SET student_id=? WHERE student_id=? AND member_id=? AND ${gate}`
+          )
+          .bind(patch.studentId, source, memberId, auditId),
+        db
+          .prepare(
+            `UPDATE activation_requests SET status='rejected',password_hash='',review_note='人员学号已更正，请重新提交激活申请',reviewed_by=?,reviewed_at=? WHERE student_id=? AND status='pending' AND ${gate}`
+          )
+          .bind(auditRecord.actorAccount, at, source, auditId),
+        db
+          .prepare(
+            `UPDATE staff_whitelist SET status='revoked',revision=revision+1 WHERE student_id=? AND ${gate}`
+          )
+          .bind(source, auditId)
+      );
+    }
     if (auditRecord?.syncInvitationName) {
       statements.push(
         db
           .prepare(
-            "UPDATE staff_whitelist SET expected_name=?,revision=revision+1 WHERE student_id=(SELECT student_id FROM members WHERE id=?) AND status='open' AND changes()>0"
+            "UPDATE staff_whitelist SET expected_name=?,revision=revision+1 WHERE student_id=(SELECT student_id FROM members WHERE id=?) AND status IN ('open','revoked') AND changes()>0"
           )
           .bind(patch.name, memberId),
         db
@@ -381,7 +461,6 @@ export function membersDomain({
         accountFields.push('name=?');
         accountArgs.push(patch.name);
       }
-      // Member availability is independent of an individual login's enabled state.
       if (patch.homeCampusId !== undefined) {
         accountFields.push('home_campus=?');
         accountArgs.push(
@@ -397,9 +476,9 @@ export function membersDomain({
       statements.push(
         db
           .prepare(
-            `UPDATE staff_accounts SET ${accountFields.join(',')} WHERE member_id=? AND changes()>0`
+            `UPDATE staff_accounts SET ${accountFields.join(',')} WHERE member_id=? AND EXISTS(SELECT 1 FROM audit_events WHERE id=?)`
           )
-          .bind(...accountArgs, memberId)
+          .bind(...accountArgs, memberId, auditId)
       );
     }
     const result = await db.batch(statements);
@@ -409,11 +488,13 @@ export function membersDomain({
 
   async function setRetiredElder(
     memberId: string,
-    period: { grantedAt: string; effectiveTo: string; active: boolean } | null,
+    period: { grantedAt: string; effectiveTo: string; endMembershipsOn?: string } | null,
     revision: number,
     auditRecord: AuditRecordInput
   ) {
     const authorization = commandAuthorization(auditRecord);
+    const auditId = auditRecord.id || crypto.randomUUID();
+    const endOn = period?.endMembershipsOn;
     const statements = [
       db
         .prepare(
@@ -427,16 +508,27 @@ export function membersDomain({
               `INSERT INTO member_special_identities(member_id,code,granted_at,effective_to)
                SELECT ?,'retired_elder',?,? WHERE changes()>0
                ON CONFLICT(member_id,code) DO UPDATE SET effective_to=excluded.effective_to,
-               granted_at=CASE WHEN ? THEN member_special_identities.granted_at ELSE excluded.granted_at END`
+               granted_at=excluded.granted_at`
             )
-            .bind(memberId, period.grantedAt, period.effectiveTo, Number(period.active))
+            .bind(memberId, period.grantedAt, period.effectiveTo)
         : db
             .prepare(
               "DELETE FROM member_special_identities WHERE member_id=? AND code='retired_elder' AND changes()>0"
             )
             .bind(memberId),
-      auditStatement(auditRecord, true)
+      auditStatement({ ...auditRecord, id: auditId }, true)
     ];
+    if (endOn)
+      statements.push(
+        db
+          .prepare(
+            `UPDATE member_department_memberships
+          SET effective_to=MAX(effective_from,?),revision=revision+1
+          WHERE member_id=? AND (effective_to IS NULL OR (effective_to>? AND effective_to>effective_from))
+          AND EXISTS(SELECT 1 FROM audit_events WHERE id=?)`
+          )
+          .bind(endOn, memberId, endOn, auditId)
+      );
     const result = await db.batch(statements);
     return result[0]?.meta?.changes ? memberRow(memberId) : null;
   }
@@ -535,16 +627,25 @@ export function membersDomain({
     membershipId: string,
     effectiveTo: string,
     revision: number,
-    auditRecord: AuditRecordInput
+    auditRecord: AuditRecordInput,
+    correction?: { effectiveFrom: string; memberRevision: number }
   ) {
     const authorization = commandAuthorization(auditRecord);
     const statements = [
       db
         .prepare(
-          `UPDATE member_department_memberships SET effective_to=?,revision=revision+1
-      WHERE id=? AND member_id=? AND revision=? AND (effective_to IS NULL OR effective_to>?) ${authorization.sql}`
+          `UPDATE member_department_memberships SET effective_to=?,revision=revision+1${correction ? ',effective_from=?' : ''}
+      WHERE id=? AND member_id=? AND revision=? ${correction ? 'AND EXISTS(SELECT 1 FROM members WHERE id=? AND revision=?)' : 'AND (effective_to IS NULL OR effective_to>?)'} ${authorization.sql}`
         )
-        .bind(effectiveTo, membershipId, memberId, revision, effectiveTo, ...authorization.args)
+        .bind(
+          effectiveTo,
+          ...(correction ? [correction.effectiveFrom] : []),
+          membershipId,
+          memberId,
+          revision,
+          ...(correction ? [memberId, correction.memberRevision] : [effectiveTo]),
+          ...authorization.args
+        )
     ];
     if (auditRecord) statements.push(auditStatement(auditRecord, true));
     statements.push(

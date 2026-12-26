@@ -151,6 +151,7 @@ export interface MemberDto {
   account?: string;
   accountStatus?: string;
   specialIdentities?: string[];
+  retiredEffectiveFrom?: string | null;
   retiredEffectiveTo?: string | null;
 }
 
@@ -252,6 +253,20 @@ export interface DutyShift extends DutyAssignmentSummary {
   suggested?: boolean;
 }
 
+export type DutyExchangeCandidate = Pick<
+  DutyShift,
+  'id' | 'memberName' | 'businessDate' | 'dutyType' | 'startAt' | 'endAt'
+> & { revision: number };
+
+export type DutyExchangeStatus =
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'cancelled'
+  | 'expired'
+  | 'paused'
+  | 'invalidated';
+
 export interface DutyPlannerPersonDto extends DutyCandidate {
   studentId?: string;
   homeCampusId: string;
@@ -262,9 +277,22 @@ export interface DutyPlannerPersonDto extends DutyCandidate {
   identities?: IdentityLabel[];
 }
 
+export interface DutySelfChange extends DutyAssignmentSummary {
+  coverId: string;
+  assignmentId: string;
+  planningMemberId: string;
+  planningName: string;
+  hasPriorChanges: boolean;
+  kind: 'exchange' | 'cover';
+  previousMemberId: string;
+  previousName: string;
+  decidedAt: string;
+}
+
 export interface CampusRosterDto {
   weekStart: string;
   campusId: string;
+  selfChanges?: DutySelfChange[];
   rosters: {
     dutyType: DutyType;
     revision: number;

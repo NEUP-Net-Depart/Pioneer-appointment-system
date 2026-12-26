@@ -31,6 +31,13 @@ function booking(series = '', brand = '联想') {
   };
 }
 
+test('online booking requires a listed college and accepts staff', () => {
+  assert.equal(bookingInput({ ...booking(), college: '教职工' }).college, '教职工');
+  for (const college of ['', 'other', '自定义学院']) {
+    assert.throws(() => bookingInput({ ...booking(), college }), { status: 400 });
+  }
+});
+
 test('product series catalog separates product brands and external bookings keep it optional', () => {
   assert.ok(!productSeriesForBrand('联想').includes('ThinkPad'));
   assert.deepEqual(productSeriesForBrand('ThinkPad'), []);

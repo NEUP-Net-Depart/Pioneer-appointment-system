@@ -26,13 +26,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { ActivityContext, Modal, CredentialCard, time } from './field/ui';
 import { request } from './request.ts';
-import { dateKey } from '../../shared/time.ts';
+import { dateKey, validDate } from '../../shared/time.ts';
 import { dutyCampusName } from '../../shared/duty.ts';
 import { useUnsavedChanges } from './useUnsavedChanges.ts';
 import { DataValue } from './DataValue';
 import { Select, DatePicker } from './SelectionControls.tsx';
 import { TimePicker } from './TimePicker.tsx';
-import { RefreshButton } from './WorkspaceToolbar.tsx';
+import { useWorkspacePeriod } from './workspace-session';
+import { useDutyDay } from './useDutyExchangeClock';
+import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { compareAttendanceDepartments } from '../../shared/attendance-status.ts';
 
 const labels = {
@@ -67,14 +69,16 @@ export function AttendanceManagement({
   const client = useQueryClient();
   const active = useContext(ActivityContext),
     lock = useRef(false);
-  const [day, setDay] = useState(dateKey),
-    [busy, setBusy] = useState(false),
+  const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
   const [form, setForm] = useState<AttendanceForm | null>(null),
     [token, setToken] = useState<{ token: string; expiresAt: string } | null>(null);
   const [sourcePerson, setSourcePerson] = useState<AttendancePerson | null>(null);
-  const today = dateKey();
+  const today = useDutyDay(active && !form && !sourcePerson && !token && !busy);
+  const [day, setDay] = useWorkspacePeriod('attendanceDay', today, validDate, {
+    followDefault: true
+  });
   const live = day === today && !form && !busy;
   const result = useQuery<AttendanceDayDto>({
     queryKey: ['/api/attendance/day', { campusId, businessDate: day }],
@@ -161,6 +165,7 @@ export function AttendanceManagement({
         '/api/me/attendance',
         '/api/me/volunteer-summary',
         '/api/attendance/volunteer-report',
+        '/api/stats/summary',
         '/api/attendance/matrix',
         '/api/attendance/weekly-summary',
         '/api/field/home',
@@ -312,9 +317,7 @@ export function AttendanceManagement({
             className="duty-workload"
             aria-label={`${person.name}接单量`}
             title={
-              workload.error
-                ? '接单量更新失败，可刷新值班重试'
-                : '跨校区统计；同一人接手同一工单仅计一次'
+              workload.error ? '接单量更新失败，请重试' : '跨校区统计；同一人接手同一工单仅计一次'
             }
           >
             {(
@@ -396,18 +399,24 @@ export function AttendanceManagement({
           </button>
         </div>
         <div className="duty-attendance-actions">
-          <RefreshButton
+          <RefreshTarget
+            updatedAt={
+              memberIds.length
+                ? Math.min(result.dataUpdatedAt, workload.dataUpdatedAt)
+                : result.dataUpdatedAt
+            }
+            failed={result.isError || workload.isError}
             data-track="staff.attendancemanagement.button.6"
             key={`${campusId}:${day}`}
             disabled={busy || !!form}
             onRefresh={() =>
               Promise.all([
-                result.refetch({ throwOnError: true }),
-                ...(memberIds.length ? [workload.refetch({ throwOnError: true })] : [])
+                result.refetch({ throwOnError: true, cancelRefetch: false }),
+                ...(memberIds.length
+                  ? [workload.refetch({ throwOnError: true, cancelRefetch: false })]
+                  : [])
               ])
             }
-            label="刷新值班"
-            compactOnMobile
           />
           {data?.canShowCode && (
             <button

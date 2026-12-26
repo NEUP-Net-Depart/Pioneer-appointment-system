@@ -1,0 +1,263 @@
+.history-period-controls {
+  display: grid;
+  grid-template-columns: minmax(100px, 2fr) minmax(0, 3fr);
+  gap: 12px;
+  min-width: 0;
+}
+.attendance-reports[data-view='volunteer'] .history-period-controls {
+  display: block;
+  flex: 0 1 220px;
+}
+.analysis-heading,
+.trend-readout,
+.trend-readout > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+}
+.field-app .analysis-heading h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.analysis-heading h2 strong {
+  font-size: 25px;
+  letter-spacing: -0.03em;
+  margin-inline-start: 6px;
+}
+.analysis-heading > span,
+.trend-readout span {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.analysis-heading,
+.trend-readout,
+.analysis-totals,
+.trend-bars,
+.analysis-months {
+  font-variant-numeric: tabular-nums;
+}
+.field-app .analysis-heading button {
+  padding: 0;
+  min-height: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  font-size: inherit;
+  color: var(--ink);
+}
+.field-app .analysis-heading button[aria-pressed='true'] {
+  font-weight: 700;
+}
+.analysis-totals {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 16px 0 24px;
+  gap: 4px;
+  border-radius: 12px;
+  padding: 4px;
+  background: var(--workspace-subtle);
+}
+.field-app .analysis-totals button,
+.field-app .trend-bars button,
+.field-app .analysis-months button {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ink);
+  border-radius: 9px;
+  min-width: 0;
+  transition: background-color 0.15s;
+}
+.field-app .analysis-totals button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 12px 0;
+  min-height: 0;
+}
+.analysis-totals button span,
+.trend-bars button > span:last-child {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.analysis-totals button strong {
+  font-size: 21px;
+}
+.field-app .analysis-totals button[aria-pressed='true'] {
+  background: var(--ink);
+  color: white;
+}
+.analysis-totals button[aria-pressed='true'] span {
+  color: inherit;
+}
+.field-app .history-person-toggle[aria-expanded='true'] {
+  background: var(--workspace-subtle);
+}
+.analysis-months {
+  padding-block: 6px;
+}
+.field-app .analysis-months button {
+  display: grid;
+  width: 100%;
+  text-align: center;
+  align-items: center;
+  padding: 10px 0;
+  grid-template-columns: minmax(130px, 1fr) repeat(5, minmax(52px, 76px));
+  font-size: 14px;
+  min-height: 44px;
+  gap: 12px;
+  font-weight: 400;
+}
+@media (max-width: 1000px) {
+  .field-app .analysis-months button {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    text-align: left;
+  }
+  .analysis-months button strong {
+    grid-column: 1/-1;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .analysis-months button span[data-secondary] {
+    display: none;
+  }
+  .analysis-months button + button {
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+  }
+}
+
+.analysis-months button strong {
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.service-trend {
+  min-width: 0;
+  container: trend/inline-size;
+}
+.trend-bars {
+  position: relative;
+  margin-block: 20px 14px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(max-content, 1fr);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scroll-snap-type: x proximity;
+  gap: 2px;
+  padding: 2px 0 6px;
+}
+.field-app .trend-bars button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px;
+  white-space: nowrap;
+  scroll-snap-align: start;
+  outline-offset: -2px;
+  font-size: 14px;
+}
+.trend-track {
+  display: flex;
+  align-items: end;
+}
+.trend-track > span {
+  display: block;
+  width: 100%;
+  position: relative;
+  overflow: hidden;
+  background: #d7e0e8;
+  border-radius: 5px 5px 2px 2px;
+}
+.field-app .trend-bars button[aria-pressed='true'] {
+  background: var(--workspace-subtle);
+}
+.trend-bars [aria-pressed='true'] .trend-track > span {
+  background: #acbfce;
+}
+.trend-readout {
+  padding-top: 16px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+.trend-readout span b {
+  color: var(--ink);
+}
+
+@media (hover: hover) {
+  .field-app .analysis-totals button[aria-pressed='false']:hover {
+    background: white;
+  }
+  .field-app .trend-bars button:hover,
+  .field-app .analysis-months button:hover {
+    background: var(--workspace-subtle);
+  }
+}
+@container trend (max-width: 32rem) {
+  .trend-readout > div {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .trend-readout span {
+    display: flex;
+    justify-content: space-between;
+  }
+  .field-app .trend-bars button {
+    padding-inline: 6px;
+  }
+}
+@container attendance-history (max-width: 26rem) {
+  .analysis-heading > span {
+    font-size: 13px;
+  }
+  .analysis-totals {
+    gap: 2px;
+    margin: 12px 0;
+  }
+  .analysis-totals button span,
+  .field-app .analysis-months button {
+    font-size: 12px;
+  }
+  .analysis-totals button strong {
+    font-size: 18px;
+  }
+}
+@media (max-width: 420px) {
+  .history-period-controls {
+    grid-template-columns: minmax(88px, 1fr) minmax(0, 1.8fr);
+    gap: 8px;
+  }
+  .field-app .history-period-controls .workspace-select > button {
+    font-size: 14px;
+    padding-inline: 10px;
+  }
+}
+.report-distribution .fault-outcomes {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 4px 0;
+}
+@container trend (max-width: 32rem) {
+  .trend-bars[data-week] {
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .field-app .trend-bars[data-week] button {
+    padding-inline: 0;
+  }
+  .trend-bars[data-week] button > span:last-child {
+    font-size: 12px;
+    letter-spacing: -0.03em;
+  }
+}

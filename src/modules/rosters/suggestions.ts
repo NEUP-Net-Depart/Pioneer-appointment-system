@@ -1,4 +1,4 @@
-import type { AvailabilityPeriod, DutyAssignmentSummary, DutyShift, Membership } from '../../../shared/staff-types.ts';
+import type { AvailabilityPeriod, DutyAssignmentSummary, DutySelfChange, DutyShift, Membership } from '../../../shared/staff-types.ts';
 
 type RetainedShift = Pick<DutyShift, 'memberId' | 'businessDate' | 'dutyType'> &
   Partial<Pick<DutyShift, 'id' | 'campusId' | 'startAt' | 'endAt' | 'source' | 'memberName' | 'suggested'>> & { availabilityConflict?: boolean };
@@ -18,6 +18,7 @@ interface SuggestionInput<T extends RetainedShift> {
   availability: readonly (AvailabilityPeriod & { memberId: string })[];
   paused: readonly string[];
   kept?: readonly T[];
+  selfChanges?: readonly DutySelfChange[];
   excluded?: readonly DutyAssignmentSummary[];
 }
 import { addDays } from '../../platform/time.ts';
@@ -28,6 +29,7 @@ import {
   availableForDuty,
   dutyAvailability,
   dutyPlanningReview,
+  dutyWeekLoads,
   dutyCandidateTypes,
   isDutyExempt
 } from '../../../shared/duty.ts';
@@ -42,6 +44,7 @@ export function suggestDuties<T extends RetainedShift>({
   availability,
   paused,
   kept = [],
+  selfChanges = [],
   excluded = []
 }: SuggestionInput<T>) {
   const weekDays = DUTY_WEEKDAYS.map((weekday) => addDays(weekStart, weekday - 1));
@@ -56,9 +59,7 @@ export function suggestDuties<T extends RetainedShift>({
     )
     .map((row) => ({ ...row }));
   const activeKept = assignments.filter((row) => !paused.includes(row.businessDate));
-  const keptCounts = new Map<string, number>();
-  for (const row of activeKept)
-    keptCounts.set(row.memberId, (keptCounts.get(row.memberId) || 0) + 1);
+  const keptCounts = dutyWeekLoads(activeKept, selfChanges);
   const officeDays = days.filter(
     (day) => !activeKept.some((row) => row.businessDate === day && row.dutyType === 'office')
   );
@@ -141,6 +142,7 @@ export function suggestDuties<T extends RetainedShift>({
     campusId,
     people: candidates,
     assignments,
+    selfChanges,
     paused
   });
   for (const person of review.unassigned) {

@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Images } from 'lucide-react';
 import { outcomeLabels, repairOutcomes } from '../../../shared/constants.ts';
 import { Modal, Notice, Status } from './ui';
 import { RepairInformation, RepairHistory } from '../RepairDetails';
@@ -18,21 +19,61 @@ import { productSeriesForBrand } from '../../../shared/product-series.ts';
 
 function RepairOrder({
   id,
+  boardRevision,
   onOpen,
   onClose,
   sidePanel = false,
   hideWarrantyLookup = false
 }: {
   id: string;
+  boardRevision?: number;
   onOpen: (id: string) => void;
   onClose: () => void;
   sidePanel?: boolean;
   hideWarrantyLookup?: boolean;
 }) {
-  const r = useRepair({ id });
+  const r = useRepair({ id, boardRevision });
   const tools = useRepairTools();
+  const filesTrigger = useRef<HTMLButtonElement>(null);
   const { item, busy } = r;
-  const [received, setReceived] = useState(false);
+  const [confirmedRevision, setConfirmedRevision] = useState<number>();
+  const received = confirmedRevision !== undefined && confirmedRevision === item?.revision;
+  const [showMissing, setShowMissing] = useState(false);
+  const intake = useRef<HTMLElement>(null);
+  const feedback = useRef<HTMLParagraphElement>(null);
+  const missing = (['front', 'back'] as const).filter(
+    (side) => !r.files[side] && !r.uploaded[side]
+  );
+  function start(receiveOnly = false) {
+    if (!item?.receivedAt && missing.length) {
+      setShowMissing(true);
+      intake.current?.querySelector<HTMLButtonElement>('.field-photo-dropzone')?.focus();
+      return;
+    }
+    void r.start(receiveOnly);
+  }
+  const failed = (['front', 'back'] as const).filter((side) => r.photoProgress[side]?.error);
+  const repeated = failed.some((side) => r.photoProgress[side].repeated);
+  const failedSide = failed.length === 2 ? '正反面' : failed[0] === 'front' ? '正面' : '背面';
+  const retryMessage =
+    repeated && !busy && r.uploadError ? `${failedSide}仍未上传，请检查网络或替换照片后重试。` : '';
+  const message =
+    r.error || (!failed.length && r.uploadError) || (!item?.receivedAt && retryMessage);
+  useEffect(() => {
+    if (message) feedback.current?.scrollIntoView({ block: 'nearest' });
+  }, [message]);
+  const alert = message && (
+    <p ref={feedback} className="field-photo-error" role="alert">
+      {message}
+    </p>
+  );
+  const photoSummary = [
+    item?.supplementalPhotoCount && `补充 ${item.supplementalPhotoCount} 张`,
+    item?.studentPhotoCount && `故障 ${item.studentPhotoCount} 张`
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const [correcting, setCorrecting] = useState(false);
   const [photoChecks, setPhotoChecks] = useState<Record<string, boolean>>({});
   const onPhotoChecking = useCallback((side: string, checking: boolean) => {
     setPhotoChecks((current) => ({ ...current, [side]: checking }));
@@ -52,7 +93,7 @@ function RepairOrder({
       dismissible={!busy}
       onClose={() => tools?.request(null, onClose)}
     >
-      <Notice>{r.error}</Notice>
+      {!item && alert}
       <section className="field-ticket repair-summary" aria-busy={!item}>
         <div className="repair-summary-heading">
           <h3>
@@ -72,16 +113,25 @@ function RepairOrder({
             </span>
           )}
         </div>
-        <p className="repair-summary-customer">
-          <DataValue label="预约人员">
-            {item ? [item.name, item.studentId].filter(Boolean).join(' · ') : undefined}
-          </DataValue>
-        </p>
         <dl className="repair-summary-fields">
+          <dt>预约人</dt>
+          <dd>
+            <DataValue label="预约人员">
+              {item ? [item.name, item.studentId].filter(Boolean).join(' · ') : undefined}
+            </DataValue>
+          </dd>
+          <dt>预约时间</dt>
+          <dd>
+            <DataValue label="预约时间和校区">
+              {item
+                ? `${item.date} ${item.source === 'onsite' ? '现场登记' : item.timeSlot} · ${item.campus}`
+                : undefined}
+            </DataValue>
+          </dd>
           <dt>故障</dt>
           <dd>
             <DataValue label="故障信息">
-              {item ? [item.faultType, item.issue].filter(Boolean).join(' ') : undefined}
+              {item ? [item.faultType, item.issue].filter(Boolean).join(' · ') : undefined}
             </DataValue>
           </dd>
           <dt>联系</dt>
@@ -94,42 +144,67 @@ function RepairOrder({
                 : undefined}
             </DataValue>
           </dd>
-          {(item?.assignedToName || item?.receivedAt) && (
+          {item?.receivedAt && (
+            <>
+              <dt>首次接收</dt>
+              <dd>
+                {item.receivedByName || item.receivedBy} · {formatInstant(item.receivedAt)}
+              </dd>
+            </>
+          )}
+          {(item?.assignedToName || item?.assignedTo || item?.receivedAt) && (
             <>
               <dt>主修</dt>
               <dd>
                 <DataValue label="当前主修">
-                  {item ? item.assignedToName || '尚未开始维修' : undefined}
+                  {item.assignedToName || item.assignedTo || '尚未开始维修'}
                 </DataValue>
               </dd>
             </>
           )}
+          {photoSummary && (
+            <>
+              <dt>照片</dt>
+              <dd>
+                <button
+                  className="repair-photo-link"
+                  data-track="staff.field.repair.show-photos"
+                  aria-label={`查看照片，${photoSummary}`}
+                  type="button"
+                  onClick={() =>
+                    tools?.request('attachments', () => {
+                      filesTrigger.current?.focus({ preventScroll: true });
+                      filesTrigger.current?.scrollIntoView({ block: 'center' });
+                    })
+                  }
+                >
+                  <Images size={16} aria-hidden="true" />
+                  {photoSummary}
+                </button>
+              </dd>
+            </>
+          )}
+          <dt>工单编号</dt>
+          <dd>{id}</dd>
         </dl>
-        <p className="repair-summary-meta">
-          <DataValue label="预约时间和校区">
-            {item ? `${item.campus} · ${item.date} ${item.timeSlot}` : undefined}
-          </DataValue>
-          <span>{id}</span>
-        </p>
-        {item?.receivedAt && (
-          <p>
-            首次接收：{item.receivedByName || item.receivedBy} · {formatInstant(item.receivedAt)}
-          </p>
-        )}
         {item?.receivedAt && item.status === 'booked' && <p>设备已接收，等待维修人员确认接手。</p>}
-        {r.photoBusy && <Notice>照片正在上传并保存，请保持此页面打开。</Notice>}
+        {r.photoBusy && item?.receivedAt && <Notice>照片仍在上传，请保持页面打开。</Notice>}
         {item?.photoDeferredBy && !r.photoBusy && (
           <Notice>首次接收照片待传，由经办人补传原图。</Notice>
         )}
       </section>
       {item && (
         <>
+          {!item.canStart &&
+            !item.canReceive &&
+            !item.canTransfer &&
+            !item.canFinish &&
+            !item.canCorrect &&
+            alert}
           {r.waitingForPhotos && r.canSkip && (
             <div className="field-form">
               <p>
-                {r.error
-                  ? '照片上传失败，可以跳过并稍后重试补传。仍在上传的照片会继续，成功后自动补入本工单。'
-                  : '已等待 30 秒。可以跳过等待，上传会继续，成功后自动补入本工单。'}
+                {r.uploadError ? '未上传的原图可稍后补传。' : '已等待 30 秒，跳过后会继续上传。'}
               </p>
               <div className="field-actions">
                 <button data-track="staff.field.repair.skip-upload" onClick={r.skip}>
@@ -140,6 +215,7 @@ function RepairOrder({
           )}
           {(item.canStart || item.canReceive) && (
             <section
+              ref={intake}
               className={`field-form repair-intake${item.receivedAt ? ' repair-intake-ready' : ''}`}
               aria-label="设备接收"
             >
@@ -147,9 +223,7 @@ function RepairOrder({
                 <div className="repair-intake-heading">
                   <h3>设备照片</h3>
                   <span className="repair-intake-count" role="status">
-                    已准备{' '}
-                    {['front', 'back'].filter((side) => r.files[side] || r.uploaded[side]).length} /
-                    2 张
+                    已准备 {2 - missing.length} / 2 张
                   </span>
                 </div>
               )}
@@ -160,17 +234,19 @@ function RepairOrder({
                   previews={r.previews}
                   busy={busy || r.photoBusy}
                   progress={r.photoProgress}
+                  showMissing={showMissing}
                   onChecking={onPhotoChecking}
                   onFile={r.onFile}
                 />
               )}
+              {alert}
               <div className="field-actions repair-intake-actions">
                 {item.canStart && (
                   <button
                     data-track="staff.field.repair.button.5"
                     className="field-primary"
                     disabled={busy || checkingPhotos}
-                    onClick={() => r.start()}
+                    onClick={() => start()}
                   >
                     {busy ? '正在处理…' : item.receivedAt ? '开始维修' : '接收并开始维修'}
                   </button>
@@ -180,27 +256,27 @@ function RepairOrder({
                     data-track="staff.field.repair.button.6"
                     className={!item.canStart ? 'field-primary' : undefined}
                     disabled={busy || checkingPhotos}
-                    onClick={() => r.start(true)}
+                    onClick={() => start(true)}
                   >
                     仅接收设备
+                  </button>
+                )}
+                {!busy && !item.receivedAt && r.canSkip && item.canStart && (
+                  <button
+                    data-track="staff.field.repair.button.8"
+                    disabled={checkingPhotos}
+                    onClick={() => r.start(false, true)}
+                  >
+                    先开修，稍后补传
                   </button>
                 )}
                 {!busy && r.canSkip && item.canReceive && (
                   <button
                     data-track="staff.field.repair.button.7"
-                    disabled={busy || checkingPhotos}
+                    disabled={checkingPhotos}
                     onClick={() => r.start(true, true)}
                   >
-                    跳过等待，仅接收设备
-                  </button>
-                )}
-                {!busy && r.canSkip && item.canStart && (
-                  <button
-                    data-track="staff.field.repair.button.8"
-                    disabled={busy || checkingPhotos}
-                    onClick={() => r.start(false, true)}
-                  >
-                    跳过等待，接收并开始维修
+                    先接收，稍后补传
                   </button>
                 )}
               </div>
@@ -209,7 +285,6 @@ function RepairOrder({
           {item.canSupplement && (
             <section className="field-form">
               <h3>待传照片</h3>
-              <p>请选择首次接收时保存的原图；请勿以维修后的补拍替代。</p>
               <IntakePhotos
                 id={id}
                 uploaded={r.uploaded}
@@ -219,6 +294,11 @@ function RepairOrder({
                 onChecking={onPhotoChecking}
                 onFile={r.onFile}
               />
+              {retryMessage && (
+                <p className="field-photo-error" role="alert">
+                  {retryMessage}
+                </p>
+              )}
               <button
                 data-track="staff.field.repair.button.9"
                 disabled={busy || r.photoBusy || checkingPhotos}
@@ -235,10 +315,13 @@ function RepairOrder({
                   data-track="staff.field.repair.input.10"
                   type="checkbox"
                   checked={received}
-                  onChange={(e) => setReceived(e.target.checked)}
+                  onChange={(event) =>
+                    setConfirmedRevision(event.target.checked ? item.revision : undefined)
+                  }
                 />
                 我已实际接到设备，确认成为当前主修
               </label>
+              {alert}
               <button
                 data-track="staff.field.repair.button.11"
                 disabled={busy || !received}
@@ -248,13 +331,38 @@ function RepairOrder({
               </button>
             </section>
           )}
-          {(item.canFinish || item.canCorrect) && (
+          {item.status === 'completed' && (
+            <section className="repair-resolution">
+              <div>
+                <h3>处理结果</h3>
+                {item.canCorrect && (
+                  <button
+                    type="button"
+                    data-track="staff.field.repair.correct"
+                    aria-expanded={correcting}
+                    disabled={busy}
+                    onClick={() => setCorrecting(!correcting)}
+                  >
+                    {correcting ? '收起更正' : '更正结果'}
+                  </button>
+                )}
+              </div>
+              <p>
+                {item.repairNote || (item.outcome && outcomeLabels[item.outcome]) || '历史未分类'}
+              </p>
+            </section>
+          )}
+          {(item.canFinish || (item.canCorrect && correcting)) && (
             <form
               data-track="staff.field.repair.form.12"
               className="field-form"
               onSubmit={(e) => {
                 e.preventDefault();
-                void (item.canFinish ? r.finish() : r.correct());
+                if (item.canFinish) void r.finish();
+                else
+                  void r.correct().then((saved) => {
+                    if (saved) setCorrecting(false);
+                  });
               }}
             >
               <fieldset className="field-results">
@@ -284,6 +392,7 @@ function RepairOrder({
                   placeholder="说明处理结果；部分解决或未解决时写清剩余问题"
                 />
               </label>
+              {!item.canTransfer && alert}
               <button
                 data-track="staff.field.repair.button.15"
                 className="field-primary"
@@ -293,22 +402,9 @@ function RepairOrder({
               </button>
             </form>
           )}
-          {item.status === 'completed' && (
-            <p>
-              {(item.outcome && outcomeLabels[item.outcome]) || '历史未分类'} · {item.repairNote}
-            </p>
-          )}
-          <RepairRelations
-            key={id}
-            item={item}
-            onChanged={() => {
-              void r.load();
-            }}
-            onOpen={onOpen}
-          />
           <section className="repair-tools" aria-label="维修信息">
             <h3>维修信息</h3>
-            <RepairAttachments key={`attachments-${id}`} id={id} />
+            <RepairAttachments key={`attachments-${id}`} id={id} filesTrigger={filesTrigger} />
             <div className="repair-action-row repair-information-row">
               {!item.canEdit && !item.receivedAt && item.canStart && (
                 <details
@@ -405,15 +501,7 @@ function RepairOrder({
               {item.canEdit && (
                 <RepairInformation
                   item={item}
-                  onChanged={(values) => {
-                    r.setVerification({
-                      ...r.verification,
-                      brand: values.brand.trim(),
-                      series: values.series.trim(),
-                      model: values.deviceModel.trim(),
-                      warranty: values.warranty,
-                      liquidMetal: values.liquidMetal
-                    });
+                  onChanged={() => {
                     void r.load();
                   }}
                 />
@@ -426,6 +514,14 @@ function RepairOrder({
               </div>
             )}
           </section>
+          <RepairRelations
+            key={id}
+            item={item}
+            onChanged={() => {
+              void r.load();
+            }}
+            onOpen={onOpen}
+          />
           {!hideWarrantyLookup && (item.canStart || item.canTransfer || item.canFinish) && (
             <section className="repair-tools repair-official" aria-label="官方支持">
               <h3>官方支持</h3>
@@ -463,7 +559,12 @@ export function Repair(props: Omit<Parameters<typeof RepairOrder>[0], 'onOpen'>)
   const [id, setId] = useState(props.id);
   return (
     <RepairToolsProvider key={id}>
-      <RepairOrder {...props} id={id} onOpen={setId} />
+      <RepairOrder
+        {...props}
+        id={id}
+        boardRevision={id === props.id ? props.boardRevision : undefined}
+        onOpen={setId}
+      />
     </RepairToolsProvider>
   );
 }

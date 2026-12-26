@@ -5,15 +5,18 @@ import { rows, assignment } from './shared.ts';
 
 // A publication must use the same personnel, availability, pauses and existing
 // assignments that were checked by the service, including other campuses.
-const scheduleSnapshotSql = `WITH params AS (SELECT ? campus,? week), people AS (
-  SELECT s.member_id FROM staff_accounts s JOIN staff_access_campuses g ON g.account=s.account WHERE g.campus=(SELECT name FROM campuses WHERE id=(SELECT campus FROM params))
+const scheduleSnapshotSql = `WITH params AS (SELECT ? campus,? week), access_rows AS MATERIALIZED (
+  SELECT account,campus FROM staff_access_campuses
+), people AS (
+  SELECT s.member_id FROM access_rows g JOIN staff_accounts s ON s.account=g.account
+  WHERE g.campus=(SELECT name FROM campuses WHERE id=(SELECT campus FROM params))
 ), shifts AS (SELECT * FROM duty_assignments WHERE business_date BETWEEN (SELECT week FROM params) AND date((SELECT week FROM params),'+6 day') AND (campus_id=(SELECT campus FROM params) OR member_id IN people))
 SELECT json_object(
  'weeks',(SELECT json_group_array(json_array(id,revision)) FROM (SELECT * FROM roster_weeks WHERE campus_id=(SELECT campus FROM params) AND week_start=(SELECT week FROM params) ORDER BY id)),
- 'members',(SELECT json_group_array(json_array(m.id,m.revision,m.home_campus_id,m.status,s.account,s.auth_version,s.status)) FROM members m JOIN staff_accounts s ON s.member_id=m.id WHERE m.id IN people ORDER BY m.id),
+ 'members',(SELECT json_group_array(json_array(m.id,m.revision,m.home_campus_id,m.status,s.account,s.auth_version)) FROM members m JOIN staff_accounts s ON s.member_id=m.id WHERE m.id IN people ORDER BY m.id),
  'posts',(SELECT json_group_array(json_array(id,revision)) FROM (SELECT * FROM member_department_memberships WHERE member_id IN people ORDER BY id)),
  'departments',(SELECT json_group_array(json_array(id,revision,enabled)) FROM (SELECT * FROM departments ORDER BY id)),
- 'access',(SELECT json_group_array(json_array(account,campus)) FROM (SELECT * FROM staff_access_campuses WHERE account IN (SELECT account FROM staff_accounts WHERE member_id IN people) ORDER BY account,campus)),
+ 'access',(SELECT json_group_array(json_array(account,campus)) FROM (SELECT account,campus FROM access_rows WHERE account IN (SELECT account FROM staff_accounts WHERE member_id IN people) ORDER BY account,campus)),
  'availability',(SELECT json_group_array(json_array(member_id,duty_type,week_start,revision)) FROM (SELECT * FROM member_availability WHERE member_id IN people AND week_start IN ('',(SELECT week FROM params)) ORDER BY member_id,duty_type,week_start)),
  'shifts',(SELECT json_group_array(json_array(id,revision,active)) FROM (SELECT * FROM shifts ORDER BY id)),
  'pauses',(SELECT json_group_array(json_array(campus_id,business_date,revision,paused)) FROM (SELECT * FROM service_day_overrides s WHERE business_date BETWEEN (SELECT week FROM params) AND date((SELECT week FROM params),'+6 day') AND (campus_id=(SELECT campus FROM params) OR EXISTS(SELECT 1 FROM shifts a WHERE a.active=1 AND a.campus_id=s.campus_id AND a.business_date=s.business_date)) ORDER BY campus_id,business_date))
@@ -65,7 +68,11 @@ export function dutyRepository({ db }: { db: Database }) {
           unassignedMember
             ? `AND w.campus_id=(SELECT home_campus_id FROM members WHERE id=?)
           AND NOT EXISTS (SELECT 1 FROM duty_assignments a WHERE a.member_id=? AND a.campus_id=w.campus_id
-            AND a.active=1 AND a.business_date BETWEEN w.week_start AND date(w.week_start,'+6 days'))`
+            AND a.active=1 AND a.business_date BETWEEN w.week_start AND date(w.week_start,'+6 days'))
+          AND NOT EXISTS (SELECT 1 FROM attendance_records ar JOIN attendance_events e ON e.id=ar.event_id
+            WHERE ar.member_id=? AND e.campus_id=w.campus_id AND e.type='duty'
+            AND e.business_date BETWEEN w.week_start AND date(w.week_start,'+6 days')
+            AND NOT EXISTS (SELECT 1 FROM service_day_overrides s WHERE s.campus_id=e.campus_id AND s.business_date=e.business_date AND s.paused=1))`
             : ''
         }`
         )
@@ -73,7 +80,7 @@ export function dutyRepository({ db }: { db: Database }) {
           first,
           last,
           JSON.stringify(campuses),
-          ...(unassignedMember ? [unassignedMember, unassignedMember] : [])
+          ...(unassignedMember ? [unassignedMember, unassignedMember, unassignedMember] : [])
         )
         .all<{ campusId: string; weekStart: string }>()
     );

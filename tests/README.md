@@ -10,7 +10,8 @@
 | `npm run test:deployment` | 构建后的发布目录、绑定和 CSP 集成检查 | 发布脚本、资源绑定或 CSP 变化 |
 | `npm run test:e2e:full` | 全部浏览器回归，含专项诊断 | 相关模块修改、发布前验收 |
 | `npm run test:e2e:diagnostics` | OCR/厂商验证码、图片编码和浏览器埋点诊断 | 对应模块或 SDK 升级 |
-| `npm run test:sql` | 实际本地 D1 的 SQL 读写、规模增长和执行耗时 | 查询、索引、认证或轮询变化 |
+| `npm run test:sql` | 本地 D1 的单版本预算和 S/M 增长检查 | 查询、索引或认证变化 |
+| `npm run test:performance` | SQL、规模增长、Chromium 请求和完整业务负载 | 性能诊断、提交间 A/B 比较 |
 | `npm run audit:architecture` | 基于源码结构的架构审计 | 模块划分或依赖调整，结果需结合代码评审 |
 
 按需工具可在 GitHub Actions 的 **Optional test tools** 工作流选择分支和工具运行；它只执行诊断并保存报告，不发布、不读取远程数据库。默认 CI 仍保留迁移文件指纹检查，实际 Preview 发布前仍执行已有的迁移演练。
@@ -100,21 +101,19 @@ PowerShell 中先设置 `$env:FC_SEED='123456'`、`$env:FC_PATH='0:1:0'`、`$env
 
 直接使用 `TEST_MODELS=1 node --test ...` 时可设置 `MODEL_REPORT_DIR` 保存单项记录；需要汇总 JSON 时使用 npm 入口。`MODEL_REPORT_ROOT` 可调整 npm 入口的报告父目录，默认为 `output/model-reports/`。
 
-## SQL 读写与性能诊断
+## 性能回归检测
 
 ```sh
-npm ci
 npm run test:sql
+npx playwright install chromium
+npm run test:performance
+npm run test:performance -- --base origin/dev --candidate HEAD
 ```
 
-工具使用临时 Miniflare/workerd D1，应用当前全部迁移，随后调用真实仓储和 HTTP 路由。数据为虚构的 100 / 1,000 个账号及 2,001 / 20,001 条预约，包含有效任职、历史预约和同日其他校区记录。目标账号和目标校区的业务量不变，专门检查无关数据增长是否导致读取成本增长。
+`test:sql` 检查单版本 SQL 预算和规模增长，并验证 #144 全局 UNION 与无界 UPDATE 两个反例。结果写入 `output/sql-profile/report.json`。
 
-覆盖单账号读取、普通成员与领导的 `/api/auth/me`、指定校区的预约余量和注销写入。每种规模重复三次，每次都检查预算；报告包括 SQL 文本、语句数、`meta.rows_read`、`meta.rows_written`、D1 执行毫秒数和本地 SQL 调用耗时合计的中位数。初始化、迁移、客户端令牌准备及反例不计入业务预算。报告保存在 `output/sql-profile/report.json`，失败也保留已完成部分；工具退出非零即表示失败。
+`test:performance` 默认采样 S/M 数据、实际 Chromium 请求和业务负载。用 `--groups` 选择 `sql`、`scaling`、`request`、`workload` 或 `migration`，用 `--stress` 加入 L 规模和历史迁移。复现 CI 时，把 `--candidate` 指向 PR 的合并提交。原始数据和分析分别写入 `output/performance/report.json` 和 `output/performance/comparison.json`。
 
-读写行数使用宽裕的上限，并要求大数据集读行数不超过小数据集的 `2 倍 + 32`。这允许小范围实现调整，同时能发现全局扫描。预算位于 `tests/tools/sql-performance.test.ts`。增加场景时通过同一个 `sqlProfiler` 执行真实服务；不要复制生产 SQL 当作业务场景，也不要自动接受新的预算。逐条 SQL 能帮助区分调用次数增加和单条扫描成本增加。
+测试在隔离的本地 D1/R2 中使用固定时钟和虚构数据。读写行数取自 D1 的 `meta`。`batch()` 计一次调用，批中各语句分别计数。绝对预算使用最大值，相对变化使用中位数，耗时和字节数用于诊断。配额按每千次操作及 10 分钟会话窗口估算，以每日 500 万行读、10 万行写为参考。新增场景按可信基线校准。[测试规范](tools/performance-spec.ts) · [判定与规模预算](../scripts/performance-report.ts)
 
-`first()` 原生返回值不带 meta，工具将其转换为一次 `all()` 并保留首行语义；`batch()` 按返回的每条语句统计，不重复查询。缺少计数元数据会报错。该适配器仅用于本地诊断，不改生产数据库包装器。
-
-工具还执行两个隔离反例：issue #144 中从全局 `staff_access_campuses` 视图取单账号权限的查询，以及没有过滤条件的全账号 UPDATE。两者必须被同一套预算检测出超限，否则工具自身失败。正常场景超限始终失败，不因反例被检出而放行。
-
-耗时仅作诊断信息，不设毫秒硬门槛，避免 CI 机器负载造成波动。本地 workerd 数据不能直接等同线上计费或请求延迟；线上数据分布、运行版本和流量仍需结合 D1 Analytics 核实。评估轮询时可用“单次 rows_read × 每小时请求数 × 活跃会话数 × 活跃小时数”估算该接口的日读取，再合计其他接口和环境。
+GitHub Actions 为每个 PR 更新一条 **Database Performance Report**，供审查参考。结果随 PR 版本变更而过期，Artifact 保留 30 天。复测时，在默认分支运行 **Pioneer performance benchmark** 并填写开放的 PR 编号。迁移或数据库改动会自动启用压力范围，也可手动勾选 `stress`。

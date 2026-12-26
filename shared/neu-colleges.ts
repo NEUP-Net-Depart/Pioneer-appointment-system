@@ -1,29 +1,36 @@
-// Source: Northeast University organization directory, https://www.neu.edu.cn/zzjg.htm
-export const NEU_COLLEGES = Object.freeze([
-  '文法学院',
-  '马克思主义学院',
-  '外国语学院',
-  '艺术学院',
-  '工商管理学院',
-  '理学院',
-  '资源与土木工程学院',
-  '冶金学院',
-  '材料科学与工程学院',
-  '机械工程与自动化学院',
-  '信息科学与工程学院',
-  '计算机科学与工程学院',
-  '软件学院',
-  '医学与生物信息工程学院',
-  '生命科学与健康学院',
-  '江河建筑学院',
-  '机器人科学与工程学院',
-  '未来技术学院',
-  '体育部',
-  '国家卓越工程师学院',
-  '民族教育学院',
-  '继续教育学院',
-  '国际教育学院（留学生办公室）',
-  '悉尼智能科技学院',
-  '佛山研究生创新学院',
-  '创新创业学院'
+// Display order is shared by all forms. An empty campus means no recommendation.
+const collegeCampuses = new Map<string, 'campus-nanhu' | 'campus-hunnan' | ''>([
+  ['文法学院', 'campus-hunnan'],
+  ['马克思主义学院', 'campus-hunnan'],
+  ['外国语学院', 'campus-nanhu'],
+  ['艺术学院', 'campus-nanhu'],
+  ['工商管理学院', 'campus-hunnan'],
+  ['理学院', 'campus-nanhu'],
+  ['资源与土木工程学院', 'campus-nanhu'],
+  ['冶金学院', 'campus-nanhu'],
+  ['材料科学与工程学院', 'campus-nanhu'],
+  ['机械工程与自动化学院', 'campus-nanhu'],
+  ['信息科学与工程学院', 'campus-nanhu'],
+  ['计算机科学与工程学院', 'campus-hunnan'],
+  ['软件学院', 'campus-hunnan'],
+  ['医学与生物信息工程学院', 'campus-hunnan'],
+  ['生命科学与健康学院', 'campus-hunnan'],
+  ['江河建筑学院', 'campus-hunnan'],
+  ['机器人科学与工程学院', 'campus-hunnan'],
+  ['未来技术学院', 'campus-hunnan'],
+  ['民族教育学院', 'campus-nanhu'],
+  ['体育部', 'campus-nanhu'],
+  ['国家卓越工程师学院', 'campus-nanhu'],
+  ['国际教育学院', 'campus-nanhu'],
+  ['教职工', ''],
 ]);
+
+export const NEU_COLLEGES = Object.freeze([...collegeCampuses.keys()]);
+
+export function isNeuCollege(value: unknown): value is string {
+  return typeof value === 'string' && collegeCampuses.has(value);
+}
+
+export function suggestedCollegeCampus(college: string) {
+  return collegeCampuses.get(college) ?? '';
+}

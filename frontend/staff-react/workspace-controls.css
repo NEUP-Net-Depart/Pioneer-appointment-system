@@ -51,17 +51,6 @@
   width: 100%;
   min-height: 44px;
 }
-:is(
-  .workspace-heading,
-  .field-section-heading,
-  .capacity-section-heading,
-  .duty-toolbar,
-  .capacity-context,
-  .field-actions,
-  .report-controls
-):has(.workspace-refresh-control) {
-  padding-bottom: 24px;
-}
 .workspace-heading-actions,
 .field-section-heading,
 .capacity-section-heading {
@@ -183,6 +172,10 @@
   padding: 0 !important;
   border: 0 !important;
 }
+.college-history {
+  display: block;
+  overflow-wrap: anywhere;
+}
 .workspace-control-error {
   color: #a93333;
   font-size: 13px;
@@ -257,7 +250,18 @@
   opacity: 0.4;
   cursor: default;
 }
-.workspace-select-options > button {
+.workspace-select-group + .workspace-select-group {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #dce1e8;
+}
+.workspace-select-group-label {
+  padding: 4px 8px;
+  color: #536070;
+  font-weight: 600;
+}
+.workspace-select-options > button,
+.workspace-select-group > button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -740,8 +744,7 @@
   transform: translateY(1px);
   box-shadow: inset 0 1px 3px #0008;
 }
-.workspace-panel-toolbar,
-.accounts-section-heading {
+.workspace-panel-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -765,24 +768,6 @@
 .workspace-panel-toolbar > .workspace-panel-actions {
   margin-left: auto;
 }
-.workspace-refresh-control {
-  display: inline-grid;
-  position: relative;
-  min-width: 112px;
-}
-#activation-result .workspace-refresh-control {
-  margin-bottom: 24px;
-}
-.workspace-refresh-control > button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  height: 44px;
-  padding-block: 0;
-  white-space: nowrap;
-}
 :is(
     .duty-toolbar,
     .report-controls,
@@ -791,8 +776,7 @@
     .workspace-panel-actions,
     .field-actions,
     .schedule-actions,
-    .members-list-actions,
-    .accounts-section-heading
+    .members-list-actions
   )
   > button,
 .week-picker > div > button {
@@ -803,17 +787,6 @@
   height: 44px;
   padding-block: 0;
   white-space: nowrap;
-}
-.workspace-refresh-state {
-  position: absolute;
-  top: calc(100% + 4px);
-  inset-inline: 0;
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
-  color: var(--muted, #687382);
-  text-align: center;
-  pointer-events: none;
 }
 .field-actions > .field-file-button {
   display: inline-flex;
@@ -837,19 +810,6 @@
 .field-file-button:has(input:disabled) {
   opacity: 0.5;
   cursor: not-allowed;
-}
-.workspace-panel-toolbar:has(.workspace-refresh-control) {
-  padding-bottom: 20px;
-}
-.workspace-list-tools:has(.workspace-refresh-control) {
-  padding-bottom: 40px;
-}
-.workspace-refresh-icon {
-  font-size: 20px;
-  line-height: 1;
-}
-.workspace-refresh-icon[data-pending='true'] {
-  animation: workspace-refresh-spin 1s linear infinite;
 }
 .workspace-title-with-hint {
   display: flex;
@@ -888,9 +848,6 @@
   flex: 0 1 260px;
   min-width: 0;
 }
-.duty-toolbar > .workspace-refresh-control:first-child {
-  order: 1;
-}
 @media (max-width: 700px) {
   .report-controls > .workspace-campus-scope {
     width: 100%;
@@ -898,21 +855,9 @@
   .report-controls > .report-month-picker {
     flex-basis: 100%;
   }
-  .report-controls > .workspace-refresh-control {
-    margin-left: 0;
-  }
   .duty-toolbar > .week-picker {
     flex: 1 1 100%;
   }
-}
-@keyframes workspace-refresh-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.accounts-section-heading > .workspace-section-nav {
-  margin: 0;
-  flex: 1;
 }
 .workspace-segmented-control {
   display: inline-flex;
@@ -995,19 +940,32 @@
     justify-content: space-between;
     gap: 8px;
   }
-  .accounts-section-heading > .workspace-section-nav {
-    flex-basis: 100%;
-  }
-  .accounts-section-heading > button {
-    margin-left: auto;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .time-tube-cathode-out,
   .time-tube-cathode-in {
     animation: none;
   }
-  .workspace-refresh-icon[data-pending='true'] {
-    animation: none;
+}
+
+.workspace-refresh-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 1800;
+  height: 2px;
+  pointer-events: none;
+  background: var(--ink, #252b35);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-refresh-progress {
+    animation: workspace-progress 1.2s ease-in-out infinite;
+  }
+}
+@keyframes workspace-progress {
+  from {
+    transform: translateX(-65%) scaleX(0.3);
+  }
+  to {
+    transform: translateX(65%) scaleX(0.3);
   }
 }

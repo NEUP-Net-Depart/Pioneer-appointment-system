@@ -366,9 +366,6 @@
 #staff-react-root .work-window-counts > button:hover > span:first-child {
   color: #111;
 }
-.work-window-counts > .workspace-refresh-control {
-  margin-left: 0;
-}
 #staff-react-root .today-tools {
   padding: 0;
   background: transparent;
@@ -470,11 +467,14 @@
   .work-window-counts {
     gap: 24px;
   }
-  .work-window-counts > .workspace-refresh-control {
-    margin-left: auto;
-  }
 }
 @media (max-width: 600px) {
+  .work-window-heading .workspace-metadata:has(.update-time) .work-window-eyebrow {
+    display: none;
+  }
+  .work-window-heading .workspace-metadata .update-time time {
+    white-space: normal;
+  }
   .today-work-window {
     padding: 20px;
     gap: 18px;
@@ -517,19 +517,11 @@
     padding: 0 8px;
     font-size: 13px;
   }
-  .work-window-attendance > .workspace-refresh-control {
-    flex: 0 0 44px;
-    min-width: 44px;
-    margin-left: 0;
-  }
   .work-window-attendance > button svg {
     display: none;
   }
   .work-window-attendance > .work-window-scan svg {
     display: block;
-  }
-  #staff-react-root .work-window-attendance .workspace-refresh-control button {
-    width: 44px;
   }
   .work-window-counts {
     gap: 16px;

@@ -19,6 +19,7 @@ export function memberPublic(row: MemberFields | null | undefined, options: { me
     revision: row.revision,
     memberships,
     specialIdentities: JSON.parse(row.special_identities || '[]') as string[],
+    retiredEffectiveFrom: row.retired_effective_from ?? null,
     retiredEffectiveTo: row.retired_effective_to ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at

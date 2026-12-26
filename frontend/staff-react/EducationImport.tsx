@@ -15,11 +15,11 @@ interface EducationPreview {
 }
 import { failureFrom } from '../../shared/api-types.ts';
 import { track } from '../../shared/telemetry-client.ts';
-import { Select } from './SelectionControls.tsx';
+import { CollegeSelect } from './CollegeSelect.tsx';
 import { useState } from 'react';
 import { Modal } from './field/ui';
 import { request } from './request.ts';
-import { NEU_COLLEGES } from '../../shared/neu-colleges.ts';
+import { isNeuCollege } from '../../shared/neu-colleges.ts';
 
 export function EducationImport({
   onClose,
@@ -38,7 +38,7 @@ export function EducationImport({
     setBusy(true);
     setError('');
     try {
-      const base = { csv, collegeByStudentId: colleges };
+      const base = { csv, collegeByStudentId: confirm ? colleges : {} };
       const latest = confirm
         ? await request<EducationPreview>('/api/members/education-import', {
             method: 'POST',
@@ -98,9 +98,10 @@ export function EducationImport({
     track('flow.result', { control: 'staff.educationimport.dynamic.download', result: 'ok' });
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const needsCollege = (preview?.items || []).some(
-    (item) => !item.college && !colleges[item.studentId]?.trim()
-  );
+  const needsCollege = (preview?.items || []).some((item) => {
+    const college = colleges[item.studentId] || '';
+    return !!college && !isNeuCollege(college);
+  });
   return (
     <Modal title="批量补充学院" onClose={onClose} dismissible={!busy}>
       {done ? (
@@ -117,7 +118,7 @@ export function EducationImport({
       ) : (
         <div className="roster-compose">
           <p className="react-muted">
-            按学号匹配已有成员，在预览中补齐学院；不会修改任职、资格或账号授权。
+            按学号匹配已有成员，学院可选名单内名称或留空；不会修改任职、资格或账号授权。
           </p>
           {error && (
             <p className="react-error" role="alert">
@@ -181,33 +182,19 @@ export function EducationImport({
                         <td>{item.name}</td>
                         <td>{item.studentId}</td>
                         <td>
-                          <span className="workspace-native-select">
-                            <Select
-                              data-track="staff.educationimport.select.6"
-                              aria-label={`${item.name}所属学院`}
-                              value={colleges[item.studentId] || ''}
-                              onChange={(event) =>
-                                setColleges((current) => ({
-                                  ...current,
-                                  [item.studentId]: event.target.value
-                                }))
-                              }
-                            >
-                              <option value="">请选择学院</option>
-                              {colleges[item.studentId] &&
-                                !NEU_COLLEGES.includes(colleges[item.studentId]) && (
-                                  <option value={colleges[item.studentId]}>
-                                    {colleges[item.studentId]}
-                                  </option>
-                                )}
-                              {NEU_COLLEGES.map((college) => (
-                                <option key={college} value={college}>
-                                  {college}
-                                </option>
-                              ))}
-                            </Select>
-                            <span className="workspace-chevron" aria-hidden="true" />
-                          </span>
+                          <CollegeSelect
+                            data-track="staff.educationimport.select.6"
+                            label={`${item.name}所属学院`}
+                            value={colleges[item.studentId] || ''}
+                            allowEmpty
+                            disabled={busy}
+                            onChange={(college) =>
+                              setColleges((current) => ({
+                                ...current,
+                                [item.studentId]: college
+                              }))
+                            }
+                          />
                         </td>
                       </tr>
                     ))}

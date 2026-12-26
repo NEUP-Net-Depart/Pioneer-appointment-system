@@ -2,7 +2,7 @@ export const APPOINTMENT_SEARCH_LIMIT = 8;
 export const APPOINTMENT_SEARCH_MIN_DIGITS = 2;
 export function appointmentStudentId(value: unknown) {
   const text = typeof value === 'string' ? value.trim() : '';
-  return /^\d{6,20}$/.test(text) ? text : null;
+  return /^[A-Za-z0-9]{6,20}$/.test(text) ? (/[A-Za-z]/.test(text) ? text.toUpperCase() : text) : null;
 }
 export function appointmentContactTerm(value: unknown) {
   if (typeof value !== 'string' || value.length > 80) return null;
@@ -23,6 +23,17 @@ export function parseAppointmentSearch(value: unknown) {
       ready: text.replace('-', '').length >= APPOINTMENT_SEARCH_MIN_DIGITS,
       ...(studentId ? { studentId } : {}),
       ...(raw === text && appointmentContactTerm(text) ? { contact: true } : {})
+    };
+  }
+  const studentId = appointmentStudentId(raw);
+  if (studentId) {
+    const contact = appointmentContactTerm(raw);
+    return {
+      text: raw,
+      acrossDates: false,
+      ready: true,
+      studentId,
+      ...(contact ? { contact: true } : {})
     };
   }
   if (appointmentContactTerm(raw))
