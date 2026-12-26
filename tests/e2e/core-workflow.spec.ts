@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { strFromU8, unzipSync } from 'fflate';
 import type { FieldOrder } from './support/staff.ts';
 import type { AppointmentCredential } from '../../shared/appointment-types.ts';
 import { NEU_COLLEGES } from '../../shared/neu-colleges.ts';
@@ -21,6 +23,146 @@ import { dateKey, weekRange, addDays, formatDate } from '../../shared/time.ts';
 
 const thisWeek = weekRange(dateKey(new Date(WORKFLOW_TIME))).start;
 const nextWeek = addDays(thisWeek, 7);
+
+test('archive dialogs download scoped appointment and attendance workbooks',async ({page},info)=>{
+  await loginStaff(page);
+  await onsiteOrder(page,{issue:'启动后黑屏'});
+  await publishDuty(page,{weekStart:addDays(thisWeek,-7)});
+  const records = await staffPage(page,'预约记录');
+  await records.getByRole('button',{name:'导出',exact:true}).click();
+  const dialog = page.locator('dialog.archive-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByText('预约来源',{exact:true}).click();
+  await dialog.getByRole('button',{name:'现场登记'}).click();
+  await expect(dialog.getByRole('button',{name:'现场登记'})).toHaveAttribute('aria-pressed','true');
+  async function save(kind:string){
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button',{name:'导出 Excel'})).toBeInViewport();
+    await page.screenshot({path:info.outputPath(kind+'.png'),animations:'disabled'});
+    const pending = page.waitForEvent('download');
+    await dialog.getByRole('button',{name:'导出 Excel'}).click();
+    const download=await pending;
+    await download.saveAs(info.outputPath(kind+'.xlsx'));
+    expect(download.suggestedFilename()).toMatch(/\.xlsx$/);
+    const files=unzipSync(await readFile(info.outputPath(kind+'.xlsx')));
+    const names=kind==='appointments'?['预约工单','原始登记','维修交接记录','信息修改记录']:['综合考核表','月度统计表','考勤明细表'];
+    for (const [index,name] of names.entries()) {
+      expect(strFromU8(files['xl/workbook.xml'])).toContain('name="'+name+'"');
+      const sheet=strFromU8(files['xl/worksheets/sheet'+(index+1)+'.xml']);
+      expect(sheet).toContain('<autoFilter');
+      if (!index) expect(sheet).toContain(kind==='appointments'?'启动后黑屏':'接单量');
+    }
+    await expect(dialog).toBeHidden();
+  }
+  await save('appointments');
+  const history=await dutyPage(page,'统计与历史');
+  await history.getByRole('button',{name:'考勤记录',exact:true}).click();
+  await history.getByRole('button',{name:'导出',exact:true}).click();
+  await dialog.getByText('身份',{exact:true}).click();
+  await dialog.getByRole('button',{name:'硬件部部员'}).click();
+  await save('attendance');
+});
+
+test('analysis drills into dates and attendance periods without per-person requests', async ({page},info)=>{
+  await loginStaff(page);
+  await onsiteOrder(page);
+  await publishDuty(page,{weekStart:addDays(thisWeek,-7)});
+  await publishDuty(page,{weekStart:addDays(thisWeek,-14)});
+  const queries:string[]=[];
+  page.on('request',request=>{
+    const {pathname,search}=new URL(request.url());
+    if(['/api/stats/summary','/api/attendance/matrix'].includes(pathname)) queries.push(pathname+search);
+  });
+  const stats=await staffPage(page,'统计分析');
+  const chart=stats.getByRole('region',{name:'服务趋势'});
+  await expect(chart).toContainText('现场登记 1');
+  await expect(page.locator('#toast.show')).not.toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await chart.getByRole('button',{name:/2026-10-12/}).click();
+  await expect(chart.locator('.trend-readout')).toContainText('2026-10-12');
+  expect(queries).toHaveLength(1);
+  for(const [label,start] of [['今天','2026-10-15'],['本周','2026-10-12'],['本月','2026-10-01'],['本学期','2026-09-01'],['本年度','2026-01-01']]){
+    await stats.getByRole('button',{name:label,exact:true}).click();
+    await expect(stats.locator('.stats-interval')).toContainText(start);
+    if(label==='今天') {
+      await expect(stats.locator('.demand-rows')).toContainText('现场登记');
+      await capture('day');
+    }
+  }
+  await chooseOption(page,stats.getByRole('combobox',{name:'统计范围'}),'7');
+  await expect(stats.locator('.stats-interval')).toContainText('2026-10-09');
+  await stats.getByRole('button',{name:'本周',exact:true}).click();
+  await expect(stats.locator('.stats-interval')).toContainText('2026-10-12');
+  await page.route('**/api/stats/summary?*',async route=>{
+    const daily=Object.fromEntries([12,8,9,11].map((total,index)=>[addDays('2026-10-12',index),{total,completed:[10,7,5,9][index],cancelled:index===0?2:0,expired:index===1||index===2?1:0}]));
+    await route.fulfill({json:{total:40,completed:31,cancelled:2,expired:2,partial:4,unresolved:2,repaired:24,classified:31,repairSuccessRate:77,linkedRepairs:2,received:1,repairing:3,onsite:8,first:'2026-10-12',last:'2026-10-15',daily,longWait:4,longRepair:7,demand:[12,8,9,11].map((total,index)=>({label:["周一","周二","周三","周四"][index],days:1,total,expired:[0,1,1,0][index],completed:[10,7,5,9][index],averageWait:[20,10,9,15][index],averageRepair:[48,53,60,41][index]})),averageWait:14,waitSamples:34,averageRepair:49,repairSamples:31,overnight:2,firstBacklog:{campus:'南湖',date:'2026-10-14',count:2},
+      duty:[{date:'2026-10-15',campusId:'campus-nanhu',present:6,absent:0,support:2,signed:8,upcoming:0},{date:'2026-10-14',campusId:'campus-hunnan',present:5,absent:2,support:1,signed:6,upcoming:0},{date:'2026-10-13',campusId:'campus-nanhu',present:7,absent:1,support:0,signed:7,upcoming:0}],
+      availableCampuses:['南湖','浑南'],campuses:{南湖:25,浑南:15},sites:[{label:'南湖',total:25,open:3,expired:1,completed:19,averageWait:16,averageRepair:51,success:74},{label:'浑南',total:15,open:1,expired:1,completed:12,averageWait:11,averageRepair:46,success:83}],faults:{系统:16,硬件:10,其他:5},faultResults:{系统:{partial:2,unresolved:1},硬件:{partial:2,unresolved:1}},technicians:{'20261003':{assignedToName:'周宁',studentId:'20261003',identity:{code:'member',label:'硬件部部员'},started:34,completed:31}}}});
+  },{times:1});
+  await staffPage(page,'统计分析');
+  await expect(chart).toContainText('预约高峰 · 2026-10-12');
+  await expect(stats.getByText('部分解决 2 · 未解决 1').first()).toBeVisible();
+  async function capture(name:string) {
+    const viewport=page.viewportSize();
+    if(viewport && viewport.width<700) await page.setViewportSize({...viewport,height:await page.evaluate(()=>document.documentElement.scrollHeight)});
+    await page.screenshot({path:info.outputPath(name+'.png'),animations:'disabled',fullPage:true});
+    if(viewport && viewport.width<700) await page.setViewportSize(viewport);
+  }
+  await expect(page.locator('#toast.show')).not.toBeVisible();
+  const viewport=page.viewportSize();
+  if(viewport){
+    const widths=viewport.width<700 ? [320,375,viewport.width]:[1024,viewport.width];
+    for (const width of widths){
+      await page.setViewportSize({...viewport,width});
+      const clipped=await stats.locator('.board-layout > .field-card,.board-summary,.board-kpis article,.flow-totals article,.result-composition,.board-snapshots,.board-overview,.board-site-row,.demand-rows,.board-filters,.board-ranges').evaluateAll(nodes=>nodes.filter(node=>node.scrollWidth>node.clientWidth+1).map(node=>node.className));
+      expect(clipped,'宽度 '+width).toEqual([]);
+      const attendanceRows=await stats.locator('.board-numbers dd').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().top)));
+      expect(new Set(attendanceRows).size).toBe(1);
+      if(width<700) expect(await stats.locator('.board-overview').evaluate(node=>node.clientWidth)).toBeGreaterThan(width*0.78);
+    }
+  }
+  await expect(stats.locator('.flow-plot .flow-point')).toHaveCount(4);
+  await expect(stats.locator('.result-total strong')).toHaveText('31');
+  await expect(stats.locator('.board-speed')).toContainText('超过 30 分钟 4 单');
+  await expect(stats.locator('.board-snapshot dd')).toHaveCount(18);
+  await page.screenshot({path:info.outputPath('overview.png'),animations:'disabled'});
+  await capture('trend');
+  await stats.getByRole('button',{name:'仅看缺勤'}).click();
+  await expect(stats.locator('.board-duty-list button')).toHaveCount(2);
+  const history=await dutyPage(page,'统计与历史');
+  await history.getByRole('button',{name:'考勤记录',exact:true}).click();
+  const overview=history.getByRole('region',{name:'考勤概览'});
+  await expect(overview).toContainText('1 人缺勤');
+  await chooseOption(page,history.getByRole('combobox',{name:'统计范围'}),'term');
+  await expect(overview).toContainText('1 人多次缺勤');
+  const count=queries.length;
+  const team=history.getByRole('combobox',{name:'工作身份'});
+  await chooseOption(page,team,'maintenance');
+  await expect(history.getByRole('button',{name:'查看周宁的个人考勤'})).toHaveCount(0);
+  await chooseOption(page,team,'hardware');
+  await overview.getByRole('button',{name:/多次缺勤/}).click();
+  await history.getByRole('button',{name:'查看周宁的个人考勤'}).click();
+  const months=history.locator('.analysis-months button');
+  await expect(months).toHaveCount(2);
+  expect(queries).toHaveLength(count);
+  await capture('assessment');
+  await months.filter({hasText:'2026-09'}).click();
+  const person=page.getByRole('dialog',{name:'周宁 · 个人考勤'});
+  await expect(person.getByRole('textbox',{name:'个人考勤月份'})).toHaveValue('2026-09');
+});
+
+test('dashboard opens the selected day in records and duty',async ({page})=>{
+  await loginStaff(page);
+  await onsiteOrder(page);
+  await publishDuty(page,{weekStart:thisWeek});
+  const stats=await staffPage(page,'统计分析');
+  const request=page.waitForRequest(item=>item.url().includes('/api/appointments?'));
+  await stats.getByRole('button',{name:'查看当日工单'}).click();
+  expect(new URL((await request).url()).searchParams.get('date')).toBe('2026-10-15');
+  await staffPage(page,'统计分析');
+  await stats.locator('.board-duty-list button').first().click();
+  await expect(page.getByLabel('值班日期').first()).toHaveValue(thisWeek);
+});
 
 test('attendance history connects the monthly list and the selected duty day', { tag: ['@smoke', '@mobile-smoke'] }, async ({ page }) => {
   await loginStaff(page);

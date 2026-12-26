@@ -456,7 +456,7 @@ export function DatePicker({
         type="text"
         aria-label={fieldLabel || undefined}
         inputMode="numeric"
-        placeholder={mode === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD'}
+        placeholder={props.placeholder ?? (mode === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD')}
         pattern={mode === 'month' ? '[0-9]{4}-[0-9]{2}' : '[0-9]{4}-[0-9]{2}-[0-9]{2}'}
         required={required}
         min={min || undefined}

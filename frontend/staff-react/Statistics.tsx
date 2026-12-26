@@ -4,7 +4,11 @@ import { DataValue } from './DataValue';
 import { useContext } from 'react';
 import { ActivityContext, Notice } from './field/ui';
 import { WorkspaceHeader } from './WorkspaceHeader';
-import { AnimatedValue } from './AnimatedValue';
+import { calendarRanges, otherRanges, isStatsRange } from '../../shared/statistics.ts';
+import { type ServiceDay } from './ServiceTrend';
+import './analysis.css';
+import { OperationsBoard, type BoardLinks } from './OperationsBoard';
+import './operations-board.css';
 import { Select, DatePicker } from './SelectionControls.tsx';
 import { RefreshTarget } from './WorkspaceToolbar.tsx';
 import { dateKey, validDate } from '../../shared/time.ts';
@@ -14,17 +18,57 @@ import { HelpHint } from './HelpHint';
 import type { IdentityLabel } from '../../shared/staff-types.ts';
 import { StaffIdentity } from './StaffIdentity';
 
-type Summary = {
+type Indicators = {
+  label: string;
+  total: number;
+  completed: number;
+  open: number;
+  expired: number;
+  averageWait: number | null;
+  averageRepair: number | null;
+  success: number | null;
+};
+
+export type Summary = {
+  longRepair?: number;
+  longWait?: number;
+  demand?: (Indicators & { days: number })[];
+  averageRepair?: number | null;
+  repairSamples?: number;
+  averageWait?: number | null;
+  waitSamples?: number;
+  overnight?: number;
+  firstBacklog?: { date: string; campus: string; count: number };
+  sites?: Indicators[];
+  duty?: {
+    date: string;
+    campusId: string;
+    present: number;
+    absent: number;
+    signed: number;
+    support: number;
+    upcoming: number;
+  }[];
   availableCampuses: string[];
   total: number;
   completed: number;
   cancelled: number;
   expired: number;
+  first: string;
+  last: string;
+  received: number;
+  repairing: number;
+  onsite: number;
+  repaired: number;
+  classified: number;
+  partial: number;
+  unresolved: number;
   repairSuccessRate: number;
   linkedRepairs: number;
   completionRate: number;
-  daily: Record<string, { total: number; completed: number }>;
+  daily: Record<string, ServiceDay>;
   faults: Record<string, number>;
+  faultResults: Record<string, { partial: number; unresolved: number }>;
   campuses: Record<string, number>;
   technicians: Record<
     string,
@@ -46,9 +90,75 @@ const appointmentFilters = [
   { label: '退休老登', codes: ['retired_elder'] }
 ];
 
-function Distribution({ values, total }: { values: Record<string, number>; total: number }) {
+function RepairResults({ data }: { data: Summary }) {
+  const rows = [
+    { label: '已解决', count: data.repaired, color: 'var(--board-teal)' },
+    { label: '部分解决', count: data.partial, color: 'var(--board-blue)' },
+    { label: '未解决', count: data.unresolved, color: 'var(--board-amber)' },
+    {
+      label: '无需维修',
+      count: data.classified - data.repaired - data.partial - data.unresolved,
+      color: 'var(--board-light)'
+    },
+    { label: '历史未分类', count: data.completed - data.classified, color: '#73839a' }
+  ].filter((row) => row.count > 0);
+  const segments = rows.map((row, index) => {
+    const offset = rows.slice(0, index).reduce((sum, item) => sum + item.count, 0);
+    const length = (100 * row.count) / data.completed;
+    return (
+      <circle
+        key={row.label}
+        cx="50"
+        cy="50"
+        r="43"
+        fill="none"
+        pathLength="100"
+        stroke={row.color}
+        strokeWidth="11"
+        strokeDasharray={length + ' 100'}
+        strokeDashoffset={(-100 * offset) / data.completed}
+      />
+    );
+  });
+  return (
+    <section className="field-card board-outcomes">
+      <h2>维修结果</h2>
+      <div className="result-composition">
+        <div className="result-total">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <g transform="rotate(-90 50 50)">{segments}</g>
+          </svg>
+          <strong>{data.completed}</strong>
+          <span>已完结</span>
+        </div>
+        <dl>
+          {rows.map((row) => (
+            <div key={row.label}>
+              <dt>
+                <i style={{ background: row.color }} />
+                {row.label}
+              </dt>
+              <dd>{row.count}</dd>
+              <dd>{Math.round((100 * row.count) / data.completed)}%</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  );
+}
+
+function FaultDistribution({
+  values,
+  total,
+  outcomes
+}: {
+  values: Record<string, number>;
+  total: number;
+  outcomes: Summary['faultResults'];
+}) {
   const entries = Object.entries(values).sort((a, b) => b[1] - a[1]);
-  const maximum = Math.max(1, ...entries.map(([, count]) => count));
+  const maximum = Math.max(1, total);
   return entries.length ? (
     <ul className="report-distribution">
       {entries.map(([label, count]) => (
@@ -66,6 +176,16 @@ function Distribution({ values, total }: { values: Record<string, number>; total
               </small>
             </strong>
           </div>
+          {outcomes?.[label] && outcomes[label].unresolved + outcomes[label].partial > 0 && (
+            <p className="fault-outcomes">
+              {[
+                outcomes[label].partial ? '部分解决 ' + outcomes[label].partial : '',
+                outcomes[label].unresolved ? '未解决 ' + outcomes[label].unresolved : ''
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
           <MotionMeter max={maximum} value={count} label={`${label} ${count} 条`} />
         </li>
       ))}
@@ -75,11 +195,13 @@ function Distribution({ values, total }: { values: Record<string, number>; total
   );
 }
 
-export function Statistics({ campuses }: { campuses: readonly string[] }) {
+export function Statistics({
+  campuses,
+  onRecords,
+  onDuty
+}: { campuses: readonly string[] } & BoardLinks) {
   const active = useContext(ActivityContext);
-  const [range, setRange] = useWorkspaceValue('statsRange', '7', (value) =>
-    ['7', '30', 'all'].includes(value)
-  );
+  const [range, setRange] = useWorkspaceValue('statsRange', 'week', isStatsRange);
   const [day, setDay] = useWorkspacePeriod('statsDay', '', validDate, { period: dateKey() });
   const [campus, setCampus] = useWorkspaceValue('statsCampus', '', (value) =>
     campuses.includes(value)
@@ -88,6 +210,10 @@ export function Statistics({ campuses }: { campuses: readonly string[] }) {
   const [appointment, setAppointment] = useWorkspaceValue('statsAppointment', '', (value) =>
     appointmentFilters.some(({ codes }) => codes[0] === value)
   );
+  function selectRange(next: string) {
+    setDay('');
+    setRange(next);
+  }
   const result = useQuery<Summary>({
     queryKey: ['/api/stats/summary', { range, day, ...(campus ? { campus } : {}) }],
     refetchInterval: false,
@@ -98,7 +224,7 @@ export function Statistics({ campuses }: { campuses: readonly string[] }) {
   const loading = result.isPending || result.isPlaceholderData;
   const error = result.error?.message;
   const availableCampuses = result.data?.availableCampuses ?? (campus ? [campus] : []);
-  const showCampusDistribution = !campus && availableCampuses.length > 1;
+
   const technicians = Object.entries(data?.technicians || {});
   const keyword = search.trim().toLowerCase();
   const appointmentCodes = appointmentFilters.find(({ codes }) => codes[0] === appointment)?.codes;
@@ -113,20 +239,19 @@ export function Statistics({ campuses }: { campuses: readonly string[] }) {
       );
     })
     .sort((a, b) => b[1].completed - a[1].completed);
-  const metrics: [string, number | string | undefined][] = [
-    ['预约总数', data?.total],
-    ['已完成维修', data?.completed],
-    ['关联返修', data?.linkedRepairs],
-    ['修复成功率', data ? `${data.repairSuccessRate}%` : undefined],
-    ['已取消', data?.cancelled],
-    ['已逾期', data?.expired]
-  ];
   return (
-    <section className="report-workspace">
+    <section className="report-workspace operations-board">
       <WorkspaceHeader group="现场工作" title="统计分析">
         <HelpHint data-track="staff.statistics.helphint.6" label="统计口径">
-          每日服务按预约日期统计；故障分类按已完成维修统计；校区分布按预约总数统计。维修人员工作量为实际开始与完成记录，不代表值班考勤。
+          按预约到场日统计，含现场登记。本周从周一开始，本年度从 1 月开始，本学年从 9
+          月开始，均截至北京时间今天。修复成功率以明确分类的完结单为分母。平均等待从接收算至开始，平均维修从开始算至完结，均为自然时间，仅计时间完整且顺序正确的记录。跨日指接收或开修早于今天且仍未完结，不等于超时。出勤率只看已结束的有效排班，支援单列。人员工作量按当前主修人统计。
         </HelpHint>
+        {data?.first && (
+          <span className="stats-interval">
+            {data.first}
+            {data.first !== data.last && ' 至 ' + data.last}
+          </span>
+        )}
         <RefreshTarget
           updatedAt={result.dataUpdatedAt}
           failed={result.isError}
@@ -135,166 +260,164 @@ export function Statistics({ campuses }: { campuses: readonly string[] }) {
           onRefresh={() => result.refetch({ throwOnError: true, cancelRefetch: false })}
         />
       </WorkspaceHeader>
-      <section className="field-card report-filters" aria-label="统计范围">
-        <label>
-          统计范围
-          <Select
-            data-track="staff.statistics.select.2"
-            value={day ? 'day' : range}
-            onChange={(event) => {
-              if (event.target.value === 'day') setDay(dateKey());
-              else {
-                setRange(event.target.value);
-                setDay('');
-              }
-            }}
-          >
-            <option value="7">最近 7 天</option>
-            <option value="30">最近 30 天</option>
-            <option value="all">全部记录</option>
-            <option value="day">指定日期</option>
-          </Select>
-        </label>
-        {availableCampuses.length > 1 || campus ? (
-          <label>
-            服务校区
-            <Select
-              data-track="staff.statistics.campus"
-              value={campus}
-              onChange={(event) => setCampus(event.target.value)}
+      <section className="board-filters" aria-label="统计范围">
+        <div className="board-ranges" role="group" aria-label="常用周期">
+          {Object.entries(calendarRanges).map(([key, label]) => (
+            <button
+              type="button"
+              data-track="staff.statistics.period"
+              key={key}
+              aria-pressed={!day && range === key}
+              onClick={() => selectRange(key)}
             >
-              <option value="">全部校区</option>
-              {availableCampuses.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </Select>
-          </label>
-        ) : availableCampuses.length === 1 ? (
-          <div className="report-campus-field">
-            <span>服务校区</span>
-            <span className="report-campus-name">{availableCampuses[0]}</span>
-          </div>
-        ) : null}
-        <label className="report-day-field">
-          查看单日
+              {label}
+            </button>
+          ))}
+        </div>
+        <Select
+          aria-label="统计范围"
+          data-track="staff.statistics.select.2"
+          placeholder="更多周期"
+          value={!day && Object.hasOwn(otherRanges, range) ? range : ''}
+          onChange={(event) => selectRange(event.target.value)}
+        >
+          {Object.entries(otherRanges).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </Select>
+        {availableCampuses.length > 1 || campus ? (
+          <Select
+            aria-label="服务校区"
+            data-track="staff.statistics.campus"
+            value={campus}
+            onChange={(event) => setCampus(event.target.value)}
+          >
+            <option value="">全部校区</option>
+            {availableCampuses.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <span className="board-campus">{availableCampuses[0]}</span>
+        )}
+        <div className="board-day">
           <DatePicker
+            aria-label="查看单日"
+            placeholder="查看单日"
             data-track="staff.statistics.input.3"
             value={day}
             onChange={(event) => setDay(event.target.value)}
           />
-        </label>
-        {day && (
-          <button data-track="staff.statistics.button.4" onClick={() => setDay('')}>
-            清除日期
-          </button>
-        )}
+          {day && (
+            <button
+              type="button"
+              data-track="staff.statistics.button.4"
+              aria-label="清除日期"
+              onClick={() => setDay('')}
+            >
+              ×
+            </button>
+          )}
+        </div>
       </section>
       <Notice>{error}</Notice>
       <div aria-busy={loading}>
-        <div className="report-metrics">
-          {metrics.map(([name, count]) => (
-            <article data-motion-item="" className="field-card" key={name}>
-              <span data-motion-value="text">{name}</span>
-              <strong>
-                <DataValue label={name} preset="metric" digits={6} pending={loading}>
-                  {count}
-                </DataValue>
-              </strong>
-            </article>
-          ))}
-        </div>
-
+        <OperationsBoard
+          key={[range, day, campus].join(':')}
+          data={data}
+          pending={loading}
+          campus={campus}
+          onCampus={setCampus}
+          onRecords={onRecords}
+          onDuty={onDuty}
+        />
         <div className="report-grid">
-          <section className="field-card report-wide">
-            <h2>每日服务</h2>
-            {data && Object.keys(data.daily).length ? (
-              <div className="report-daily">
-                {Object.entries(data.daily).map(([date, counts]) => (
-                  <article data-motion-item={date} key={date}>
-                    <time dateTime={date}>{date.slice(5).replace('-', '/')}</time>
-                    <strong>
-                      <AnimatedValue value={counts.total} />
-                      <small> 条预约</small>
-                    </strong>
-                    <span data-motion-value="text">完成 {counts.completed} 条</span>
+          {data && data.completed > 0 && <RepairResults data={data} />}
+          {data && data.completed > 0 && (
+            <section className="field-card">
+              <h2>故障分类</h2>
+              <FaultDistribution
+                values={data.faults}
+                total={data.completed}
+                outcomes={data.faultResults}
+              />
+            </section>
+          )}
+          {data && technicians.length > 0 && (
+            <section className="field-card report-wide">
+              <div className="analysis-heading">
+                <h2>维修人员工作量</h2>
+                <span>
+                  {technicians.length} 人主修 · 人均{' '}
+                  {(
+                    technicians.reduce((sum, [, row]) => sum + row.started, 0) / technicians.length
+                  ).toFixed(1)}{' '}
+                  单
+                </span>
+              </div>
+              <div className="report-person-filters" role="group" aria-label="筛选维修人员">
+                <input
+                  data-track="staff.statistics.search"
+                  type="search"
+                  aria-label="搜索姓名或学号"
+                  placeholder="搜索姓名或学号"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+                <Select
+                  data-track="staff.statistics.appointment"
+                  aria-label="按当前任职筛选"
+                  value={appointment}
+                  onChange={(event) => setAppointment(event.target.value)}
+                >
+                  <option value="">全部任职</option>
+                  {appointmentFilters.map(({ label, codes: [code] }) => (
+                    <option value={code} key={code}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+                {data && <span role="status">{visibleTechnicians.length} 人</span>}
+              </div>
+              <div className="report-workload">
+                {visibleTechnicians.map(([account, counts]) => (
+                  <article data-motion-item={account} key={account}>
+                    <div className="report-workload-person">
+                      <div>
+                        <strong data-motion-value="text">{counts.assignedToName || account}</strong>
+                        {counts.assignedToName && (
+                          <small data-motion-value="text">{counts.studentId || account}</small>
+                        )}
+                      </div>
+                      <StaffIdentity identities={counts.identity ? [counts.identity] : []} />
+                    </div>
+                    <span>
+                      开始 <b>{counts.started}</b>
+                    </span>
+                    <span>
+                      完成 <b>{counts.completed}</b>
+                    </span>
+                    <span>
+                      完成率{' '}
+                      <b>
+                        {counts.started ? Math.round((counts.completed / counts.started) * 100) : 0}
+                        %
+                      </b>
+                    </span>
                   </article>
                 ))}
               </div>
-            ) : data ? (
-              <p className="field-muted">当前范围没有预约。</p>
-            ) : null}
-          </section>
-          <section className={showCampusDistribution ? 'field-card' : 'field-card report-wide'}>
-            <h2>故障分类</h2>
-            {data && <Distribution values={data.faults} total={data.completed} />}
-          </section>
-          {showCampusDistribution && (
-            <section className="field-card">
-              <h2>校区分布</h2>
-              {data && <Distribution values={data.campuses} total={data.total} />}
+              {data && visibleTechnicians.length === 0 && (
+                <p className="field-muted">
+                  {technicians.length ? '没有符合条件的维修人员。' : '当前范围没有已分配维修。'}
+                </p>
+              )}
             </section>
           )}
-          <section className="field-card report-wide">
-            <h2>维修人员工作量</h2>
-            <div className="report-person-filters" role="group" aria-label="筛选维修人员">
-              <input
-                data-track="staff.statistics.search"
-                type="search"
-                aria-label="搜索姓名或学号"
-                placeholder="搜索姓名或学号"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              <Select
-                data-track="staff.statistics.appointment"
-                aria-label="按当前任职筛选"
-                value={appointment}
-                onChange={(event) => setAppointment(event.target.value)}
-              >
-                <option value="">全部任职</option>
-                {appointmentFilters.map(({ label, codes: [code] }) => (
-                  <option value={code} key={code}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-              {data && <span role="status">{visibleTechnicians.length} 人</span>}
-            </div>
-            <div className="report-workload">
-              {visibleTechnicians.map(([account, counts]) => (
-                <article data-motion-item={account} key={account}>
-                  <div className="report-workload-person">
-                    <div>
-                      <strong data-motion-value="text">{counts.assignedToName || account}</strong>
-                      {counts.assignedToName && (
-                        <small data-motion-value="text">{counts.studentId || account}</small>
-                      )}
-                    </div>
-                    <StaffIdentity identities={counts.identity ? [counts.identity] : []} />
-                  </div>
-                  <span>
-                    开始 <b>{counts.started}</b>
-                  </span>
-                  <span>
-                    完成 <b>{counts.completed}</b>
-                  </span>
-                  <span>
-                    完成率{' '}
-                    <b>
-                      {counts.started ? Math.round((counts.completed / counts.started) * 100) : 0}%
-                    </b>
-                  </span>
-                </article>
-              ))}
-            </div>
-            {data && visibleTechnicians.length === 0 && (
-              <p className="field-muted">
-                {technicians.length ? '没有符合条件的维修人员。' : '当前范围没有已分配维修。'}
-              </p>
-            )}
-          </section>
         </div>
         {!data && !loading && error && (
           <button data-track="staff.statistics.button.5" onClick={() => result.refetch()}>

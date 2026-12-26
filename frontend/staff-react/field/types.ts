@@ -87,6 +87,10 @@ export interface Appointment extends AppointmentSummaryDto {
   canTransfer?: boolean;
   canCorrect?: boolean;
   original?: {
+    name?: string;
+    studentId?: string;
+    deviceType?: string;
+    faultType?: string;
     brand?: string;
     series?: string;
     deviceModel?: string;

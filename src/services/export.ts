@@ -22,7 +22,7 @@ export function exportService(appointments: Pick<ReturnType<typeof appointmentRe
         yield '\ufeff' + csvLine(headers);
         let page = initial, rawPage=firstPage;
         while (rawPage.length) {
-          for (const item of page) yield csvLine([item.id,item.studentId,item.name,item.college,item.campus,item.phone,item.deviceType,item.brand,item.series,item.deviceModel,item.faultType,item.date,item.timeSlot,item.status === undefined ? undefined : statusLabels[item.status],item.assignedTo,item.repairNote,(item.outcome && outcomeLabels[item.outcome as keyof typeof outcomeLabels]) || '',item.startedAt || '',item.completedAt || '',item.repairNumber || '',item.assignedToName]);
+          for (const item of page) yield csvLine([item.id,item.studentId,item.name,item.college,item.campus,actor.role==='superadmin' ? item.phone : '',item.deviceType,item.brand,item.series,item.deviceModel,item.faultType,item.date,item.timeSlot,item.status === undefined ? undefined : statusLabels[item.status],item.assignedTo,item.repairNote,(item.outcome && outcomeLabels[item.outcome as keyof typeof outcomeLabels]) || '',item.startedAt || '',item.completedAt || '',item.repairNumber || '',item.assignedToName]);
           rawPage=await appointments.exportPage(rawPage[rawPage.length - 1],200,campuses);
           page=await present(rawPage);
         }

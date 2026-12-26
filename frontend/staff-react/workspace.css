@@ -1802,60 +1802,12 @@ label.activation-review-identity {
   max-width: 840px;
   padding-top: clamp(40px, 10vh, 120px);
 }
-.report-filters {
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-.report-filters label,
-.report-campus-field {
-  display: grid;
-  gap: 8px;
-  min-width: 160px;
-}
-.report-campus-field {
-  flex: 1 1 180px;
-}
-.report-campus-name {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-}
 .report-workspace > .field-top {
   align-items: start;
 }
 .report-workspace > .field-top > button {
   flex-shrink: 0;
   white-space: nowrap;
-}
-.report-filters input,
-.report-filters select {
-  min-width: 0;
-  max-width: 100%;
-}
-.report-filters [role='status'] {
-  font-size: 13px;
-  color: var(--muted);
-  padding-bottom: 10px;
-}
-.report-metrics {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 24px;
-}
-.report-metrics article {
-  display: grid;
-  gap: 12px;
-}
-.report-metrics article > span {
-  color: var(--muted);
-}
-.report-metrics article > strong {
-  font-size: 28px;
-  font-variant-numeric: tabular-nums;
 }
 .report-grid {
   display: grid;
@@ -1864,24 +1816,6 @@ label.activation-review-identity {
 }
 .report-wide {
   grid-column: 1 / -1;
-}
-.report-daily {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
-  gap: 12px;
-}
-.report-daily article {
-  display: grid;
-  gap: 6px;
-  padding: 16px;
-  background: #f6f7f9;
-  border-radius: 10px;
-}
-.report-daily small,
-.report-daily article > span {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: normal;
 }
 .report-distribution {
   padding: 0;
@@ -1954,16 +1888,7 @@ label.activation-review-identity {
 .report-workload small {
   color: var(--muted);
 }
-@media (max-width: 900px) {
-  .report-metrics {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
 @media (max-width: 600px) {
-  .report-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
   .report-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;

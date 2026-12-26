@@ -92,6 +92,7 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
     enabled: false
   });
   const field = context.data || home.data;
+  const [recordFocus, setRecordFocus] = useState<{ date: string; campus: string } | null>(null);
   const [dutyFocus, setDutyFocus] = useState<DutyFocus | null>(null);
   const selectField = useCallback(
     (resource: string, campusId: string) =>
@@ -288,12 +289,30 @@ function Workspace({ user, identityError, onRetryIdentity, onLogout }: Workspace
   const moduleRoutes = [
     route(
       'staff',
-      <Records user={effectiveUser} />,
+      <Records user={effectiveUser} focus={recordFocus} />,
       workspaceLinks.some((entry) => entry.id === 'staff')
     ),
     route(
       'stats',
-      <Statistics campuses={effectiveUser.authorizedCampuses} />,
+      <Statistics
+        campuses={effectiveUser.authorizedCampuses}
+        onRecords={
+          workspaceLinks.some((entry) => entry.id === 'staff')
+            ? (date, campus) => {
+                setRecordFocus({ date, campus });
+                requestNavigate('staff');
+              }
+            : undefined
+        }
+        onDuty={
+          staffPermission(effectiveUser, 'attendance.correct')
+            ? (businessDate, campusId) => {
+                setDutyFocus({ businessDate, campusId, kind: 'history', id: crypto.randomUUID() });
+                requestNavigate('duties');
+              }
+            : undefined
+        }
+      />,
       workspaceLinks.some((entry) => entry.id === 'stats')
     ),
     route(

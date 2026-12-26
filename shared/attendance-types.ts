@@ -24,10 +24,13 @@ export interface AttendanceMatrixRow {
   canManage: boolean;
   activeMember?: boolean;
   hardware: boolean;
+  maintenance?: boolean;
+  deviceStation?: boolean;
   exchange: boolean;
   fullAttendance: boolean;
   leaveWeeks: string[];
   workedDays: number;
+  completedDays?: number;
   workload?: { monthly: number; total: number };
   days: string[];
   summary: Record<'expected' | 'arrived' | 'absent' | 'support' | 'upcoming', number>;
@@ -45,6 +48,26 @@ export interface AttendanceMatrix {
   month: string;
   dates: string[];
   rows: AttendanceMatrixRow[];
+}
+
+export interface PeriodCounts {
+  month: string;
+  signed: number;
+  worked: number;
+  support: number;
+  absent: number;
+  leave: number;
+  orders: number;
+}
+
+export type PeriodPerson = Pick<AttendanceMatrixRow,
+  'memberId' | 'campusId' | 'campus' | 'name' | 'studentId' | 'department' | 'hardware' | 'maintenance' | 'deviceStation' | 'exchange' | 'fullAttendance'
+> & { months: PeriodCounts[] };
+
+export interface AttendancePeriod {
+  first: string;
+  last: string;
+  people: PeriodPerson[];
 }
 
 export interface AttendanceMonthCounts {

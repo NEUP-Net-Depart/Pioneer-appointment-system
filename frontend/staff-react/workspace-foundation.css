@@ -670,8 +670,7 @@ fieldset.staffing-editor {
   color: white;
 }
 .field-app .workspace-list-tools,
-.field-app .planner-toolbar,
-.field-app .report-filters {
+.field-app .planner-toolbar {
   padding: 20px;
   border: 1px solid var(--line);
   border-radius: var(--workspace-radius);
@@ -1105,13 +1104,6 @@ fieldset.staffing-editor {
 .field-app .members-row-action button {
   white-space: normal;
 }
-.field-app .report-metrics article {
-  border: 1px solid var(--line);
-}
-.field-app .report-daily article {
-  border: 0;
-  background: var(--workspace-subtle);
-}
 .field-app .security-profile dl {
   gap: 20px;
 }
@@ -1347,8 +1339,7 @@ fieldset.staffing-editor {
     font-size: 20px;
   }
   .field-app .workspace-list-tools,
-  .field-app .planner-toolbar,
-  .field-app .report-filters {
+  .field-app .planner-toolbar {
     padding: 16px;
     gap: 12px;
   }
@@ -1486,15 +1477,14 @@ fieldset.staffing-editor {
 }
 
 /* Repeated controls share alignment and sizing instead of sizing to each label. */
-.field-app
-  :is(.workspace-list-tools, .planner-toolbar, .report-filters, .members-tools, .permission-tools) {
+.field-app :is(.workspace-list-tools, .planner-toolbar, .members-tools, .permission-tools) {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px;
 }
 .field-app
-  :is(.workspace-list-tools, .planner-toolbar, .report-filters, .members-tools, .permission-tools)
+  :is(.workspace-list-tools, .planner-toolbar, .members-tools, .permission-tools)
   > label:where(:not(:has(input[type='checkbox']))) {
   display: grid;
   gap: 8px;
@@ -1507,7 +1497,7 @@ fieldset.staffing-editor {
   flex-grow: 2;
 }
 .field-app
-  :is(.workspace-list-tools, .planner-toolbar, .report-filters, .members-tools, .permission-tools)
+  :is(.workspace-list-tools, .planner-toolbar, .members-tools, .permission-tools)
   > label
   > :is(input, select) {
   width: 100%;
@@ -1515,9 +1505,7 @@ fieldset.staffing-editor {
   height: 44px;
   padding-block: 0;
 }
-.field-app
-  :is(.workspace-list-tools, .planner-toolbar, .report-filters, .members-tools, .permission-tools)
-  > span {
+.field-app :is(.workspace-list-tools, .planner-toolbar, .members-tools, .permission-tools) > span {
   flex-basis: 100%;
   font-size: 13px;
   padding: 0;
@@ -1842,7 +1830,7 @@ summary.member-role-heading {
 }
 @media (max-width: 767px) {
   .field-app
-    :is(.workspace-list-tools, .planner-toolbar, .report-filters, .members-tools, .permission-tools)
+    :is(.workspace-list-tools, .planner-toolbar, .members-tools, .permission-tools)
     > label:where(:not(:has(input[type='checkbox']))) {
     flex-basis: calc(50% - 6px);
   }
@@ -1850,15 +1838,15 @@ summary.member-role-heading {
     flex-basis: 100%;
   }
   .field-app
-    :is(.workspace-list-tools, .planner-toolbar, .report-filters, .permission-tools)
+    :is(.workspace-list-tools, .planner-toolbar, .permission-tools)
     > label:has(.workspace-date-field, .workspace-time-field, .workspace-datetime-field) {
     flex-basis: 200px;
     min-width: min(100%, 190px);
   }
-  .field-app :is(.planner-toolbar, .report-filters) > label:has(input[type='month']) {
+  .field-app :is(.planner-toolbar) > label:has(input[type='month']) {
     flex-basis: 100%;
   }
-  .field-app :is(.workspace-list-tools, .planner-toolbar, .report-filters) > button {
+  .field-app :is(.workspace-list-tools, .planner-toolbar) > button {
     flex: 1 1 120px;
   }
   .field-app .workspace-section-nav,

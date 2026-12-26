@@ -35,9 +35,13 @@ export function RepairOriginal({ original }: { original: Appointment['original']
         <Modal title="原始登记与协议" onClose={() => setOpen(false)}>
           <dl className="repair-original">
             {[
+              ['姓名', original.name],
+              ['学号', original.studentId],
+              ['设备类型', original.deviceType],
               ['原填厂商', original.brand],
               ['原填产品系列', original.series],
               ['原填型号', original.deviceModel],
+              ['故障分类', original.faultType],
               ['原始故障', original.issue],
               ['原填保修', original.warranty],
               ['原填液金', original.liquidMetal],
